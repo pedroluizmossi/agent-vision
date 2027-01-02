@@ -365,7 +365,7 @@ test("a linha e os detalhes mostram modelo, worktree, diff, turnos e a atividade
   await live.findByText("Migração pronta.");
 
   const review = within(rows("Para revisar")[0]!);
-  expect(review.getByText("gpt-6 · high")).toBeTruthy();
+  expect(review.getByText("gpt-6 · Alto")).toBeTruthy();
   expect(review.getByText("troquei o título")).toBeTruthy();
   expect(review.getByText("3 mensagens enviadas")).toBeTruthy();
   expect(await review.findByText("2 arquivos")).toBeTruthy();

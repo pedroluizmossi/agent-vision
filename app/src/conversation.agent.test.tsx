@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -349,8 +349,8 @@ test("o botão do modelo mostra o que vale e o menu escolhe modelo e esforço pa
   ]);
   renderTask(base);
   await screen.findByText("Há um arquivo.", { selector: "p" });
-  // Sem catálogo ainda, o botão diz só "Padrão".
-  fireEvent.click(screen.getByRole("button", { name: "Modelo e esforço: Padrão" }));
+  // O catálogo chega sem abrir o menu: ninguém escolheu, e o esforço é o padrão do modelo.
+  fireEvent.click(await screen.findByRole("button", { name: "Modelo e esforço: Sonnet · Baixo (padrão)" }));
   fireEvent.click(await screen.findByRole("menuitemradio", { name: "Opus" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: /Esforço/ }));
   // Os níveis seguem o modelo escolhido, com o padrão dele marcado.
@@ -368,6 +368,22 @@ test("o botão do modelo mostra o que vale e o menu escolhe modelo e esforço pa
   });
   expect(result.ok, result.error?.message).toBe(true);
   await waitFor(() => expect(sent).toHaveBeenCalledWith(base.id, "capriche", { model: "opus", effort: "max" }));
+});
+
+test("os Detalhes dizem o esforço da conversa, de onde ele veio e quando a CLI não o informou", async () => {
+  const details = async (patch: Partial<Task>) => {
+    const task: Task = { ...base, model_used: "claude-opus-5-6", ...patch };
+    vi.spyOn(api, "task").mockResolvedValue(task);
+    vi.spyOn(api, "tasks").mockResolvedValue([task]);
+    renderTask(task);
+    const line = (await screen.findByText("claude-opus-5-6", { selector: "span" })).parentElement!.textContent;
+    cleanup();
+    return line;
+  };
+  expect(await details({ effort: "high", effort_used: "high" })).toBe("claude-opus-5-6 · Alto");
+  expect(await details({ effort_used: "medium" })).toBe("claude-opus-5-6 · Médio (padrão)");
+  // Rodou antes de o daemon guardar o esforço: o padrão de hoje pode não ser o daquele turno.
+  expect(await details({})).toBe("claude-opus-5-6 · esforço não informado");
 });
 
 test("a linha do campo mostra agent, pasta, autonomia e contexto, e o modelo só se não for o escolhido", async () => {
@@ -393,7 +409,7 @@ test("a autonomia escolhida na linha vai no próximo envio e não destaca o bot�
   await screen.findByText("Há um arquivo.", { selector: "p" });
   fireEvent.click(screen.getByRole("combobox", { name: "Permissões da mensagem" }));
   fireEvent.click(await screen.findByRole("option", { name: /^Total/ }));
-  expect(screen.getByRole("button", { name: "Modelo e esforço: Padrão" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Modelo e esforço: Padrão/ })).toBeTruthy();
   const sent = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...base, status: "queued" });
   const result = await agent.act({
     steps: [

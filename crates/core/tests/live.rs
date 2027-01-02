@@ -1697,6 +1697,39 @@ async fn code_mode_nasce_com_a_sessao_e_a_opcao_nao_mexe_na_conversa_aberta() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_esforco_do_turno_sai_do_historico_e_some_quando_a_escolha_muda() {
+    let s = Live::new(limits(4));
+    with_account(&s);
+    let dir = s.dir.path().join("claude-home/projects/-cwd");
+    std::fs::create_dir_all(&dir).unwrap();
+    let record = |effort: &str| {
+        let at = chrono::Utc::now().to_rfc3339();
+        let row = format!("{{\"type\":\"assistant\",\"isSidechain\":false,\"timestamp\":\"{at}\",\"effort\":\"{effort}\"}}\n");
+        std::fs::write(dir.join("sessao-viva.jsonl"), row).unwrap();
+    };
+    let used = |id| s.mgr.get_task(id).unwrap().effort_used;
+
+    let id = s.submit("espera");
+    wait(|| s.mgr.get_task(id).unwrap().session_id.is_some()).await;
+    record("medium");
+    s.says(id, "trabalhando").await;
+    s.mark("go");
+    let task = s.settled(id).await;
+    // Ninguém escolheu: o pedido segue vazio, e o que valeu fica à parte.
+    assert_eq!((task.spec.effort, task.effort_used.as_deref()), (None, Some("medium")));
+
+    // Sem escolha nova e sem registro novo, o do turno anterior continua valendo.
+    s.mgr.send_message(id, "de novo".into()).unwrap();
+    s.turns(id, 2).await;
+    assert_eq!(used(id).as_deref(), Some("medium"));
+
+    // Com outra escolha, o registro antigo não é mais o deste turno.
+    s.mgr.send_message_with(id, "capriche".into(), av_core::MessageOptions { effort: Some("high".into()), ..Default::default() }).unwrap();
+    let task = s.turns(id, 3).await;
+    assert_eq!((task.spec.effort.as_deref(), task.effort_used), (Some("high"), None));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn limite_de_compactacao_vale_na_conversa_aberta_e_aparece_no_contexto() {
     use av_core::{AgentKind::ClaudeCode, CompactionLimit};
     let s = Live::new(limits(4));

@@ -231,7 +231,7 @@ export function Composer({
   const moveBlock = handoffBlock(task);
   const handoff = others ? { run: () => openHandoff(handoffOf(task)), blocked: moveBlock && t(`session.handoffBlocked.${moveBlock}`) } : undefined;
   // Rodando, só o esforço muda, e a partir do que a fila já pediu.
-  const turnBase = running ? { ...task, effort: queuedEffort(task) } : task;
+  const turnBase = { ...task, effort: running ? queuedEffort(task) : task.effort, effortUsed: task.effort ? null : task.effort_used };
   const canSubmit = !blocked && !sending && !draft.uploading && (text.trim() !== "" || draft.ready.length > 0 || (due.length > 0 && !answering));
   const warm = useWarmOnTyping(task, !blocked);
   const accounts = useClaudeAccounts(task.agent === "claude_code").data?.accounts;

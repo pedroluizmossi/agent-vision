@@ -436,6 +436,10 @@ pub struct Task {
     /// vazio quando vale o padrão da CLI).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_used: Option<String>,
+    /// Esforço com que o último turno rodou, lido do histórico que a CLI grava (pode diferir de `spec.effort`, que fica vazio
+    /// quando vale o padrão da CLI). Ausente: a CLI não o gravou, ou a escolha mudou e o turno ainda não respondeu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort_used: Option<String>,
     /// Última mensagem final do agent ou motivo da falha.
     pub summary: Option<String>,
     /// Tarefa de origem quando esta é um reenvio.

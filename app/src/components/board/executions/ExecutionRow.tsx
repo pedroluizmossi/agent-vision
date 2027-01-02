@@ -11,6 +11,7 @@ import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { conversationRoute } from "@/lib/chats";
 import { cx } from "@/lib/cx";
 import { useModelName } from "@/lib/daemon";
+import { useEffortText } from "@/lib/effort";
 import { count } from "@/lib/format";
 import { taskTitle } from "@/lib/task-actions";
 import { StatusDot } from "@/components/StatusBadge";
@@ -63,7 +64,9 @@ export const ExecutionRow = memo(function ExecutionRow({
   const tree = useTreeSummary(task, hasSubtasks);
   const title = taskTitle(task);
   const modelName = useModelName(task.agent, task.model) ?? task.model;
-  const model = [modelName, task.effort].filter(Boolean).join(" · ");
+  const effort = task.effort_used || task.effort;
+  const effortText = useEffortText();
+  const model = [modelName, effort && effortText.full({ effort, chosen: !!task.effort })].filter(Boolean).join(" · ");
   const price = costText(taskParts(task), useCostDisplay());
   const work = showItem && workReady ? { item, feature, link } : undefined;
   const cell = "py-1.5 text-xs";

@@ -236,11 +236,11 @@ test("o menu do modelo adianta o catálogo dos outros agents e escolher um model
   await waitFor(() => expect(within(form).getByRole("combobox", { name: "Onde o chat roda" }).textContent).toContain("meu app"));
   await waitFor(() => expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).textContent).toContain("Claude Code"));
   const kinds = () => models.mock.calls.map(([kind]) => kind);
-  expect(kinds()).toEqual([]);
+  // O do agent do chat já chega, porque diz o esforço padrão. O dos outros, só com o menu aberto.
+  await waitFor(() => expect(kinds()).toEqual(["claude_code"]));
 
   const button = within(form).getByRole("button", { name: /Modelo e esforço/ });
   fireEvent.pointerEnter(button);
-  await waitFor(() => expect(kinds()).toEqual(["claude_code"]));
   fireEvent.click(button);
   await waitFor(() => expect(kinds()).toEqual(["claude_code", "codex"]));
   expect(screen.queryByRole("menuitem", { name: "Oh My Pi" })).toBeNull();

@@ -296,7 +296,8 @@ quando há espaço (Automático) ou desliga.
 - **@** cita [arquivos e pastas](delegar.md) ou inclui [contexto do Git, tarefas e conversas](chat.md#contexto-na-mensagem). Para pedir ajuda a um
   [bot](bots.md), escolha o nome dele no mesmo menu.
 - **Modelo e esforço**: o botão embaixo do campo, com o ícone do agent, mostra o que vale ("Sonnet 5.5 ·
-  Alto", ou **Padrão** quando é o da CLI). O menu dele escolhe o **modelo** e, num submenu, o **esforço**
+  Alto"). O esforço que ninguém escolheu aparece mais apagado, e a dica do botão diz **(padrão)**; se não der para saber, o
+  botão diz **esforço não informado**. O menu dele escolhe o **modelo** e, num submenu, o **esforço**
   da próxima mensagem em diante, sem criar outra tarefa. Os níveis de esforço seguem o
   modelo escolhido, com o padrão dele marcado, como no Delegar; escolha diferente da tarefa deixa o botão
   destacado. No Claude Code, trocar de modelo pouco depois de uma resposta pergunta antes: a conversa ainda está no
@@ -591,6 +592,11 @@ ficam na aba **Detalhes** do painel à direita. Ela também tem as seções dos 
 a barra do contexto, **Alterações**, **Servidores** e, quando há, **Em segundo plano**. **Ocultar detalhes** (ou o X do painel) fecha o painel para dar espaço à
 conversa. Em telas estreitas o painel abre por cima da conversa; nas abas Linha do tempo, Comunicação e Resumo ele
 fica mais largo.
+
+Ao lado do modelo fica o **esforço** com que o último turno rodou, lido do histórico que a CLI grava: "Opus 5.6 · Médio
+(padrão)" quando ninguém o escolheu. Mudar a configuração da CLI depois não muda o que aparece numa tarefa que já rodou.
+**Esforço não informado** quer dizer que a CLI não o gravou, como nas tarefas de antes desta versão do agent-vision, que
+passam a mostrá-lo na próxima mensagem. Um modelo sem níveis de esforço não mostra nada.
 
 Se o agent entrar em outra worktree no meio da conversa, o diretório e a branch mostrados aqui, no cabeçalho e embaixo do campo passam a ser
 [os dela](../../conceitos/worktrees.md#worktree-aberta-pelo-agent).

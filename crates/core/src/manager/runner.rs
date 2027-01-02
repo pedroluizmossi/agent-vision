@@ -78,6 +78,10 @@ struct Runner {
     scripts: Vec<(String, u8)>,
     scripts_seen: std::collections::HashSet<String>,
     scripts_tried: Option<std::time::Instant>,
+    /// Quantas vezes o esforço do turno ainda é procurado no histórico, a última busca e desde quando o que está lá conta.
+    effort_tries: u8,
+    effort_tried: Option<std::time::Instant>,
+    effort_since: chrono::DateTime<Utc>,
     /// A CLI informou o contexto neste turno.
     context_seen: bool,
     /// As medidas do contexto neste turno, para o histórico ([`crate::turn_context`]).
@@ -97,6 +101,9 @@ struct Runner {
     /// O prazo do cache e o limite de compactação (ADRs 0028 e 0075), lidos no começo do turno: vão em toda invocação.
     tuning: adapters::Tuning,
 }
+
+/// Buscas do esforço no meio do turno: a CLI grava o histórico um instante depois de falar. O fim do turno é a última chance.
+const EFFORT_TRIES: u8 = 8;
 
 /// Linhas da CLI já disponíveis que entram numa mesma transação.
 const EVENT_BATCH: usize = 64;
@@ -431,6 +438,9 @@ impl Manager {
             scripts: Vec::new(),
             scripts_seen: Default::default(),
             scripts_tried: None,
+            effort_tries: EFFORT_TRIES,
+            effort_tried: None,
+            effort_since: Utc::now(),
             context_seen: false,
             meter: Default::default(),
             context_groups: None,
@@ -836,6 +846,10 @@ impl Runner {
         let mut measurements = std::mem::take(&mut self.turn_usage);
         let mut plan = None;
         let mut session_model = None;
+        // Uma mensagem pode ter trocado o esforço no meio do turno: vale o da última resposta.
+        if !self.mgr.stopping() && self.read_effort() {
+            self.save();
+        }
         if !self.mgr.stopping() && let Some(probe) = self.mgr.session_probe(&self.task) {
             let extras = tokio::task::spawn_blocking(move || adapters::of(agent).after_turn(&probe)).await.ok().flatten().unwrap_or_default();
             if let Some(limits) = extras.limits {
@@ -2003,6 +2017,8 @@ impl Runner {
             return;
         }
         let from = std::mem::replace(&mut self.task.spec.effort, effort.clone());
+        self.task.effort_used = None;
+        (self.effort_tries, self.effort_since) = (EFFORT_TRIES, Utc::now());
         self.emit(EventKind::SettingsChanged { changes: vec![SettingChange { setting: TurnSetting::Effort, from, to: effort }] });
         self.save();
     }
@@ -2234,6 +2250,36 @@ impl Runner {
         }
     }
 
+    /// Procura o esforço do turno quando o agent já fez algo, para a tela não esperar o fim dele.
+    fn note_effort(&mut self, kind: &EventKind) {
+        const EVERY: Duration = Duration::from_millis(150);
+        let worked = matches!(kind, EventKind::Message { .. } | EventKind::Thinking { .. } | EventKind::ToolCall { .. } | EventKind::ToolResult { .. });
+        if self.effort_tries == 0 || !worked || self.effort_tried.is_some_and(|at| at.elapsed() < EVERY) {
+            return;
+        }
+        self.effort_tries -= 1;
+        self.effort_tried = Some(std::time::Instant::now());
+        let before = self.task.effort_used.clone();
+        if self.read_effort() {
+            self.effort_tries = 0;
+            if self.task.effort_used != before {
+                self.save();
+            }
+        }
+    }
+
+    /// Lê no histórico da CLI o esforço deste turno ([`crate::sessions::turn_effort`]). `false`: ela ainda não o gravou.
+    fn read_effort(&mut self) -> bool {
+        let Some(session) = self.task.session_id.as_deref() else { return false };
+        let found = off_runtime(|| {
+            let path = self.mgr.terminal_file(&self.task, session)?;
+            crate::sessions::turn_effort(&path, self.task.spec.agent, self.effort_since)
+        });
+        let Some(effort) = found else { return false };
+        self.task.effort_used = Some(effort);
+        true
+    }
+
     /// Troca o que a CLI informou como total da sessão pelo valor deste turno, e mede o tempo real do turno quando
     /// a CLI não informa uma duração por turno.
     fn settle(&mut self, kind: &mut EventKind) {
@@ -2331,6 +2377,7 @@ impl Runner {
         }
         self.settle(&mut kind);
         self.announce_scripts(&kind);
+        self.note_effort(&kind);
         // Imagem de ferramenta vai para a pasta de anexos; o evento segue só com o nome.
         if let EventKind::ToolResult { images, .. } = &mut kind && !images.is_empty() {
             off_runtime(|| {

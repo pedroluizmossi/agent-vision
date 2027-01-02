@@ -162,7 +162,7 @@ O painel à direita da tela de chat (o botão no cabeçalho da conversa abre e f
 que serve a quem conversa. O chat, a [tarefa](tarefa.md#detalhes) e a [sessão local](sessoes.md#detalhes-da-sessão)
 usam o mesmo painel para os dados em comum. No cabeçalho, **Personalizar painel** permite
 [escolher um layout e ajustar as seções](../../referencia/configuracoes-do-app.md#painel-de-detalhes).
-O topo do chat identifica o agent, o estado e o modelo usado. O botão ao lado do modelo copia o identificador técnico.
+O topo do chat identifica o agent, o estado, o modelo usado e o [esforço](tarefa.md#detalhes). O botão ao lado do modelo copia o identificador técnico.
 
 - **Ambiente**: a pasta, o branch (o da worktree, quando o chat roda numa, ou o da pasta; se o agent
   [entrar em outra worktree](../../conceitos/worktrees.md#worktree-aberta-pelo-agent), os dela), a conta do Claude Code

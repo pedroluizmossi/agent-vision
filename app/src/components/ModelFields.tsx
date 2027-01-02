@@ -21,6 +21,7 @@ import type { AgentKind, ModelBenchmark, ModelInfo } from "@/api";
 import { cheaperAlternative, matchModelBenchmark, useBenchmarkCredit, useBenchmarks } from "@/lib/benchmarks";
 import { day, money, percent, perMillion, score } from "@/lib/format";
 import { useModels } from "@/lib/daemon";
+import { defaultEffort, useEffortText } from "@/lib/effort";
 import { groupByProvider } from "@/lib/model-groups";
 import { visibleModels } from "@/lib/model-visibility";
 import { resolveModel } from "@/lib/model-variants";
@@ -77,8 +78,8 @@ export function ModelFields({
   const efforts = effortModel ? effortModel.efforts : model ? allEfforts(models.data ?? []) : [];
   // Um esforço guardado que o catálogo não lista (preset antigo, id à mão) continua escolhível.
   const effortOptions = effort && !efforts.includes(effort) ? [...efforts, effort] : efforts;
-  const defaultEffort = effortModel?.default_effort ?? null;
-  const effortLabel = (id: string) => t(`delegate.effort.${id}`, { defaultValue: id });
+  const effortText = useEffortText();
+  const unchosenEffort = effortText.unchosen(models.data || models.isError ? defaultEffort(models.data ?? [], model) : null);
   // Um modelo preenchido antes de o catálogo chegar (vindo de um preset) fica com o id no campo: remonta o
   // Combobox uma vez quando o catálogo chega, para mostrar o nome. Só nesse caso e só com a lista fechada:
   // remontar sempre (ao trocar de agent, sem modelo) ou com a lista aberta a fechava no meio do uso. Aberta,
@@ -201,27 +202,19 @@ export function ModelFields({
             else onEffortChange(next);
           }}
           items={[
-            { value: "", label: defaultEffort
-              ? t("delegate.defaultEffortNamed", { name: effortLabel(defaultEffort) })
-              : t("delegate.defaultEffort") },
-            ...effortOptions.map((id) => ({ value: id, label: effortLabel(id) })),
+            { value: "", label: unchosenEffort },
+            ...effortOptions.map((id) => ({ value: id, label: effortText.name(id) })),
           ]}
-          placeholder={defaultEffort
-            ? t("delegate.defaultEffortNamed", { name: effortLabel(defaultEffort) })
-            : t("delegate.defaultEffort")}
+          placeholder={unchosenEffort}
           disabled={effortOptions.length === 0}
         >
           <SelectTrigger className="w-full justify-between">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="">
-              {defaultEffort
-                ? t("delegate.defaultEffortNamed", { name: effortLabel(defaultEffort) })
-                : t("delegate.defaultEffort")}
-            </SelectItem>
+            <SelectItem value="">{unchosenEffort}</SelectItem>
             {effortOptions.map((id) => (
-              <SelectItem key={id} value={id}>{effortLabel(id)}</SelectItem>
+              <SelectItem key={id} value={id}>{effortText.name(id)}</SelectItem>
             ))}
           </SelectContent>
         </Select>

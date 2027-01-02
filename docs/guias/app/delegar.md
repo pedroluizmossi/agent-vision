@@ -85,14 +85,20 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
 - As sugestões de modelo vêm da CLI selecionada, e o campo mostra o nome amigável do modelo (o ID
   aparece logo abaixo). No Oh My Pi, elas incluem o provedor (`provedor/modelo`).
 - Você também pode digitar um ID manualmente ou deixar o campo vazio para usar o padrão da CLI.
-- O **Esforço** lista os níveis de raciocínio que o modelo aceita, segundo a própria CLI. Ele vai para:
+- O **Esforço** lista os níveis de raciocínio que o modelo aceita, segundo a própria CLI. Sem escolha, o campo diz qual é o
+  padrão: **Padrão do agent (Médio)**. O valor vem da CLI, na conta escolhida:
 
-| CLI | Argumento |
-| --- | --- |
-| Claude Code | `--effort` |
-| Codex | `-c model_reasoning_effort=…` |
-| Oh My Pi | `--thinking=…` |
-| Antigravity | `--effort` |
+| CLI | Argumento | De onde vem o padrão |
+| --- | --- | --- |
+| Claude Code | `--effort` | a própria CLI diz o que vale em cada modelo, já com `CLAUDE_CODE_EFFORT_LEVEL`, o `settings.json` da conta e o padrão do modelo |
+| Codex | `-c model_reasoning_effort=…` | `model_reasoning_effort` da configuração; sem ele, o padrão do modelo |
+| Oh My Pi | `--thinking=…` | o esforço no papel `default` (`modelRoles`), sem modelo escolhido; nos outros casos, `defaultThinkingLevel` |
+| Antigravity | `--effort` | a variante em `model` da configuração, sem modelo escolhido; com modelo, a regra da CLI |
+
+- **Padrão do agent (não informado)** quer dizer que não deu para saber: a CLI é antiga e não responde, o ID foi digitado à mão,
+  o modelo não aceita o nível configurado e a CLI usa outro, ou a configuração do Antigravity aponta outra variante do
+  modelo escolhido. O catálogo é o da máquina: uma configuração só do projeto pode mudar o esforço, e a conversa mostra
+  [o que valeu](tarefa.md#detalhes).
 
 - O Antigravity lista um modelo para cada esforço (`gemini-4-neon-high`, `gemini-4-neon-low`). O agent-vision os junta num
   só (`gemini-4-neon`) e deixa o esforço no campo dele. Tarefas e presets com o ID antigo continuam valendo.

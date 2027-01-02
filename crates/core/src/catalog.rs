@@ -11,29 +11,35 @@ use crate::{AgentKind, ModelInfo, ModelPrice};
 
 /// `env`: a conta de quem é o catálogo (`Adapter::account_env`); cada plano pode ter os seus modelos.
 pub(crate) async fn models(kind: AgentKind, program: &Path, env: &[(&'static str, Option<PathBuf>)]) -> Result<Vec<ModelInfo>> {
-    let mut command: Command = crate::process::agent_command(program).into();
-    for (name, value) in env {
-        match value {
-            Some(value) => command.env(name, value),
-            None => command.env_remove(name),
-        };
-    }
-    // Como toda CLI de agent (AGENTS.md): com `TASK_ENV` (sem ele, ela alcança o MCP do terminal) e aberta por
-    // `process::spawn_agent`, dentro da árvore (no Windows, o Job Object; `kill_on_drop` só alcança o filho direto).
-    command.kill_on_drop(true).stderr(Stdio::null()).env(crate::adapters::TASK_ENV, "1");
-    tokio::time::timeout(Duration::from_secs(8), async {
+    let new_command = || {
+        let mut command: Command = crate::process::agent_command(program).into();
+        for (name, value) in env {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+        // Como toda CLI de agent (AGENTS.md): com `TASK_ENV` (sem ele, ela alcança o MCP do terminal) e aberta por
+        // `process::spawn_agent`, dentro da árvore (no Windows, o Job Object; `kill_on_drop` só alcança o filho direto).
+        command.kill_on_drop(true).stderr(Stdio::null()).env(crate::adapters::TASK_ENV, "1");
+        command
+    };
+    let mut command = new_command();
+    tokio::time::timeout(Duration::from_secs(8) + EFFORT_TIMEOUT, async {
         match kind {
             AgentKind::ClaudeCode => claude_models(command).await,
             AgentKind::Codex => codex_models(command).await,
             AgentKind::Omp => {
-                command.args(["models", "--json", "--no-extensions"]).stdin(Stdio::null()).stdout(Stdio::piped());
-                let mut child = crate::process::spawn_agent(&mut command)?;
-                let mut stdout = Vec::new();
-                tokio::io::AsyncReadExt::read_to_end(&mut child.stdout.take().context("stdout")?, &mut stdout).await?;
-                let status = child.wait().await?;
-                ensure!(status.success(), "Oh My Pi saiu com {status}");
-                let payload: Value = serde_json::from_slice(&stdout)?;
-                omp_catalog(&payload)
+                command.args(["models", "--json", "--no-extensions"]);
+                let mut config = new_command();
+                config.args(["config", "list", "--json"]);
+                // Sem a configuração, a lista sai igual, só sem o modelo e o esforço padrão.
+                let (payload, config) = tokio::join!(omp_json(command), tokio::time::timeout(EFFORT_TIMEOUT, omp_json(config)));
+                let mut models = omp_catalog(&payload?)?;
+                if let Ok(Ok(config)) = config {
+                    omp_config_defaults(&mut models, &config);
+                }
+                Ok(models)
             }
             AgentKind::Agy => {
                 command.arg("models").stdin(Stdio::null()).stdout(Stdio::piped());
@@ -48,6 +54,19 @@ pub(crate) async fn models(kind: AgentKind, program: &Path, env: &[(&'static str
     })
     .await
     .context("tempo limite ao listar modelos")?
+}
+
+/// Quanto a busca do esforço padrão pode somar à consulta: passado isso, a lista sai sem o que faltou.
+const EFFORT_TIMEOUT: Duration = Duration::from_secs(4);
+
+async fn omp_json(mut command: Command) -> Result<Value> {
+    command.stdin(Stdio::null()).stdout(Stdio::piped());
+    let mut child = crate::process::spawn_agent(&mut command)?;
+    let mut stdout = Vec::new();
+    tokio::io::AsyncReadExt::read_to_end(&mut child.stdout.take().context("stdout")?, &mut stdout).await?;
+    let status = child.wait().await?;
+    ensure!(status.success(), "Oh My Pi saiu com {status}");
+    Ok(serde_json::from_slice(&stdout)?)
 }
 
 async fn claude_models(mut command: Command) -> Result<Vec<ModelInfo>> {
@@ -80,7 +99,46 @@ async fn claude_models(mut command: Command) -> Result<Vec<ModelInfo>> {
     .await?;
     let response = &reply["response"];
     ensure!(response["subtype"] == "success", "Claude Code recusou a consulta de modelos");
-    claude_catalog(&response["response"]["models"])
+    let listed = &response["response"]["models"];
+    let mut models = claude_catalog(listed)?;
+    // Uma CLI sem o `get_settings`, ou que demora, só deixa o padrão desconhecido.
+    let _ = tokio::time::timeout(EFFORT_TIMEOUT, claude_default_efforts(&mut input, &mut lines, listed, &mut models)).await;
+    Ok(models)
+}
+
+/// O esforço com que cada modelo roda sem `--effort`, perguntado à própria CLI: o `get_settings` conta o que vale depois da
+/// variável `CLAUDE_CODE_EFFORT_LEVEL`, do `settings.json` da conta e do padrão do modelo. Ler só o arquivo erraria: o
+/// `effortLevel` geral não vale em todo modelo (conferido com a 2.1.358). O modelo muda por `apply_flag_settings`, que é só
+/// desta sessão e responde na hora: o `set_model` confere na rede cada id completo, perto de 1 s por modelo.
+async fn claude_default_efforts<R: tokio::io::AsyncBufRead + Unpin>(
+    input: &mut ChildStdin,
+    lines: &mut tokio::io::Lines<R>,
+    listed: &Value,
+    models: &mut [ModelInfo],
+) -> Result<()> {
+    for model in models.iter_mut().filter(|m| !m.efforts.is_empty()) {
+        let mut answers = Vec::new();
+        for (ask, request) in [
+            ("model", json!({ "subtype": "apply_flag_settings", "settings": { "model": model.id } })),
+            ("settings", json!({ "subtype": "get_settings" })),
+        ] {
+            let id = format!("{ask}:{}", model.id);
+            send(input, json!({ "type": "control_request", "request_id": id, "request": request })).await?;
+            let reply = receive(lines, |msg| msg["type"] == "control_response" && msg["response"]["request_id"] == id.as_str()).await?;
+            answers.push(reply["response"].clone());
+        }
+        let resolved = entries(listed)?.iter().find(|m| m["value"] == model.id.as_str()).and_then(|m| text(&m["resolvedModel"]));
+        if answers.iter().all(|a| a["subtype"] == "success") {
+            model.default_effort = claude_applied_effort(&answers[1]["response"]["applied"], resolved.as_deref());
+        }
+    }
+    Ok(())
+}
+
+/// O esforço em vigor na resposta do `get_settings`, se ela fala do modelo pedido.
+fn claude_applied_effort(applied: &Value, model: Option<&str>) -> Option<String> {
+    let base = |id: &str| id.split('[').next().unwrap_or(id).to_owned();
+    (applied["model"].as_str().map(base)? == base(model?)).then(|| text(&applied["effort"]))?.filter(|e| crate::model::valid_effort(e))
 }
 
 async fn codex_models(mut command: Command) -> Result<Vec<ModelInfo>> {
@@ -188,6 +246,7 @@ fn claude_catalog(models: &Value) -> Result<Vec<ModelInfo>> {
                 default: is_default,
                 efforts: strings(&m["supportedEffortLevels"]),
                 default_effort: None,
+                effort_without_model: None,
                 price: None,
                 id,
             })
@@ -212,6 +271,7 @@ fn codex_catalog(models: &Value) -> Result<Vec<ModelInfo>> {
                     .map(|l| l.iter().filter_map(|e| text(&e["reasoningEffort"])).collect())
                     .unwrap_or_default(),
                 default_effort: text(&m["defaultReasoningEffort"]),
+                effort_without_model: None,
                 price: None,
                 id,
             })
@@ -232,6 +292,7 @@ fn codex_config_defaults(models: &mut Vec<ModelInfo>, config: &Value) {
                 default: false,
                 efforts: Vec::new(),
                 default_effort: None,
+                effort_without_model: None,
                 price: None,
                 id: model.clone(),
             });
@@ -240,8 +301,9 @@ fn codex_config_defaults(models: &mut Vec<ModelInfo>, config: &Value) {
             m.default = m.id == model;
         }
     }
+    // Vale também no modelo que não lista o nível: o `thread/start` responde com ele (conferido com a 0.179).
     if let Some(effort) = text(&config["model_reasoning_effort"]) {
-        for m in models.iter_mut().filter(|m| m.efforts.is_empty() || m.efforts.contains(&effort)) {
+        for m in models.iter_mut() {
             m.default_effort = Some(effort.clone());
         }
     }
@@ -261,11 +323,50 @@ fn omp_catalog(payload: &Value) -> Result<Vec<ModelInfo>> {
                 default: false,
                 efforts: strings(&m["thinking"]),
                 default_effort: None,
+                effort_without_model: None,
                 price: omp_price(&m["cost"]),
                 id,
             })
         })
         .collect()
+}
+
+/// O modelo e o esforço padrão da configuração do Oh My Pi (`config list --json`, que já junta os arquivos e os padrões da
+/// CLI). Sem modelo escolhido vale o papel `default` (`provedor/modelo:esforço`); com `--model`, ou sem esforço no papel, o
+/// `defaultThinkingLevel`. O nível que o modelo não aceita a CLI troca por outro, sem dizer qual aqui: fica desconhecido
+/// (conferido com a 19.9.1).
+fn omp_config_defaults(models: &mut [ModelInfo], config: &Value) {
+    let accepts = |m: &ModelInfo, level: &str| !m.efforts.is_empty() && (level == "auto" || m.efforts.iter().any(|e| e == level));
+    if let Some(level) = text(&config["defaultThinkingLevel"]["value"]) {
+        for m in models.iter_mut().filter(|m| accepts(m, &level)) {
+            m.default_effort = Some(level.clone());
+        }
+    }
+    let Some(role) = text(&config["modelRoles"]["value"]["default"]) else { return };
+    let (at, level) = match models.iter().position(|m| m.id == role) {
+        Some(at) => (at, None),
+        None => {
+            let Some((id, level)) = role.rsplit_once(':') else { return };
+            let Some(at) = models.iter().position(|m| m.id == id) else { return };
+            (at, Some(level))
+        }
+    };
+    let model = &mut models[at];
+    model.default = true;
+    if let Some(level) = level {
+        let known = level == "off" || accepts(model, level);
+        set_unchosen_effort(model, known.then(|| level.to_owned()));
+    }
+}
+
+/// O esforço do modelo padrão quando nem o modelo é escolhido. Desconhecido, o do modelo também deixa de valer: a tela não
+/// saberia distinguir um do outro.
+fn set_unchosen_effort(model: &mut ModelInfo, effort: Option<String>) {
+    match effort {
+        None => model.default_effort = None,
+        effort if effort == model.default_effort => {}
+        effort => model.effort_without_model = effort,
+    }
 }
 
 /// `cost` de um modelo do Oh My Pi (dólares por milhão de tokens). Zerado: sem preço conhecido.
@@ -295,12 +396,19 @@ pub fn codex_price_in(omp_models: &[ModelInfo], model: &str) -> Option<ModelPric
 /// Antigravity: `agy models` lista um modelo por linha, `id<TAB>nome` (1.5.30), depois de um aviso
 /// (`Fetching available models...`) sem tab. Ela lista uma variante por esforço (`gemini-4-neon-high`, "Gemini Neon
 /// (High)"): aqui elas viram um modelo só, a família, com os esforços dele, como nas outras CLIs. `default`: o modelo da
-/// configuração do usuário, pelo id ou pelo nome; sem ele, a CLI usa o primeiro da lista (conferido com a 1.6.5). O esforço
-/// padrão de cada família a CLI não informa.
+/// configuração do usuário, pelo id ou pelo nome; sem ele, a CLI usa o primeiro da lista (conferido com a 1.6.5).
+///
+/// O esforço padrão sai das mesmas regras, que a ponte do hub também segue (`pick_model`, em `crates/cli/src/agy_hub`): sem
+/// modelo escolhido, o da variante da configuração ou da primeira da lista; com a família em `--model`, o da primeira da lista,
+/// se for dela, ou o `medium`. Quando a configuração aponta outra variante da mesma família, não se sabe qual das duas vence
+/// com `--model`: fica desconhecido. Família sem `medium` também.
 fn agy_catalog(text: &str, default: Option<&str>) -> Vec<ModelInfo> {
     use crate::adapters::agy::{EFFORTS, model_slug, split_variant};
     let wanted = default.map(model_slug);
     let mut models: Vec<ModelInfo> = Vec::new();
+    // A primeira variante da lista e a da configuração: a família e o esforço.
+    type Variant = (String, Option<String>);
+    let (mut main, mut chosen): (Option<Variant>, Option<Variant>) = (None, None);
     for line in text.lines() {
         let Some((id, name)) = line.split_once('\t') else { continue };
         let (id, name) = (id.trim(), name.trim());
@@ -324,6 +432,7 @@ fn agy_catalog(text: &str, default: Option<&str>) -> Vec<ModelInfo> {
                 default: false,
                 efforts: Vec::new(),
                 default_effort: None,
+                effort_without_model: None,
                 price: None,
             });
             models.len() - 1
@@ -331,9 +440,20 @@ fn agy_catalog(text: &str, default: Option<&str>) -> Vec<ModelInfo> {
         let model = &mut models[at];
         model.efforts.extend(effort.map(str::to_owned));
         model.default |= default == Some(name) || wanted.as_deref().is_some_and(|w| w == id || w == family);
+        let this = || (family.to_owned(), effort.map(str::to_owned));
+        main.get_or_insert_with(this);
+        if default == Some(name) || wanted.as_deref() == Some(id) {
+            chosen = Some(this());
+        }
     }
     for model in &mut models {
         model.efforts.sort_by_key(|e| EFFORTS.iter().position(|x| x == e));
+        let of_main = main.as_ref().filter(|(family, _)| *family == model.id).and_then(|(_, effort)| effort.clone());
+        model.default_effort = of_main.or_else(|| model.efforts.iter().find(|e| *e == "medium").cloned());
+        if let Some((_, effort)) = chosen.as_ref().filter(|(family, effort)| *family == model.id && *effort != model.default_effort) {
+            model.default_effort = None;
+            model.effort_without_model.clone_from(effort);
+        }
     }
     if !models.iter().any(|m| m.default) && let Some(first) = models.first_mut() {
         first.default = true;
@@ -512,8 +632,8 @@ mod tests {
         let mut models = codex_catalog(&catalog).unwrap();
         codex_config_defaults(&mut models, &json!({"model": "gpt-6.2-astra", "model_reasoning_effort": "medium"}));
         let defaults: Vec<_> = models.iter().map(|m| (m.id.as_str(), m.default, m.default_effort.as_deref())).collect();
-        // O esforço da config só vale para quem o aceita.
-        assert_eq!(defaults, [("gpt-6.2-sol", false, Some("low")), ("gpt-6.2-astra", true, Some("medium"))]);
+        // O esforço da config vale em todos, como o Codex responde, também no que não o lista.
+        assert_eq!(defaults, [("gpt-6.2-sol", false, Some("medium")), ("gpt-6.2-astra", true, Some("medium"))]);
 
         // Sem config, fica o padrão do catálogo; modelo da config fora dele entra no topo.
         let mut models = codex_catalog(&catalog).unwrap();
@@ -543,6 +663,17 @@ mod tests {
         assert_eq!(default(Some("Gemini 4 Neon (Low)")), ["gemini-4-neon"]);
         assert_eq!(default(Some("Claude Opus 5.5 (Low)")), ["claude-opus-5-5"]);
         assert_eq!(default(Some("Orchestrator (Carbon)")), ["gemini-pro-orchestrator"]);
+        // O esforço: o da primeira da lista na família dela e o `medium` nas outras. A variante da configuração só vale sem
+        // modelo escolhido, e deixa o da família em dúvida quando os dois diferem.
+        let efforts = |wanted| {
+            agy_catalog(text, wanted).into_iter().filter(|m| !m.efforts.is_empty())
+                .map(|m| (m.id, m.default_effort.unwrap_or_default(), m.effort_without_model.unwrap_or_default())).collect::<Vec<_>>()
+        };
+        let row = |id: &str, effort: &str, without: &str| (id.to_owned(), effort.to_owned(), without.to_owned());
+        assert_eq!(efforts(None), [row("gemini-4-neon", "high", ""), row("claude-opus-5-5", "medium", "")]);
+        assert_eq!(efforts(Some("Gemini 4 Neon (High)")), efforts(None));
+        assert_eq!(efforts(Some("Gemini 4 Neon (Low)")), [row("gemini-4-neon", "", "low"), row("claude-opus-5-5", "medium", "")]);
+        assert_eq!(efforts(Some("Claude Opus 5.5 (Low)"))[1], row("claude-opus-5-5", "", "low"));
         assert_eq!(agy_price_in(&[], "claude-opus-5-5-low"), builtin_anthropic_price("claude-opus-5-5"));
         let price = ModelPrice { input: 1.0, output: 2.0, cached: None, cache_write: None };
         let google = ModelInfo { id: "google/gemini-4-neon".into(), provider: Some("google".into()), price: Some(price), ..models[0].clone() };
@@ -558,6 +689,83 @@ mod tests {
         assert_eq!(models[0].provider.as_deref(), Some("anthropic"));
         assert_eq!(models[0].name, "Claude Fable 5");
         assert_eq!(models[0].efforts, ["low", "max"]);
+    }
+
+    #[test]
+    fn omp_segue_o_modelo_e_o_esforco_da_config() {
+        let defaults = |config: Value| {
+            let mut models = omp_catalog(&json!({"models": [
+                {"selector": "go/a", "thinking": ["low", "high"]},
+                {"selector": "go/b:free", "thinking": ["medium"]},
+                {"selector": "go/sem-niveis"},
+            ]}))
+            .unwrap();
+            omp_config_defaults(&mut models, &config);
+            models.into_iter().map(|m| (m.default, m.default_effort.unwrap_or_default(), m.effort_without_model.unwrap_or_default())).collect::<Vec<_>>()
+        };
+        let row = |default, effort: &str, without: &str| (default, effort.to_owned(), without.to_owned());
+        let config = |role: &str, level: &str| json!({"modelRoles": {"value": {"default": role}}, "defaultThinkingLevel": {"value": level}});
+        // O esforço do papel só vale sem `--model`; com ele, o geral. Modelo que não o aceita fica sem padrão conhecido.
+        assert_eq!(defaults(config("go/a:low", "high")), [row(true, "high", "low"), row(false, "", ""), row(false, "", "")]);
+        assert_eq!(defaults(config("go/a", "high"))[0], row(true, "high", ""));
+        assert_eq!(defaults(config("go/a:max", "high"))[0], row(true, "", ""));
+        // O `:` também aparece no id, e o automático vale em todo modelo com níveis.
+        assert_eq!(defaults(config("go/b:free", "auto")), [row(false, "auto", ""), row(true, "auto", ""), row(false, "", "")]);
+        assert!(defaults(Value::Null).iter().all(|d| *d == row(false, "", "")));
+    }
+
+    #[test]
+    fn claude_so_usa_o_esforco_do_modelo_pedido() {
+        let applied = json!({"model": "claude-opus-5-6[1m]", "effort": "medium"});
+        assert_eq!(claude_applied_effort(&applied, Some("claude-opus-5-6")).as_deref(), Some("medium"));
+        assert_eq!(claude_applied_effort(&applied, Some("claude-haiku-5-5")), None);
+        assert_eq!(claude_applied_effort(&applied, None), None);
+        assert_eq!(claude_applied_effort(&json!({"model": "claude-opus-5-6", "effort": null}), Some("claude-opus-5-6")), None);
+        assert_eq!(claude_applied_effort(&Value::Null, Some("claude-opus-5-6")), None);
+    }
+
+    /// Uma CLI falsa que responde como a 2.1.358: o esforço em vigor sai do `esforcos` da pasta da conta (`modelo=nível`).
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn claude_pergunta_o_esforco_padrao_de_cada_modelo_na_conta() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("claude");
+        let script = r#"#!/bin/sh
+model=
+while read -r line; do
+  id=$(printf '%s' "$line" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')
+  case "$line" in
+    *'"initialize"'*) body='{"models":[{"value":"default","resolvedModel":"m-opus"},{"value":"opus","resolvedModel":"m-opus","supportedEffortLevels":["low","high"]},{"value":"sonnet","resolvedModel":"m-sonnet","supportedEffortLevels":["low","high"]},{"value":"velho","resolvedModel":"m-velho"}]}' ;;
+    *'"apply_flag_settings"'*) model=$(printf '%s' "$line" | sed 's/.*"model":"\([^"]*\)".*/\1/'); body='{}' ;;
+    *'"get_settings"'*)
+      [ -f "$CLAUDE_CONFIG_DIR/antiga" ] && { printf '{"type":"control_response","response":{"subtype":"error","request_id":"%s"}}\n' "$id"; continue; }
+      level=$(sed -n "s/^$model=//p" "$CLAUDE_CONFIG_DIR/esforcos")
+      body='{"applied":{"model":"m-'$model'","effort":'${level:-null}'}}' ;;
+  esac
+  printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":%s}}\n' "$id" "$body"
+done
+"#;
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let account = |name: &str, file: &str, text: &str| {
+            let home = dir.path().join(name);
+            std::fs::create_dir(&home).unwrap();
+            std::fs::write(home.join(file), text).unwrap();
+            home
+        };
+        let homes = [
+            account("principal", "esforcos", "opus=\"medium\"\nsonnet=\"high\"\n"),
+            account("trabalho", "esforcos", "opus=\"low\"\n"),
+            account("cli-antiga", "antiga", ""),
+        ];
+        let mut found = Vec::new();
+        for home in homes {
+            let models = models(AgentKind::ClaudeCode, &program, &[("CLAUDE_CONFIG_DIR", Some(home))]).await.unwrap();
+            assert_eq!(models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["opus", "sonnet", "velho"]);
+            found.push(models.into_iter().map(|m| m.default_effort.unwrap_or_default()).collect::<Vec<_>>());
+        }
+        assert_eq!(found, [["medium", "high", ""], ["low", "", ""], ["", "", ""]]);
     }
 
     #[test]

@@ -2313,9 +2313,14 @@ default: boolean,
  */
 efforts: Array<string>, 
 /**
- * Esforço usado quando nenhum é escolhido, se a CLI informar.
+ * Esforço usado quando nenhum é escolhido, se der para saber. `None`: desconhecido.
  */
 default_effort: string | null, 
+/**
+ * No modelo padrão, o esforço quando nem o modelo é escolhido, se for outro: a configuração da CLI pode prender um
+ * esforço ao modelo padrão dela (Oh My Pi e Antigravity).
+ */
+effort_without_model?: string, 
 /**
  * Preço por milhão de tokens, quando a CLI informa (Oh My Pi).
  */
@@ -4110,6 +4115,11 @@ api_equivalent_usd?: number | null,
  * vazio quando vale o padrão da CLI).
  */
 model_used?: string | null, 
+/**
+ * Esforço com que o último turno rodou, lido do histórico que a CLI grava (pode diferir de `spec.effort`, que fica vazio
+ * quando vale o padrão da CLI). Ausente: a CLI não o gravou, ou a escolha mudou e o turno ainda não respondeu.
+ */
+effort_used?: string | null, 
 /**
  * Última mensagem final do agent ou motivo da falha.
  */

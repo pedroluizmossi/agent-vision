@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
-import { AGENT_LABEL, type Task } from "@/api";
+import { AGENT_LABEL, isIdle, type Task } from "@/api";
 import { useUserSettings } from "@/lib/settings-context";
 import { TaskLinks } from "./TaskLinks";
 import { useLedOrchestrations } from "@/lib/led-orchestrations";
@@ -9,7 +9,8 @@ import { ConversationState } from "./ConversationState";
 import { CopyButton } from "./CopyButton";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { runningBackground } from "@/lib/background";
-import { useAgentFeature, useAgents, useModelName, useTaskEvents } from "@/lib/daemon";
+import { useAgentFeature, useAgents, useModelName, useModels, useTaskEvents } from "@/lib/daemon";
+import { taskEffort, useEffortText } from "@/lib/effort";
 import { cost, count } from "@/lib/format";
 import { descendants } from "@/lib/task-tree";
 import { BotOriginMeta } from "./bots/BotOrigin";
@@ -40,6 +41,10 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
   const showAccount = !!task.account && allAccounts !== undefined && (allAccounts.length !== 1 || allAccounts[0]!.name !== task.account);
   const modelName = useModelName(task.agent, model, task.account);
   const { status } = task;
+  // Só o turno que ainda não gravou o esforço precisa do padrão do catálogo; é a mesma consulta do botão do modelo.
+  const catalog = useModels(task.agent, !isIdle(status) && !task.effort && !task.effort_used, task.account);
+  const effort = taskEffort(task, catalog.data ?? (catalog.isError ? [] : undefined));
+  const effortText = useEffortText();
   const events = useTaskEvents(task.id).data;
   const alive = useMemo(() => new Set(runningBackground({ status }, events).map((item) => item.task_id)), [status, events]);
   const { detailIdentity, detailModelId, detailTokens } = useUserSettings();
@@ -66,10 +71,15 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
         <div>
           <div className="flex min-w-0 items-baseline gap-2 text-sm">
             <span className="shrink-0 font-semibold">{AGENT_LABEL[task.agent]}</span>
-            <span className="text-muted-fg min-w-0 flex-1 truncate text-xs" title={model || displayModel}>{displayModel}</span>
-            <span className="shrink-0"><ConversationState task={task} led={led} className="text-xs font-normal" /></span>
+            <span className="ml-auto shrink-0"><ConversationState task={task} led={led} className="text-xs font-normal" /></span>
           </div>
-          {detailModelId && model && (
+          {/* Linha própria: ao lado do agent e do estado, o esforço não deixaria ler o modelo. */}
+          <div className="text-muted-fg flex min-w-0 items-center text-xs">
+            <span className="min-w-0 truncate" title={model || displayModel}>{displayModel}</span>
+            {effort && <span className="shrink-0 whitespace-pre" title={effortText.hint(effort)}>{` · ${effortText.full(effort)}`}</span>}
+            {detailModelId && model === displayModel && <CopyButton text={model} label={t("details.model")} className="ml-1 shrink-0" />}
+          </div>
+          {detailModelId && model && model !== displayModel && (
             <div className="text-muted-fg flex items-center gap-1 text-xs">
               <code className="wrap-anywhere">{model}</code>
               <CopyButton text={model} label={t("details.model")} className="shrink-0" />
@@ -93,6 +103,7 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
         )}
         {!detailIdentity && <Meta label={t("task.model")} wide value={detailModelId ? model || displayModel : displayModel}
           copy={model ? { text: model, label: t("details.model") } : undefined} />}
+        {!detailIdentity && effort && <Meta label={t("delegate.effort")} value={effortText.full(effort)} />}
         <Meta label={t("task.autonomy")} value={t(`task.autonomy.${task.autonomy}`)} />
         <Meta label={t("details.turn")} value={<TaskDuration task={task} />} />
         {below.length > 0 && branch.some((other) => other.started_at) && (

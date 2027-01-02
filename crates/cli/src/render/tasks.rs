@@ -217,8 +217,8 @@ pub fn task_detail(t: &Task, model_name: Option<&str>, asks: &[String]) {
             _ => m.clone(),
         });
     }
-    if let Some(e) = &t.spec.effort {
-        row("esforço", e.clone());
+    if let Some(e) = t.effort_used.as_ref().or(t.spec.effort.as_ref()) {
+        row("esforço", if t.spec.effort.is_some() { e.clone() } else { format!("{e} (padrão da CLI)") });
     }
     row("criada", local(t.created_at));
     row("duração", elapsed(t));

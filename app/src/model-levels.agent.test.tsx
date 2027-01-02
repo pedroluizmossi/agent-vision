@@ -26,15 +26,15 @@ test("cada nível escolhe CLI, modelo e esforço no seletor do chat, e grava na 
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ModelLevelsPanel /></QueryClientProvider>);
   expect(await screen.findByText(/Codex não está instalado/)).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("button", { name: "Nível Leve: Claude Code · haiku" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Nível Leve: Claude Code · haiku · esforço não informado" }));
   fireEvent.click(await screen.findByRole("menuitemradio", { name: "Opus" }));
   await waitFor(() => expect(save).toHaveBeenLastCalledWith({ ...levels, light: { agent: "claude_code", model: "opus", effort: null } }));
 
   // O menu segue aberto. A outra CLI vem num submenu; a que não está instalada não aparece.
-  expect(await screen.findByRole("button", { name: "Nível Leve: Claude Code · Opus" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Nível Leve: Claude Code · Opus · esforço não informado" })).toBeTruthy();
   expect(screen.queryByRole("menuitem", { name: "Codex" })).toBeNull();
   fireEvent.click(await screen.findByRole("menuitem", { name: "Oh My Pi" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "GLM" }));
   await waitFor(() => expect(save).toHaveBeenLastCalledWith({ ...levels, light: { agent: "omp", model: "glm", effort: null } }));
-  expect(await screen.findByRole("button", { name: "Nível Leve: Oh My Pi · GLM" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Nível Leve: Oh My Pi · GLM · esforço não informado" })).toBeTruthy();
 });

@@ -24,6 +24,7 @@ import { providerBrand } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useBots, useModels, usePrefetchModels, useRunBot } from "@/lib/daemon";
 import { useDraftState } from "@/lib/drafts";
+import { defaultEffort, useEffortText, type EffortInUse } from "@/lib/effort";
 import { insertReference, typedMention } from "@/lib/file-match";
 import { dropImageMark, insertImageMarks, stripImageMarks } from "@/lib/image-marks";
 import { botMention, insertBotMention } from "@/lib/bot-mention";
@@ -473,13 +474,15 @@ export interface TurnBase {
   autonomy: Autonomy;
   model: string | null;
   effort: string | null;
+  /** O esforço padrão com que a conversa rodou, se a CLI o gravou: sem escolha nova, é o que segue valendo. */
+  effortUsed?: string | null;
 }
 
 /**
  * Modelo e esforço do próximo envio, como nos apps de chat (Claude, ChatGPT, Gemini): um
  * botão ao lado do enviar mostra o que vale ("Sonnet 5.5 · Alto") e abre um menu com os modelos e o
  * submenu de esforço. Os níveis de esforço seguem o modelo escolhido e o padrão de cada
- * um vem marcado. Escolha diferente da tarefa deixa o botão destacado. `agent` nulo (ainda não se sabe
+ * um vem marcado. Sem escolha, o botão mostra o esforço padrão mais apagado, ou diz que a CLI não o informa. Escolha diferente da tarefa deixa o botão destacado. `agent` nulo (ainda não se sabe
  * qual) desliga o botão; `onOpen` avisa quando o usuário abre, para quem só carrega o agent sob demanda.
  * `others` traz os outros agents, cada um num submenu: escolher um modelo ali troca também o agent
  * (`onAgentChange`). Os catálogos são adiantados: o do agent no mouse ou foco, os outros com o menu aberto.
@@ -509,10 +512,11 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
   const warm = () => {
     if (agent) prefetch(agent, account);
   };
-  // O catálogo abre a CLI: só quando o usuário vai ao menu (depois fica no cache e dá nome ao botão).
-  const models = useModels(agent ?? "claude_code", open && agent != null, account);
-  const known = agent ? (models.data ?? []) : [];
   const changed = Object.keys(changedOptions(base, { model: options.model, effort: options.effort })).length > 0;
+  const used = !changed && !base.effort ? base.effortUsed : null;
+  // O catálogo abre a CLI: só no menu, ou quando é ele que diz o esforço padrão. É um por agent e conta, guardado aqui e no daemon.
+  const models = useModels(agent ?? "claude_code", agent != null && (open || (!(options.effort ?? base.effort) && !used)), account);
+  const known = agent ? (models.data ?? []) : [];
   // Uma tarefa antiga guarda a variante de um esforço (`gemini-4-neon-high`): aqui ela é a família com aquele esforço.
   const chosen = options.model ?? base.model ?? "";
   const variant = chosen ? resolveModel(known, chosen) : null;
@@ -520,18 +524,19 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
   const effort = options.effort ?? (base.effort || variant?.effort) ?? "";
   const defaultModel = known.find((m) => m.default);
   const target = model ? known.find((m) => m.id === model) : defaultModel;
-  const effortLabel = (id: string) => t(`delegate.effort.${id}`, { defaultValue: id });
-  const defaultEffort = target?.default_effort ?? null;
+  const effortText = useEffortText();
+  const unchosen = agent && (models.data || models.isError) ? defaultEffort(known, model || null) : null;
+  const inUse: EffortInUse = effort ? { effort, chosen: true } : used ? { effort: used, chosen: false } : unchosen;
   const efforts = effortChoices(known, model, effort);
   const loading = (agent == null || models.isFetching) && !known.length;
-  const modelName = agent && loading && !model ? t("delegate.loadingModels") : model ? (target ? target.name : model) : (defaultModel?.name ?? t("task.composer.defaultModelShort"));
+  const modelName = agent && open && loading && !model ? t("delegate.loadingModels") : model ? (target ? target.name : model) : (defaultModel?.name ?? t("task.composer.defaultModelShort"));
   const groups = groupByProvider(known);
   // Com vários providers o mesmo modelo aparece em mais de um: o botão diz de qual é o escolhido.
   const named = model && target?.provider && groups.length > 1 ? `${modelName} (${target.provider})` : modelName;
-  const modelSummary = effort ? `${named} · ${effortLabel(effort)}` : named;
   // No novo chat, escolher um modelo também escolhe a CLI.
   const combined = line && agent != null && onAgentChange != null;
-  const summary = combined ? `${AGENT_LABEL[agent]} · ${modelSummary}` : modelSummary;
+  const shownModel = combined ? `${AGENT_LABEL[agent]} · ${named}` : named;
+  const summary = [shownModel, effortText.full(inUse)].filter(Boolean).join(" · ");
   // O esforço escolhido troca a variante pela família: com ela, voltar ao padrão não mudaria nada.
   const chooseEffort = (next: string) => setOptions({ ...options, ...(variant?.effort && !effortOnly ? { model } : {}), effort: next });
   const chooseModel = (next: string) => {
@@ -544,8 +549,8 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
     ...(model && !known.some((m) => m.id === model) ? [{ value: model, label: model }] : []),
   ];
   const effortItems = [
-    { value: "", label: defaultEffort ? t("delegate.defaultEffortNamed", { name: effortLabel(defaultEffort) }) : t("delegate.defaultEffort") },
-    ...efforts.map((id) => ({ value: id, label: effortLabel(id) })),
+    { value: "", label: effortText.unchosen(unchosen) },
+    ...efforts.map((id) => ({ value: id, label: effortText.name(id) })),
   ];
 
   return (
@@ -566,13 +571,16 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
         title={field ? undefined : t(changed ? "task.composer.optionsChangedNamed" : "task.composer.optionsNamed", { summary })}
         className={field ? "w-72 max-w-full gap-2 font-normal" : cx(
           "gap-1 border-transparent bg-transparent text-xs shadow-none",
-          combined ? "h-6 max-w-80 min-w-0 px-0" : line ? "h-6 max-w-64 min-w-0 px-1" : "h-8 max-w-56 px-2",
+          combined ? "h-6 max-w-96 min-w-0 px-0" : line ? "h-6 max-w-80 min-w-0 px-1" : "h-8 max-w-72 px-2",
           changed ? "text-primary" : "text-muted-fg hover:text-fg",
         )}
       >
         {field && agent && <><AgentFace agent={agent} size="xs" /><span className="shrink-0">{AGENT_LABEL[agent]}</span></>}
         {line && !combined && agent && <AgentFace agent={agent} size="xs" fallback={<span className="shrink-0">{AGENT_LABEL[agent]}</span>} />}
-        <span className={cx("min-w-0 truncate", field && "text-muted-fg flex-1 text-start")}>{summary}</span>
+        <span className={cx("flex min-w-0", field && "text-muted-fg flex-1 text-start")}>
+          <span className="min-w-0 truncate">{shownModel}</span>
+          {inUse && <span className={cx("shrink-0 whitespace-pre", (inUse === "unknown" || !inUse.chosen) && "opacity-70")}>{` · ${effortText.short(inUse)}`}</span>}
+        </span>
         <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />
       </MenuTrigger>
       <MenuContent className="min-w-64">
@@ -628,7 +636,7 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
         {!effortOnly && <MenuSub>
           <MenuSubTrigger>
             <span className="flex-1">{t("delegate.effort")}</span>
-            <span className="text-muted-fg text-xs">{effort ? effortLabel(effort) : t("task.composer.defaultModelShort")}</span>
+            <span className="text-muted-fg text-xs">{effortText.full(inUse) || t("task.composer.defaultModelShort")}</span>
             <ChevronRightIcon aria-hidden className="size-3.5" />
           </MenuSubTrigger>
           <MenuSubContent className="min-w-52">

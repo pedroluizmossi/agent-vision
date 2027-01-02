@@ -118,6 +118,7 @@ fn task(n: u128, parent: Option<u128>, status: TaskStatus, cost: Option<f64>, pr
         cost_estimated: false,
         api_equivalent_usd: None,
         model_used: None,
+        effort_used: None,
         summary: None,
         retry_of: None,
         turns: 1,

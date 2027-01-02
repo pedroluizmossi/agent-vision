@@ -861,6 +861,7 @@ impl Manager {
             cost_estimated: false,
             api_equivalent_usd: None,
             model_used: None,
+            effort_used: None,
             summary: None,
             retry_of,
             turns: 1,

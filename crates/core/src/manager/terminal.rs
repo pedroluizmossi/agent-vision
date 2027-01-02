@@ -308,6 +308,7 @@ impl Manager {
                     if !model.is_empty() { task.model_used = Some(model.to_owned()); }
                 }
             }
+            if let Some(effort) = crate::sessions::chunk_effort(&text, task.spec.agent) { task.effort_used = Some(effort); }
             if last.is_some() { task.summary.clone_from(&last); }
             if !usage.is_empty() || last.is_some() {
                 if let Err(error) = off_runtime(|| self.inner.store.save_task_with_turn(&mut task, mark.parts, &usage)) {

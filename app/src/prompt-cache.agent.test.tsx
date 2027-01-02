@@ -115,7 +115,7 @@ test("trocar de modelo com o cache quente pergunta antes; cancelar mantém o mod
   expect(screen.getByRole("menuitemradio", { name: "Sonnet" }).getAttribute("aria-checked")).toBe("true");
   fireEvent.click(screen.getByRole("menuitemradio", { name: "Opus" }));
   fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Trocar de modelo" }));
-  expect(await screen.findByRole("button", { name: "Modelo e esforço (alterados): Opus" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Modelo e esforço (alterados): Opus · Alto (padrão)" })).toBeTruthy();
 });
 
 test("com o cache frio (passou do prazo da conta), troca sem perguntar", async () => {
@@ -123,7 +123,7 @@ test("com o cache frio (passou do prazo da conta), troca sem perguntar", async (
   setup(cold);
   renderTask(cold);
   await pickOpus();
-  expect(await screen.findByRole("button", { name: "Modelo e esforço (alterados): Opus" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Modelo e esforço (alterados): Opus · Alto (padrão)" })).toBeTruthy();
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 

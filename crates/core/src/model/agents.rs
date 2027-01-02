@@ -20,9 +20,14 @@ pub struct ModelInfo {
     /// Níveis de esforço que o modelo aceita, do menor ao maior. Vazio: a CLI não informou.
     #[serde(default)]
     pub efforts: Vec<String>,
-    /// Esforço usado quando nenhum é escolhido, se a CLI informar.
+    /// Esforço usado quando nenhum é escolhido, se der para saber. `None`: desconhecido.
     #[serde(default)]
     pub default_effort: Option<String>,
+    /// No modelo padrão, o esforço quando nem o modelo é escolhido, se for outro: a configuração da CLI pode prender um
+    /// esforço ao modelo padrão dela (Oh My Pi e Antigravity).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub effort_without_model: Option<String>,
     /// Preço por milhão de tokens, quando a CLI informa (Oh My Pi).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<ModelPrice>,

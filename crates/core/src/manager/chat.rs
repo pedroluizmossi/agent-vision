@@ -579,6 +579,10 @@ impl Manager {
         task.turns += 1;
         let mut seq = self.inner.store.last_seq(id)?;
         let changes = setting_changes(&before, &task.spec);
+        // O esforço do turno anterior não diz nada do próximo com outra escolha; sem mudança, ele continua valendo.
+        if (&before.model, &before.effort) != (&task.spec.model, &task.spec.effort) {
+            task.effort_used = None;
+        }
         if !changes.is_empty() {
             seq += 1;
             let event = TaskEvent { task_id: id, seq, ts: Utc::now(), kind: EventKind::SettingsChanged { changes } };
