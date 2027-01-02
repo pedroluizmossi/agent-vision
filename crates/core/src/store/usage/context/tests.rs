@@ -1,6 +1,6 @@
 use super::*;
 use crate::model::EventKind;
-use crate::turn_context::{ContextBreak, ContextGroup, Meter};
+use crate::turn_context::{ContextBreak, ContextGroup, ContextParts, Meter};
 
 fn task(store: &Store, turns: u32, project: &str) -> Task {
     let task: Task = serde_json::from_value(serde_json::json!({
@@ -32,7 +32,7 @@ fn old_log(store: &Store, task: &Task, ends: &[u64]) {
     store.append_events(&events).unwrap();
 }
 
-fn history(store: &Store, task: Option<Uuid>) -> ContextHistory { store.context_history(&HistoryFilter::default(), task, |_| true).unwrap() }
+fn history(store: &Store, task: Option<Uuid>) -> ContextHistory { store.context_history(&HistoryFilter::default(), task, ContextParts::All, |_| true).unwrap() }
 
 fn purge(store: &Store) {
     let now = Utc::now();
@@ -57,8 +57,25 @@ fn serie_de_uma_tarefa_e_lista_das_que_mais_crescem() {
     assert_eq!(one.turns[0].context.groups.as_ref().unwrap()[0].items[0].name, "revisar");
     assert_eq!(one.tasks.len(), 1);
 
-    let page = store.context_history(&HistoryFilter { limit: Some(1), ..Default::default() }, None, |_| true).unwrap();
+    let page = store.context_history(&HistoryFilter { limit: Some(1), ..Default::default() }, None, ContextParts::All, |_| true).unwrap();
     assert_eq!((page.tasks.len(), page.more_tasks), (1, true));
+}
+
+#[test]
+fn a_conversa_le_so_a_composicao_do_ultimo_turno() {
+    let store = Store::in_memory().unwrap();
+    let mut t = task(&store, 1, "/a");
+    for (turn, used) in [(1, 100), (2, 120), (3, 150)] { save(&store, &mut t, turn, &[used]); }
+    let filled = |parts, filter: &HistoryFilter| -> Vec<(u32, bool)> {
+        store.context_history(filter, Some(t.id), parts, |_| true).unwrap().turns.iter().map(|t| (t.context.turn, t.context.groups.is_some())).collect()
+    };
+    let all = HistoryFilter::default();
+    assert_eq!(filled(ContextParts::All, &all), [(1, true), (2, true), (3, true)]);
+    assert_eq!(filled(ContextParts::Last, &all), [(1, false), (2, false), (3, true)]);
+    // Sem composição no último, ela não vem de um turno de antes.
+    store.conn().execute("UPDATE usage_context SET parts = NULL WHERE turn = 3", []).unwrap();
+    assert_eq!(filled(ContextParts::Last, &all), [(1, false), (2, false), (3, false)]);
+    assert!(store.context_history(&all, None, ContextParts::Last, |_| true).unwrap().turns.is_empty());
 }
 
 #[test]
@@ -70,7 +87,7 @@ fn o_recorte_de_espaco_deixa_so_os_projetos_dele() {
     }
     save(&store, &mut task(&store, 1, "/solta"), 1, &[100]);
     let paths = |inside: &dyn Fn(Option<&str>) -> bool| -> Vec<Option<String>> {
-        store.context_history(&HistoryFilter::default(), None, |p| inside(p.path.as_deref())).unwrap().tasks.into_iter().map(|t| t.project.path).collect()
+        store.context_history(&HistoryFilter::default(), None, ContextParts::All, |p| inside(p.path.as_deref())).unwrap().tasks.into_iter().map(|t| t.project.path).collect()
     };
     assert_eq!(paths(&|path| path == Some("/b")), [Some("/b".to_owned())]);
     assert_eq!(paths(&|path| path.is_none()), [None]);
@@ -84,7 +101,7 @@ fn o_periodo_compara_com_o_turno_de_antes_dele() {
     std::thread::sleep(std::time::Duration::from_millis(2));
     let from = Utc::now();
     save(&store, &mut t, 2, &[140]);
-    let period = store.context_history(&HistoryFilter { from: Some(from), ..Default::default() }, Some(t.id), |_| true).unwrap();
+    let period = store.context_history(&HistoryFilter { from: Some(from), ..Default::default() }, Some(t.id), ContextParts::All, |_| true).unwrap();
     assert_eq!(period.turns.iter().map(|t| (t.context.turn, t.growth)).collect::<Vec<_>>(), [(2, Some(40))]);
 }
 

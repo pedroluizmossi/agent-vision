@@ -5826,7 +5826,7 @@ echo "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":$total,\"cached_i
     let last = wait_terminal(&mgr, task.id).await;
     assert_eq!((last.turns, last.context), (3, Some(context)));
     assert_eq!(logged(task.id), 2);
-    let rows = mgr.context_history(&Default::default(), None, Some(task.id)).unwrap().turns;
+    let rows = mgr.context_history(&Default::default(), None, Some(task.id), Default::default()).unwrap().turns;
     assert_eq!(rows.iter().map(|t| (t.context.turn, t.context.end)).collect::<Vec<_>>(), [(1, Some(42)), (2, Some(42))]);
 }
 

@@ -132,6 +132,9 @@ struct ContextQuery {
     /// O mesmo recorte da lista de tarefas: um projeto, `workspace:<id>`, `unassigned` ou `none`.
     project: Option<String>,
     task: Option<Uuid>,
+    /// Com `task`, de quais turnos vem a composição: `all` (padrão) ou `last`, só do último.
+    #[serde(default)]
+    parts: av_core::turn_context::ContextParts,
     /// Quantas tarefas (padrão 20, máximo 200).
     limit: Option<usize>,
 }
@@ -146,7 +149,7 @@ async fn context_stats(State(s): State<AppState>, Query(q): Query<ContextQuery>)
         Ok(scope) => scope,
         Err(e) => return super::manager_error(e),
     };
-    respond(blocking(&s.manager, move |m| m.context_history(&filter, scope, q.task)).await)
+    respond(blocking(&s.manager, move |m| m.context_history(&filter, scope, q.task, q.parts)).await)
 }
 
 async fn usage_export(State(s): State<AppState>, Query(q): Query<HistoryFilter>) -> ApiResult {

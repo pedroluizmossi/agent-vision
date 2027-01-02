@@ -234,7 +234,7 @@ test("o menu do modelo adianta o catálogo dos outros agents e escolher um model
   fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
   const form = await within(region).findByRole("form", { name: "Novo chat" });
   await waitFor(() => expect(within(form).getByRole("combobox", { name: "Onde o chat roda" }).textContent).toContain("meu app"));
-  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Quem responde" }).textContent).toContain("Claude Code"));
+  await waitFor(() => expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).textContent).toContain("Claude Code"));
   const kinds = () => models.mock.calls.map(([kind]) => kind);
   expect(kinds()).toEqual([]);
 
@@ -247,14 +247,14 @@ test("o menu do modelo adianta o catálogo dos outros agents e escolher um model
   fireEvent.click(await screen.findByRole("menuitem", { name: "Codex" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "GPT-6.2 Sol" }));
   expect(await within(form).findByRole("button", { name: /GPT-6\.2 Sol/ })).toBeTruthy();
-  expect(within(form).getByRole("combobox", { name: "Quem responde" }).textContent).toContain("Codex");
+  expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).textContent).toContain("Codex");
 
   fireEvent.input(within(form).getByRole("textbox", { name: "Mensagem" }), { target: { value: "oi" } });
   fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ agent: "codex", model: "gpt-6.2-sol" })));
 });
 
-test("enquanto o catálogo de outro agent carrega, o menu e o botão dizem isso em vez de Padrão", async () => {
+test("o menu mostra o carregamento da outra CLI e reúne a CLI e o modelo depois da escolha", async () => {
   setup();
   vi.spyOn(api, "agents").mockResolvedValue([
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
@@ -268,22 +268,16 @@ test("enquanto o catálogo de outro agent carrega, o menu e o botão dizem isso 
   const region = await openPanel();
   fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
   const form = await within(region).findByRole("form", { name: "Novo chat" });
-  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Quem responde" }).textContent).toContain("Claude Code"));
+  await waitFor(() => expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).textContent).toContain("Claude Code"));
 
   fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
   await screen.findByRole("menuitemradio", { name: "Padrão do agent (Opus 5.5)" });
   fireEvent.click(await screen.findByRole("menuitem", { name: "Codex" }));
   expect(await screen.findByRole("menuitem", { name: /Carregando/ })).toBeTruthy();
   expect(screen.queryByRole("menuitem", { name: "Padrão do agent" })).toBeNull();
-  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-
-  // Trocar o agent pela linha também busca o catálogo, e o botão ganha o nome quando ele chega.
-  fireEvent.click(within(form).getByRole("combobox", { name: "Quem responde" }));
-  fireEvent.click(await screen.findByRole("option", { name: "Codex" }));
-  expect(await within(form).findByRole("button", { name: /Modelo e esforço: .*Carregando/ })).toBeTruthy();
   arrive();
-  expect(await within(form).findByRole("button", { name: "Modelo e esforço: GPT-6.2 Sol" })).toBeTruthy();
+  fireEvent.click(await screen.findByRole("menuitem", { name: "GPT-6.2 Sol" }));
+  expect(await within(form).findByRole("button", { name: /Modelo e esforço.*Codex · GPT-6.2 Sol/ })).toBeTruthy();
 });
 
 test("a carga do catálogo sobrevive ao StrictMode e ao menu fechado no meio", async () => {
@@ -305,7 +299,7 @@ test("a carga do catálogo sobrevive ao StrictMode e ao menu fechado no meio", a
   const region = await openPanel();
   fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
   const form = await within(region).findByRole("form", { name: "Novo chat" });
-  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Quem responde" }).textContent).toContain("Codex"));
+  await waitFor(() => expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).textContent).toContain("Codex"));
   fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
   await screen.findByRole("menuitem", { name: "Claude Code" });
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
@@ -332,21 +326,21 @@ test("com vários providers, cada um é um submenu e o botão diz de qual é o m
   const region = await openPanel();
   fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
   const form = await within(region).findByRole("form", { name: "Novo chat" });
-  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Quem responde" }).textContent).toContain("Claude Code"));
+  await waitFor(() => expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).textContent).toContain("Claude Code"));
   fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Oh My Pi" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "anthropic" }));
   // Nomes repetidos no mesmo provider levam o id.
   fireEvent.click(await screen.findByRole("menuitem", { name: /Claude Haiku 4\.5.*claude-haiku-4-5-20251001/ }));
-  expect(await within(form).findByRole("button", { name: "Modelo e esforço (alterados): Claude Haiku 4.5 (anthropic)" })).toBeTruthy();
-  expect(within(form).getByRole("combobox", { name: "Quem responde" }).textContent).toContain("Oh My Pi");
+  expect(await within(form).findByRole("button", { name: "Modelo e esforço (alterados): Oh My Pi · Claude Haiku 4.5 (anthropic)" })).toBeTruthy();
+  expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).textContent).toContain("Oh My Pi");
 
   // Com o agent já escolhido, os providers vêm direto no menu, com o modelo em vigor ao lado.
   fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
   expect(await screen.findByRole("menuitem", { name: /anthropic.*Claude Haiku 4\.5/ })).toBeTruthy();
   fireEvent.click(screen.getByRole("menuitem", { name: "opencode-go" }));
   fireEvent.click(await screen.findByRole("menuitemradio", { name: "GLM" }));
-  expect(await within(form).findByRole("button", { name: "Modelo e esforço (alterados): GLM (opencode-go)" })).toBeTruthy();
+  expect(await within(form).findByRole("button", { name: "Modelo e esforço (alterados): Oh My Pi · GLM (opencode-go)" })).toBeTruthy();
 });
 
 test("o terminal solto abre um shell na pasta do projeto e fechar a aba encerra o processo", async () => {

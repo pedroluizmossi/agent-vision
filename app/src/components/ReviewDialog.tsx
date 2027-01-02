@@ -296,6 +296,8 @@ export function Confirm({
   open, setOpen,
   trigger,
   triggerClassName,
+  triggerVariant,
+  triggerHint,
   disabled,
   title,
   description,
@@ -307,6 +309,9 @@ export function Confirm({
   setOpen?: (open: boolean) => void;
   trigger: React.ReactNode;
   triggerClassName?: string;
+  triggerVariant?: "solid";
+  /** A dica do botão, como o motivo de ele estar desligado. */
+  triggerHint?: string;
   disabled: boolean;
   title: string;
   description: string;
@@ -320,7 +325,7 @@ export function Confirm({
       setOpen?.(open);
       if (!open && details.returnValue === "confirm") onConfirm();
     }}>
-      <AlertDialogTrigger disabled={disabled} className={triggerClassName}>{trigger}</AlertDialogTrigger>
+      <AlertDialogTrigger disabled={disabled} className={triggerClassName} data-variant={triggerVariant} title={triggerHint}>{trigger}</AlertDialogTrigger>
       <AlertDialogBackdrop />
       <AlertDialogContent className="modal-confirm">
         <AlertDialogTitle className="text-lg font-semibold">{title}</AlertDialogTitle>

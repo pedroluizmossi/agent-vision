@@ -77,7 +77,7 @@ test("o novo chat deixa com o daemon o que ninguém escolheu", async () => {
 test("com uma conta só, o novo chat não mostra o seletor", async () => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   openChat([{ name: "claude" }]);
-  await screen.findByRole("combobox", { name: "Quem responde" });
+  await screen.findByRole("button", { name: /Modelo e esforço.*Claude Code/ });
   expect(screen.queryByRole("combobox", { name: "Conta do Claude Code" })).toBeNull();
 });
 

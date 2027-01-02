@@ -1891,10 +1891,13 @@ export const api = {
     request<UsageRow[]>(
       `/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}&subjects=true${source === "tasks" ? "" : `&source=${source}`}`,
     ),
-  /** O contexto por turno: as tarefas que mais crescem desde `from` e, com `task`, a série dela. */
-  contextHistory: ({ from, project, task, limit }: { from: string; project?: string; task?: string; limit?: number }) =>
+  /**
+   * O contexto por turno: as tarefas que mais crescem desde `from` e, com `task`, a série dela. `parts: "last"` traz só a composição do
+   * último turno; sem ele, a de todos.
+   */
+  contextHistory: ({ from, project, task, limit, parts }: { from?: string; project?: string; task?: string; limit?: number; parts?: "last" }) =>
     request<ContextHistory>(`/stats/context?${new URLSearchParams({
-      from, ...(project ? { project } : {}), ...(task ? { task } : {}), ...(limit ? { limit: String(limit) } : {}),
+      ...(from ? { from } : {}), ...(project ? { project } : {}), ...(task ? { task } : {}), ...(limit ? { limit: String(limit) } : {}), ...(parts ? { parts } : {}),
     })}`),
   exportUsageHistory,
   usageHistorySummary: ({ source, from, to }: UsageHistoryScope) =>

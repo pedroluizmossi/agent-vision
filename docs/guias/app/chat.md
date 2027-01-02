@@ -17,7 +17,7 @@ anterior, veja [Contexto na mensagem](#contexto-na-mensagem).
 ## Onde começa
 
 <!-- av:static -->
-Confira a pasta em **Onde o chat roda** e o agent em **Quem responde**. Experimente perguntar
+Confira a pasta em **Onde o chat roda** e a CLI em **Modelo e esforço**. Experimente perguntar
 “Mostre como este projeto está organizado e indique por onde começar a ler o código”.
 <!-- /av:static -->
 
@@ -40,8 +40,8 @@ Para revisar alterações em **Somente leitura**, cole o diff na mensagem. Nesse
 - O bloco **Novo chat** da [Visão geral](visao-geral.md) é o mesmo começo, sem sair da tela inicial.
 - **+ → Novo chat no painel** abre a conversa ao lado da tela atual, no [painel inferior](painel-inferior.md).
 
-O começo tem o campo, **Quem responde** (o agent), a [conta do Claude Code](contas.md#com-que-conta-uma-tarefa-roda) quando há mais de uma, **Onde o chat roda** (a pasta) e a autonomia, com a padrão do projeto ou, sem ela, a
-das Configurações.
+O começo tem o campo, **Modelo e esforço** (com a CLI), a [conta do Claude Code](contas.md#com-que-conta-uma-tarefa-roda) quando há mais de uma, **Onde o chat roda** (a pasta) e a autonomia, com a padrão do projeto ou, sem ela, a
+das Configurações. Com agents salvos cadastrados, a autonomia se escolhe no menu de **Sem preset**, à direita.
 
 Num projeto com Git, **Onde o agent trabalha** fica ao lado da pasta e mostra a branch aberta nela:
 
@@ -52,8 +52,24 @@ Num projeto com Git, **Onde o agent trabalha** fica ao lado da pasta e mostra a 
 A conversa começa com o padrão do projeto ou, sem ele, com **Começar as conversas numa worktree**, das Configurações. Em **Planejar com agents**, que
 já trabalha isolado, só a branch se escolhe.
 
-O agent, a conta e o modelo começam pelos padrões do projeto e pelos seus; o que você não mudar fica com eles. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
-mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos de qualquer tipo, `@` de arquivos e pastas, modelo e esforço.
+O agent, a conta e o modelo começam pelos padrões do projeto e pelos seus; o que você não mudar fica com eles. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda.
+
+Cada novo chat de pasta começa **Sem preset**, mesmo quando há um único agent salvo. Para usar um,
+abra o menu **Sem preset** à direita, abaixo da mensagem, e escolha o nome dele. Para conversar sem agent salvo, passe por
+**Sem preset** nesse menu e escolha a autonomia ao lado: **Total** ou **Somente leitura**. O agent salvo usa a
+autonomia dele, e por isso o menu não a mostra. Se voltar a um rascunho
+ainda sem enviar, a escolha continua nele.
+A conversa usa as instruções, ferramentas, permissões e opções de execução desse agent. Você pode trocar
+a CLI escolhendo um modelo no submenu dela em **Modelo e esforço**. O primeiro botão abaixo do campo
+mostra a CLI, o modelo e o esforço. Em projetos Git, também dá para escolher entre a pasta e uma worktree.
+Essas escolhas valem só para o chat. Volte a **Sem preset** para usar as opções anteriores.
+O seletor aparece nos chats de pasta com agents cadastrados. O Assistente, o planejamento com agents
+e os chats de espaço têm fluxos próprios.
+
+Desde a primeira mensagem, use **+** para anexar um arquivo ou inserir uma referência. Em um projeto, digitar
+`@` também abre o seletor. Escolha o modelo e o esforço na linha abaixo do campo. Como na
+[tela da tarefa](tarefa.md#campo-da-conversa), o texto cresce para cima quando ocupa mais de uma linha.
+Os atalhos de plugins, como **Meus TODOs**, ficam abaixo das sugestões.
 
 ### Rascunhos
 
@@ -153,8 +169,9 @@ O topo do chat identifica o agent, o estado e o modelo usado. O botão ao lado d
   quando não é a principal, a autonomia e a duração do turno medida pelo daemon. O tempo ao lado da resposta
   vem da CLI e pode diferir do tempo do turno. Passe o mouse sobre o diretório para ver o
   caminho completo. Os botões ao lado do diretório e do branch copiam esses valores.
-- **Contexto e custo**: a barra do contexto ocupado na janela do modelo, o custo da conversa (com o das subtarefas,
-  quando ela delega) e os tokens. Com um modelo só, tokens, cache e turnos ficam num bloco; com vários, os totais
+- **Contexto e custo**: a barra do contexto ocupado e, embaixo dela, [o que ocupa o contexto](#o-que-ocupa-o-contexto). Em
+  **Gasto até agora** ficam o custo da conversa (com o das subtarefas, quando ela delega) e os tokens acumulados: é a soma de todos
+  os turnos, e não o tamanho da conversa. Com um modelo só, tokens, cache e turnos ficam num bloco; com vários, os totais
   ficam à vista e **Por modelo (N)** abre o detalhe de cada um. A sessão local mostra o que o índice do histórico
   traz (ver [Sessões](sessoes.md)). Os tokens acumulados aparecem com os valores exatos.
   Quando a CLI informa o contexto usado sem o limite, o painel mostra o consumo sem calcular uma porcentagem.
@@ -208,6 +225,26 @@ estreitas o painel cobre a conversa.
 Essas listas mostram só as suas conversas (`chat_kind` `panel`): as antigas do bot de ajuda e as do assistente do
 planejamento ficam nas telas delas. Veja como [transformar a conversa em tarefa](#transformar-uma-conversa-em-tarefa).
 
+## O que ocupa o contexto
+
+Em **Detalhes → Contexto e custo**, abra **O que ocupa**. A seção começa fechada e só busca os dados quando você a abre; aberta, ela se
+atualiza no fim de cada turno.
+
+- **Os tipos**: mensagens, ferramentas, skills, prompt do sistema, regras e memória, MCP. Abra um tipo para ver os maiores itens. A barra
+  de cima passa a separar as mensagens do resto. É a estimativa da CLI no fim do último turno, e a soma pode não bater com o total.
+- **Compactar** manda o `/compact` da CLI, que resume as mensagens; o resto continua igual. O app pergunta antes, porque isso abre um
+  turno e gasta do seu plano. Com o agent trabalhando, o pedido espera na fila. O botão só aparece se a CLI oferece o comando.
+- **Novo chat** começa outra conversa no mesmo projeto.
+- **Contexto por turno**: a linha mostra o tamanho da conversa no fim de cada turno, e a tracejada, o limite. Na compactação a linha cai, com
+  uma marca embaixo. Um turno sem medida interrompe a linha. Até três saltos bem acima do crescimento típico ficam em destaque. Passe o
+  mouse ou, com o foco no gráfico, use as setas, **Page Up**, **Page Down**, **Home** e **End** para ler qualquer turno. Com um ou dois
+  turnos, uma frase substitui o gráfico.
+
+A partir de 80% e de 95% do limite, um aviso escrito aparece junto com a cor. O Codex informa só o tamanho do contexto, sem dizer o que
+ocupa. Nas outras CLIs, a composição falta nos turnos de antes de o app guardá-la e quando a CLI não responde.
+
+Para comparar tarefas, use o bloco [Contexto da tela Uso](uso.md#contexto).
+
 ## No campo da conversa
 
 - **/** no campo vazio (ou **+ → Comandos de barra**) abre os [comandos do agent-vision](#comandos-do-agent-vision), os comandos de barra e as
@@ -222,8 +259,8 @@ planejamento ficam nas telas delas. Veja como [transformar a conversa em tarefa]
 
   No Codex, no Oh My Pi e no Antigravity, o menu depende da [sessão viva](../../conceitos/ciclo-da-tarefa.md#sessão-viva).
 - O **anel** na linha abaixo do campo mostra quanto da janela do modelo a conversa ocupa. Ele muda de cor a partir de
-  80% e de 95%. Clique para ver os tokens e os limites do plano da conta que responde, quando a CLI os informa;
-  **Ver tudo** abre a tela de uso.
+  80% e de 95%. Clique para ver os tokens, os três tipos que mais [ocupam o contexto](#o-que-ocupa-o-contexto) e os limites do plano da
+  conta que responde, quando a CLI os informa. **Ver detalhes** abre a seção no painel Detalhes, e **Ver tudo**, a tela de uso.
 - **Alt+M** alterna a próxima mensagem entre **Total** e **Somente leitura**, como o Shift+Tab do
   Claude Code (o Shift+Tab continua voltando o foco). O
   atalho muda em Configurações → Atalhos.

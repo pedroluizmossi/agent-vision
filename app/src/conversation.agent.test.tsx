@@ -108,7 +108,8 @@ test("acompanha a largura da conversa ao abrir e fechar Arquivos e mantém o cam
     return measure.call(this);
   });
   renderTask(base);
-  await screen.findByText("Há um arquivo.", { selector: "p" });
+  // A primeira conversa do arquivo carrega o app inteiro: no CI isso já passou dos 5 s do padrão.
+  await screen.findByText("Há um arquivo.", { selector: "p" }, { timeout: 12_000 });
   const input = field();
   const files = screen.getByRole("button", { name: "Arquivos" });
   const columnWidthVar = () => input.form?.parentElement?.style.getPropertyValue("--av-transcript-w");

@@ -193,8 +193,10 @@ Quando o contexto chega a um limite, a CLI resume a conversa sozinha e segue com
 conversa** e escolha um valor para a CLI. É o único lugar: não há limite por projeto, preset ou conversa. A escolha vale para
 todos os modelos da CLI e também para as conversas abertas, a partir da próxima mensagem. **Herdar da CLI** desfaz.
 
-O anel embaixo do campo e a barra dos detalhes contam até esse limite, e a linha **Compacta em 600 mil · herdado do Claude Code**
-diz de onde ele veio. Sem um limite configurado, a CLI usa o padrão dela, que não informa: a conta vai até a janela do modelo.
+O anel embaixo do campo e a barra dos detalhes contam até esse limite, e a linha **Compacta em 600 mil** o mostra; passe o mouse nela para
+ver de onde ele veio. Sem um limite configurado, a CLI usa o padrão dela, que não informa: a conta vai até a janela do modelo.
+
+Para compactar antes do limite, use **Compactar** no anel ou em [O que ocupa o contexto](chat.md#o-que-ocupa-o-contexto).
 
 De onde sai o valor herdado:
 

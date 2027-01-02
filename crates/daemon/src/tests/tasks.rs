@@ -140,7 +140,9 @@ async fn rotas_de_busca_uso_limpeza_e_exportacao() {
     let empty = json!({ "tasks": [], "more_tasks": false, "turns": [] });
     assert_eq!(call(&app, Method::GET, "/api/stats/context?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z&limit=5", None).await, (StatusCode::OK, empty.clone()));
     let one = format!("/api/stats/context?task={id}&project={id}", id = uuid::Uuid::nil());
-    assert_eq!(call(&app, Method::GET, &one, None).await, (StatusCode::OK, empty));
+    assert_eq!(call(&app, Method::GET, &one, None).await, (StatusCode::OK, empty.clone()));
+    assert_eq!(call(&app, Method::GET, &format!("{one}&parts=last"), None).await, (StatusCode::OK, empty));
+    assert_eq!(call(&app, Method::GET, &format!("{one}&parts=x"), None).await.0, StatusCode::BAD_REQUEST);
     // O recorte da barra de projetos, como na lista de tarefas.
     assert_eq!(call(&app, Method::GET, &format!("/api/stats/context?project=workspace:{}", uuid::Uuid::nil()), None).await.0, StatusCode::OK);
     assert_eq!(call(&app, Method::GET, "/api/stats/context?project=none", None).await.0, StatusCode::OK);
