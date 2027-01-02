@@ -158,7 +158,7 @@ monta com elas o texto que a CLI recebe. Cada uma tem o tipo em `type`:
 
 | `type` | Campos | O que é |
 | ------ | ------ | ------- |
-| `reference` | `kind`, `label`, `text`, `target?`, `url?`, `source?`, `fields?`, `lang?` | O que foi citado com `@`. `kind`: `item`, `pull`, `task`, `chat`, `git`, `file`, `plugin` ou `other`. `text`: o que o agent lê. `target`: a identidade, no formato de `refs` de `POST /api/projects/{id}/context`. |
+| `reference` | `kind`, `label`, `text`, `target?`, `url?`, `source?`, `fields?`, `lang?`, `shortened?` | O que foi citado com `@`. `kind`: `item`, `pull`, `task`, `chat`, `git`, `file`, `plugin` ou `other`. `text`: o que o agent lê. `target`: a identidade, no formato de `refs` de `POST /api/projects/{id}/context`. |
 | `screen` | `kind`, `label`, `target`, `line` | A tela aberta ao escrever ao Assistente. |
 | `commands` | `results` | Resultados de comandos executados pela conversa: `[{command, cwd, status, exit_code, output, truncated}]`. |
 | `plan` | `profile?`, `text` | As regras do planejamento com agents. |
@@ -168,6 +168,10 @@ monta com elas o texto que a CLI recebe. Cada uma tem o tipo em `type`:
 | `agent_note` | `from`, `body`, `report?`, `encrypted?`, `idle?` | A mensagem de outro agent que a CLI gravou num envelope. |
 | `context` | `title`, `text` | Um bloco que a CLI ou o daemon juntou. |
 | `plugin` | `plugin`, `name`, `title`, `text`, `url?`, `fields?` | O que um plugin mandou. |
+
+Uma mensagem leva até 5 `reference` e 5 `plugin`. O texto de cada uma tem até 8.000 caracteres; o título, 200 (400 no `label` de uma referência); e
+`fields`, até 8 `{label, value}`, com valor de até 500. Numa `reference`, `shortened` diz que o agent recebeu só o começo dela
+([encurtar referências](configuracoes-do-app.md#ajudas-ao-agent)) e traz o tamanho do texto inteiro, que continua em `text`.
 
 Um cliente que não conhece um tipo deve ignorá-lo.
 

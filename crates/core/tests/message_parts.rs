@@ -75,7 +75,7 @@ async fn o_agent_le_o_mesmo_texto_de_antes_das_partes() {
 }
 
 #[tokio::test]
-async fn o_aviso_do_proprio_daemon_chega_inteiro_e_diz_que_nao_e_do_usuario() {
+async fn a_retomada_pelo_botao_mostra_o_aviso_e_continua_sendo_do_usuario() {
     let s = Scene::new();
     let task = s.submit("pai").await;
     s.go("pai");
@@ -88,7 +88,7 @@ async fn o_aviso_do_proprio_daemon_chega_inteiro_e_diz_que_nao_e_do_usuario() {
     assert!(s.prompts().ends_with(&format!("{text}\n====\n")));
     let said = s.mgr.events(task.id, None).unwrap().into_iter().rev().find_map(|e| match e.kind { EventKind::UserMessage { text, parts, origin, .. } => Some((text, parts, origin)), _ => None }).unwrap();
     let notice: MessagePart = serde_json::from_value(json!({ "type": "notice", "kind": "resumed", "subject": "A execução anterior foi interrompida" })).unwrap();
-    assert_eq!(said, (text.to_owned(), vec![notice], Some(MessageOrigin::System)));
+    assert_eq!(said, (text.to_owned(), vec![notice], Some(MessageOrigin::User)));
 }
 
 #[tokio::test]

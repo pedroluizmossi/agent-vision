@@ -256,8 +256,8 @@ pub struct BotRunInput {
     #[serde(default)]
     pub prompt: String,
     /// O que vai junto do pedido. Quem recebe de um cliente confere antes ([`crate::model::accept`]).
-    #[serde(skip)]
-    #[ts(skip)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<crate::model::MessagePart>>")]
     pub parts: Vec<crate::model::MessagePart>,
     /// Quem pediu. Sem ela, a execução que roda sozinha é automação.
     #[serde(skip)]

@@ -738,9 +738,9 @@ mod tests {
         let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
         let app = router(manager, &Config::for_tests());
         let uri = "/api/agent-helpers";
-        let fresh = json!({ "turn_notes": true, "resume_on_limit": false, "suggest_tasks": true, "wrap_up": true });
+        let fresh = json!({ "turn_notes": true, "resume_on_limit": false, "suggest_tasks": true, "wrap_up": true, "shorten_references": false, "shorten_references_at": 80 });
         assert_eq!(call(&app, uri).await, (200.try_into().unwrap(), fresh));
-        let changed = json!({ "turn_notes": true, "resume_on_limit": true, "suggest_tasks": true, "wrap_up": true });
+        let changed = json!({ "turn_notes": true, "resume_on_limit": true, "suggest_tasks": true, "wrap_up": true, "shorten_references": false, "shorten_references_at": 80 });
         assert_eq!(send(&app, Method::PUT, uri, json!({ "resume_on_limit": true }), TEST_TOKEN).await, (200.try_into().unwrap(), changed.clone()));
         assert_eq!(call(&app, uri).await.1, changed);
         assert_eq!(send(&app, Method::PUT, uri, json!({ "outra": true }), TEST_TOKEN).await.0, 422);

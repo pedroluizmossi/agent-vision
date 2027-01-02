@@ -221,6 +221,8 @@ só. Pare o mouse numa linha para ver ao lado o pedido, o começo da conclusão,
 margem, só o texto atrás dela fica embaçado. **Índice da conversa**, em Configurações → Conversa → Mensagens, deixa a lista aberta
 quando há espaço (Automático) ou desliga.
 
+- **Quem pediu**, no alto da lista, mostra só os pedidos seus, de agents, de workflows, de automações, de plugins ou do agent-vision. Aparece
+  quando a conversa tem mais de um tipo. Com ele ligado, a busca também conta só esses pedidos e as respostas deles.
 - **Buscar**: `Ctrl+F` ou a lupa do cabeçalho procura em todos os pedidos e respostas, também nos que a tela ainda não
   carregou, sem diferenciar maiúsculas e acentos. `Enter` vai à próxima mensagem encontrada, `Shift+Enter` volta e `Esc`
   fecha. O conteúdo das ferramentas e o raciocínio ficam de fora.
@@ -317,7 +319,7 @@ quando há espaço (Automático) ou desliga.
 - Depois de um turno que falhou ou foi cancelado, **Repetir a última mensagem** manda o último pedido de
   novo, com os anexos e com o modelo, o esforço e a autonomia que você tiver escolhido para o próximo envio.
 - Se o envio for recusado (por exemplo, worktree encerrada), o texto continua no campo.
-- O rascunho fica guardado por tarefa: o texto, mesmo ao fechar o app; os anexos, as referências do `@` e a
+- O rascunho fica guardado por tarefa: o texto e as referências do `@`, mesmo ao fechar o app; os anexos e a
   escolha de modelo, esforço e autonomia, ao trocar de aba e voltar, enquanto o app estiver aberto.
 
 O lápis ao lado do título **renomeia** a tarefa: o nome aparece no lugar da primeira linha do pedido na
@@ -381,9 +383,8 @@ Três ações mexem na conversa sem ser uma mensagem comum. Cada uma aparece só
 ([Compatibilidade entre as CLIs](../../referencia/paridade-entre-clis.md)).
 
 **Voltar para antes de uma mensagem.** Passe o mouse sobre uma mensagem sua e clique na seta de voltar. Ela e tudo o que veio
-depois saem da conversa, e o agent não lembra mais delas. O texto volta para o campo, pronto para você editar e mandar de novo.
-Se a mensagem levava a [tela atual](assistente.md#ao-lado-de-qualquer-tela), o campo não a mostra, mas o reenvio a leva; apagar tudo e
-escrever outra mensagem a tira. A resposta a uma pergunta volta com a pergunta, para o agent saber o que você respondeu.
+depois saem da conversa, e o agent não lembra mais delas. O texto volta para o campo, pronto para você editar e mandar de novo, e o que foi
+com ele (referências, a tela atual, a pergunta respondida) [volta como itens](chat.md#quando-a-mensagem-volta-ao-campo) que dá para tirar.
 A tarefa precisa estar parada e sem mensagens na fila. A primeira mensagem não tem a seta: para mudá-la, use
 **Editar e reenviar**.
 

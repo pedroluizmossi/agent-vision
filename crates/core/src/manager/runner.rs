@@ -14,7 +14,7 @@ use crate::adapters::claude::session::{self, Control, Frame, Lifecycle, Reconcil
 use crate::adapters::live::SendNow;
 use crate::adapters::{self, Invocation, ParseState, Turn};
 use crate::process::{CappedLines, Line, Spawned};
-use crate::model::{BusMessage, EventKind, MessageAuthor, PermissionBy, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WaitReason};
+use crate::model::{BusMessage, EventKind, MessageAuthor, MessageOrigin, PermissionBy, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WaitReason};
 
 use super::Manager;
 use super::live::{self, Close, LiveHandle, Out, Reserve};
@@ -96,6 +96,8 @@ struct Runner {
     held_choice: Option<HeldChoice>,
     /// As marcas da mensagem que foi à CLI com os avisos, até a CLI a receber (ADR 0105).
     told: Option<crate::turn_notes::TurnMarks>,
+    /// O que uma revisão leva depois do pedido: o diff, os critérios e como terminar.
+    review: String,
     /// A branch da pasta quando o agent começou a trabalhar. `None`: ele está parado, ou nada foi à CLI.
     start_branch: Option<Option<String>>,
     /// O prazo do cache e o limite de compactação (ADRs 0028 e 0075), lidos no começo do turno: vão em toda invocação.
@@ -303,6 +305,8 @@ struct Fit {
     turn: Turn,
     /// Os controles que vão antes dela.
     controls: Vec<Control>,
+    /// As partes dela como foram, para o log.
+    parts: Vec<crate::model::MessagePart>,
 }
 
 /// O que um evento muda nos pedidos de permissão do turno.
@@ -445,6 +449,7 @@ impl Manager {
             meter: Default::default(),
             context_groups: None,
             rejected: Vec::new(),
+            review: String::new(),
             planned_resume: false,
             held_choice: None,
             told: None,
@@ -528,7 +533,7 @@ impl Runner {
         }
         self.mgr.inner.activity.lock().unwrap().insert(id, Utc::now());
         match off_runtime(|| self.mgr.begin_plan_review(&self.task)) {
-            Ok(context) => self.turn.prompt.push_str(&context),
+            Ok(context) => self.review = context,
             Err(e) => return self.end_waiting(TaskStatus::Failed, Some(e.to_string())),
         }
         let mut outcome = self.execute(program.clone(), &mut cancel).await;
@@ -1030,6 +1035,9 @@ impl Runner {
             if !self.turn.by_daemon() && self.mgr.live_enabled(spec.agent) {
                 self.turn.message_id = Some(Uuid::new_v4().to_string());
             }
+            // Uma sessão nova começa vazia, e a marca de uma mensagem repetida não vale para este momento.
+            let on = self.turn.resume.is_some() && self.shortens(&self.turn.parts);
+            crate::model::shorten_references(&mut self.turn.parts, on);
             self.emit(match self.turn.deliveries.clone() {
                 items if self.turn.delivers() => EventKind::Delivery { items, notes: self.turn.notes.clone() },
                 _ if !self.turn.watches.is_empty() => EventKind::Watched { items: self.turn.watches.clone() },
@@ -1040,6 +1048,7 @@ impl Runner {
                 _ => self.turn.event(),
             });
             self.turn.compose();
+            self.turn.prompt.push_str(&std::mem::take(&mut self.review));
             if let Some(author) = &self.turn.author {
                 self.turn.prompt = told(author, self.task.parent_id, &self.turn.prompt);
             }
@@ -1954,7 +1963,7 @@ impl Runner {
 
     /// Escreve `item` no meio do turno, na CLI que o lê sozinha entre duas etapas. Ele só sai da fila quando o modelo o lê
     /// ([`Self::entered`]): até lá o usuário ainda pode tirá-lo, e parar o turno não o perde. `None`: pede outro processo.
-    fn enter_queued(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path, item: QueuedMessage) -> Option<String> {
+    fn enter_queued(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path, mut item: QueuedMessage) -> Option<String> {
         // O esforço que uma mensagem anterior já pediu, mesmo sem ter sido lida.
         let before = lt.entering.iter().rev().find_map(|e| e.queued()?.effort.clone());
         let effort = item.effort.clone().or(before).or_else(|| self.task.spec.effort.clone()).filter(|e| !e.is_empty());
@@ -1972,6 +1981,7 @@ impl Runner {
         if !handle.write(line) {
             return None;
         }
+        item.parts = fit.parts;
         lt.entering.push(Entering { uuid: uuid.clone(), what: Entry::Queued(item) });
         Some(uuid)
     }
@@ -2002,6 +2012,18 @@ impl Runner {
         lt.started = false;
     }
 
+    /// Quem abriu o turno: o uso dele é desse pedido. O que a CLI abriu sozinha e o que o daemon mandou são do sistema.
+    fn asked_by(&self) -> Option<MessageOrigin> {
+        if self.cli_turn || self.turn.by_daemon() { Some(MessageOrigin::System) } else { self.turn.origin }
+    }
+
+    /// As referências de `parts` vão cortadas: a opção está ligada e a conversa passou do limite dela.
+    fn shortens(&self, parts: &[crate::model::MessagePart]) -> bool {
+        let cites = parts.iter().any(|part| matches!(part, crate::model::MessagePart::Reference(_)));
+        let context = self.task.context;
+        cites && off_runtime(|| self.mgr.shortens_references(context.map(|c| c.used), context.and_then(|c| c.window)))
+    }
+
     /// Uma mensagem da fila entrou no turno. A de quem delegou não é do usuário.
     fn user_spoke(&self, item: &QueuedMessage) {
         if item.from.is_none() {
@@ -2025,13 +2047,15 @@ impl Runner {
     fn fit(&self, handle: &LiveHandle, spec: &TaskSpec, program: &Path, item: &QueuedMessage, effort: Option<String>) -> Option<Fit> {
         // A conversa já começou: na CLI em que a função e as instruções vão na primeira mensagem, elas não se repetem.
         let resume = self.turn.resume.clone().or_else(|| self.task.session_id.clone());
-        let text = item.composed();
+        let mut parts = item.parts.clone();
+        crate::model::shorten_references(&mut parts, self.shortens(&item.parts));
+        let text = crate::model::compose(&item.text, &parts);
         let prompt = item.author.as_ref().map_or_else(|| text.clone(), |author| told(author, self.task.parent_id, &text));
         let turn = Turn { prompt, parts: Vec::new(), origin: item.origin, plugin: item.plugin.clone(), attachments: item.attachments.clone(), resume, ..self.turn.clone() };
         let spec = TaskSpec { effort, ..spec.clone() };
         let next = self.mgr.live_invocation(self.task.id, &spec, program.to_path_buf(), &turn, &self.tuning);
         match adapters::live::reconcile(spec.agent, &handle.current(), &next) {
-            Reconcile::Keep(controls) if controls.iter().all(|c| matches!(c, Control::SetEffort(_))) => Some(Fit { spec, turn, controls }),
+            Reconcile::Keep(controls) if controls.iter().all(|c| matches!(c, Control::SetEffort(_))) => Some(Fit { spec, turn, controls, parts }),
             _ => None,
         }
     }
@@ -2078,13 +2102,15 @@ impl Runner {
         let steers = (only.is_some() || lt.resting) && adapters::live::send_now(spec.agent) == SendNow::Steer;
         let turn_id = handle.turn_id();
         let sent_turn = std::cell::RefCell::new(None);
+        let sent_parts = std::cell::RefCell::new(None);
         // Depois de um `result`, a mensagem abre uma resposta nova; no meio de uma, ela só pode tirar a marca do usuário.
         let fresh = only.is_none() && !lt.resting && lt.entering.is_empty();
         let mut marks = self.task.marks.clone();
         let mut noted = false;
         let mut notes = Vec::new();
         let send = |item: &QueuedMessage| {
-            let Some(Fit { spec, mut turn, controls }) = fitted.take() else { return false };
+            let Some(Fit { spec, mut turn, controls, parts }) = fitted.take() else { return false };
+            sent_parts.replace(Some(parts));
             if fresh && adapters::live::split_command(&turn.prompt).is_none() {
                 notes = self.mgr.turn_notes(id, &mut marks);
                 noted = true;
@@ -2107,7 +2133,8 @@ impl Runner {
         if let Some(unfit) = unfit.get() {
             off_runtime(|| self.mgr.waits_turn_end(id, unfit));
         }
-        let item = item?;
+        let mut item = item?;
+        item.parts = sent_parts.take().unwrap_or(item.parts);
         let resumes = if item.text == super::LIMIT_MESSAGE { marks.limit_resumes + 1 } else if item.from_user { 0 } else { marks.limit_resumes };
         (marks.limit_resumes, self.task.marks.limit_resumes) = (resumes, resumes);
         self.user_spoke(&item);
@@ -2455,7 +2482,7 @@ impl Runner {
                         // A duração é do turno: fica numa parcela só.
                         let active_seconds = duration_ms.filter(|_| i == 0).map(|ms| ms as f64 / 1000.0);
                         measured.push(crate::store::TurnUsage { at, first_at: self.task.started_at, last_at: at, active_seconds,
-                            model, provider: None, plan: None, tokens, money, attribution, partial: true });
+                            model, provider: None, plan: None, tokens, money, attribution, partial: true, origin: self.asked_by() });
                     }
                 }
                 if let Some(t) = text {
@@ -2626,6 +2653,7 @@ impl Runner {
         // «Repetir a última mensagem» mandaria a anterior. Sem `message_id`: a CLI não tem como voltar a ele.
         if !self.cli_turn && !self.recovering && !self.turn.by_daemon() {
             self.turn.message_id = None;
+            crate::model::shorten_references(&mut self.turn.parts, false);
             self.emit(self.turn.event());
         }
         if status == TaskStatus::Failed {

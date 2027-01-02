@@ -145,10 +145,11 @@ impl Manager {
                 .ok_or_else(missing)?;
             let mut row = session_row(session, project);
             if mode != "summary" {
-                let events = reader
+                let mut events = reader
                     .conversation(roots, agent, sid)
                     .map_err(|_| invalid("não foi possível ler a sessão"))?
                     .ok_or_else(missing)?;
+                self.origins_of_task_session(sid, &mut events)?;
                 history(
                     &mut row,
                     events
@@ -246,7 +247,7 @@ impl Manager {
             let tasks = if let Some(q) = search {
                 self.inner
                     .store
-                    .search_in(q, n, &self.store_filter(&filter)?)?
+                    .search_in(q, n, &self.store_filter(&filter)?, &Default::default())?
                     .into_iter()
                     .map(|hit| hit.task)
                     .collect()

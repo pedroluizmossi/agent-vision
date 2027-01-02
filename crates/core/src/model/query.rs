@@ -186,6 +186,10 @@ pub struct SearchHit {
     pub kind: String,
     /// Trecho com o que casou entre `\u{2}` e `\u{3}`.
     pub snippet: String,
+    /// Quem pediu, numa mensagem ou no pedido da tarefa. Ausente: não se sabe, ou o trecho é do agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub origin: Option<super::MessageOrigin>,
     /// Achado pelo que a mensagem citou (o nome ou o endereço de uma referência), e não pelo que foi escrito.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
@@ -269,6 +273,8 @@ pub struct TaskFilter {
     pub active: bool,
     /// Só as tarefas que saíram destes itens (issues ou work items).
     pub source: Option<SourceFilter>,
+    /// Só as tarefas pedidas por estas origens.
+    pub origin: super::OriginFilter,
 }
 
 /// Itens de origem de um provedor (`TaskFilter.source`).

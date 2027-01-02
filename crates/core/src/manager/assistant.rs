@@ -54,7 +54,7 @@ use crate::problems::{ProblemKind, Remedy};
 use crate::providers::Capability;
 use crate::task_pull::PullText;
 use crate::work::WorkItem;
-use crate::model::{AgentKind, AuthorKind, Autonomy, BusMessage, MessageAuthor, MessageOrigin, Preset, PresetInput, Project, ProjectScope, QueuedMessage, ServiceInput, ServicePrepare, Task, TaskFilter, TaskSpec, TaskStatus, WaitReason, Workspace};
+use crate::model::{AgentKind, AuthorKind, Autonomy, BusMessage, MessageAuthor, MessageOrigin, MessagePart, Preset, PresetInput, Project, ProjectScope, QueuedMessage, ServiceInput, ServicePrepare, Task, TaskFilter, TaskSpec, TaskStatus, WaitReason, Workspace, is_blank, summary};
 
 use super::{Manager, ManagerError, MessageOptions, Result, SubmitOptions};
 
@@ -388,9 +388,10 @@ impl Manager {
     /// Chama o assistente de dentro da conversa `parent` (o `@assistente`): abre a conversa dele como subtarefa
     /// dela, com o alcance do projeto de `parent`, e o resultado volta para ela como entrega. Só por rota do token
     /// mestre.
-    pub fn assistant_ask(&self, parent: Uuid, prompt: &str) -> Result<Task> {
+    /// `parts` já vêm conferidas por quem chama ([`crate::model::accept`]).
+    pub fn assistant_ask(&self, parent: Uuid, prompt: &str, parts: Vec<MessagePart>) -> Result<Task> {
         let prompt = prompt.trim();
-        if prompt.is_empty() {
+        if is_blank(prompt, &parts) {
             return Err(invalid("diga ao assistente o que fazer"));
         }
         if prompt.chars().count() > MAX_PROMPT_CHARS {
@@ -413,6 +414,7 @@ impl Manager {
             "preset_id": preset.id,
         }))
         .map_err(|e| invalid(format!("pedido fora do formato: {e}")))?;
+        spec.parts = parts;
         // Subtarefa de um chat leva a marca dele.
         spec.chat = parent.spec.chat;
         spec.chat_kind = parent.spec.chat_kind;
@@ -430,7 +432,8 @@ impl Manager {
         if let Err(e) = self.set_meta(parent.id, asked, None) {
             tracing::debug!(task = %parent.id, "marca do pedido ao assistente fora da conversa: {e}");
         }
-        let first = prompt.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
+        let asked = summary(prompt, &task.spec.parts);
+        let first = asked.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
         let title: String = format!("Assistente: {first}").chars().take(super::chat::MAX_TITLE_CHARS).collect();
         Ok(self.rename_task(task.id, Some(title)).unwrap_or(task))
     }

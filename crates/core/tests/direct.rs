@@ -188,7 +188,7 @@ async fn nenhuma_subtarefa_abre_antes_da_aprovacao_e_depois_a_conversa_delega_os
     gated(s.mgr.delegate(chat.id, delegation("Faça já", None)).unwrap_err());
     let item: Uuid = proposal.arguments["plan"][1]["id"].as_str().unwrap().parse().unwrap();
     assert!(s.mgr.delegate(chat.id, delegation("Faça já", Some(item))).is_err());
-    gated(s.mgr.assistant_ask(chat.id, "delegue por mim").unwrap_err());
+    gated(s.mgr.assistant_ask(chat.id, "delegue por mim", Vec::new()).unwrap_err());
     assert_eq!(s.tasks(), 1);
 
     // Aprovar no meio do turno: o plano fica gravado e o aviso espera o turno acabar, sem entrar nele.

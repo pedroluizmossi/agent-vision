@@ -23,7 +23,7 @@ custo. Os [chats](chat.md) entram nela com uma marca
 - Ordenável por coluna (a ordem fica em `av.taskTable`), com as subtarefas opcionais e "carregar mais"
   para as antigas.
 - A barra de filtros recorta por estado e agent (vários de cada), modelo, projeto (ou fora de
-  projetos), etiqueta, período (hoje, ontem, 7 dias, 30 dias, tudo) e texto do título, do prompt, função, etiqueta ou id (todas
+  projetos), **Quem pediu**, etiqueta, período (hoje, ontem, 7 dias, 30 dias, tudo) e texto do título, do prompt, função, etiqueta ou id (todas
   as palavras, sem diferenciar maiúsculas nem acentos), mostrando "N de M tarefas" e, ao lado, o custo e o tempo somados
   delas. O filtro vale para as tarefas já carregadas.
 - Os filtros ficam na URL, então o link pode ser compartilhado e o histórico volta ao recorte anterior:
@@ -32,7 +32,7 @@ custo. Os [chats](chat.md) entram nela com uma marca
 #/tasks?status=failed,running&agent=codex&period=week&q=login
 ```
 
-  Também valem `model`, `project` e `label`. **Limpar filtros** zera tudo.
+  Também valem `model`, `project`, `label` e `origin`. **Limpar filtros** zera tudo.
 - A causa provável de cada falha aparece na tabela (ver [Tela da tarefa](tarefa.md#falhas)).
 - **Exportar CSV** baixa só as linhas filtradas, na ordem da tabela, com as colunas visíveis (tempo em
   segundos, custo em dólar), no formato RFC 4180 com BOM: `;` e vírgula decimal em português, `,` e
@@ -47,7 +47,10 @@ nomes e argumentos de ferramentas, sem diferenciar acentos. Todas as palavras pr
 
 - Cada resultado mostra o nome da tarefa (o título que você deu ou, sem ele, o do item vinculado ou a primeira linha do
   pedido) e até três trechos com o termo destacado, e abre a tarefa.
-- O [resultado dos comandos](terminais.md#o-agent-recebe-o-resultado) que vai com uma mensagem fica fora da busca.
+- **Quem pediu** mostra só o que foi pedido por você, por agents, workflows, automações, plugins ou pelo agent-vision. **Não se sabe** reúne o que
+  não guardou essa informação. O filtro fica na URL (`origin`), e as sessões locais saem da tela enquanto ele está ligado.
+- O trecho com **citou** foi achado pelo nome ou pelo endereço de uma referência da mensagem. O conteúdo da referência e o
+  [resultado dos comandos](terminais.md#o-agent-recebe-o-resultado) ficam fora da busca.
 - Na CLI: `av search <texto>` (ou `--json`).
 - O índice (tabela `search`, FTS5) é mantido por triggers e preenchido sozinho na primeira abertura de
   um banco antigo (ver [Armazenamento](../../conceitos/armazenamento.md)).

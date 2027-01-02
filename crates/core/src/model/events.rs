@@ -763,7 +763,13 @@ impl MessageAuthor {
 
     /// O texto sem o aviso de [`Self::told`], para achar a mensagem na conversa da CLI.
     pub(crate) fn untold(text: &str) -> &str {
-        text.strip_prefix(TOLD).and_then(|rest| rest.split_once("\n\n")).map_or(text, |(_, text)| text)
+        Self::told_by(text).map_or(text, |(_, text)| text)
+    }
+
+    /// O nome de quem escreveu e o texto, se `text` é o que [`Self::told`] monta.
+    pub(crate) fn told_by(text: &str) -> Option<(&str, &str)> {
+        let (head, text) = text.strip_prefix(TOLD)?.split_once("\n\n")?;
+        head.split_once('`').map(|(name, _)| (name, text))
     }
 
     /// Como o texto exportado e o contexto de outro agent chamam quem escreveu.

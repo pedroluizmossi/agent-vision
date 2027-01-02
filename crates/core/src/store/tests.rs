@@ -466,7 +466,7 @@ fn a_busca_nao_refaz_a_consulta_para_cada_trecho() {
         let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
         stmt.query_map(rusqlite::params_from_iter(args), |r| r.get::<_, String>(3)).unwrap().map(Result::unwrap).filter(|step| step.contains("VIRTUAL TABLE")).collect()
     };
-    let (sql, args) = search::search_sql("\"co\"*".into(), &StoreFilter::default());
+    let (sql, args) = search::search_sql("\"co\"*".into(), &StoreFilter::default(), &Default::default());
     // O `=` no índice é a linha procurada pelo `rowid`, que com o `MATCH` refaz a busca inteira.
     let good = plan(&sql, args.clone());
     assert!(good.len() == 2 && good.iter().all(|step| !step.contains('=')), "{good:?}");
@@ -492,7 +492,7 @@ fn busca_mostra_todas_as_tarefas_mesmo_com_uma_que_repete_o_termo() {
     assert!(found[4].hits[0].snippet.contains("\u{2}deploy\u{3}"));
     // O filtro vale antes do limite.
     let only = StoreFilter { agent: Some(AgentKind::ClaudeCode), ..Default::default() };
-    assert_eq!(store.search_in("deploy", 20, &only).unwrap().len(), 4);
+    assert_eq!(store.search_in("deploy", 20, &only, &Default::default()).unwrap().len(), 4);
 }
 
 #[test]
@@ -521,6 +521,8 @@ fn busca_acha_o_escrito_e_o_citado_e_ignora_o_resto_das_partes() {
     assert!(store.search("vazamento", 5).unwrap().is_empty());
     let found = store.search("acao pedida", 5).unwrap();
     assert_eq!(found[0].hits[0].snippet, "\u{2}ação\u{3} \u{2}pedida\u{3}");
+    let asked = |text: &str, origin: &str| store.search_in(text, 5, &Default::default(), &origin.parse().unwrap()).unwrap();
+    assert_eq!((asked("painel", "").len(), asked("painel", "user,unknown").len(), asked("painel", "user").len()), (1, 1, 0));
     let hit = |text: &str| { let hits = store.search(text, 5).unwrap().remove(0).hits; assert_eq!(hits.len(), 1, "{hits:?}"); (hits[0].seq, hits[0].kind.clone(), hits[0].cited) };
     assert_eq!(hit("#319"), (3, "user_message".into(), true));
     assert_eq!(hit("painel"), (3, "user_message".into(), false), "pelos dois lados, vale o escrito");

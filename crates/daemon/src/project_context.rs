@@ -1,5 +1,5 @@
 //! Contexto citado no pedido (`POST /api/projects/{id}/context`): o `@tarefa` e o `@git` do seletor de
-//! contexto (ADR 0035) viram um texto curto que o app põe na mensagem. Com a ADR 0128, também uma issue, um pull request e o item de um plugin.
+//! contexto (ADR 0035) viram uma [`MessageReference`] pronta para a mensagem, com um texto curto. Com a ADR 0128, também uma issue, um pull request e o item de um plugin.
 //!
 //! Regras:
 //! - Só o token mestre (a rota não tem linha em `scopes.rs`): o texto vem de outras tarefas e da pasta do
@@ -11,6 +11,7 @@
 //!   (libgit2, nunca o binário). Com tarefa de destino, a pasta é a dela (`Task::run_dir`): a worktree,
 //!   se a tarefa for isolada. Worktree que não está aberta é erro, para não descrever outro checkout.
 //! - O que vem de um provedor ([`fetch`]) é lido antes, fora da thread que lê o banco e a pasta, pelo login do usuário no serviço.
+//! - O nome, o endereço e a fonte saem do próprio texto ([`read_reference`]), a mesma leitura das mensagens antigas. Só o item de plugin traz os dele.
 //! - Tudo é conteúdo não confiável: passa por [`av_core::redaction::redact`], perde caracteres de
 //!   controle e fica em [`MAX_ITEM`] caracteres ([`MAX_FETCHED`] no que vem de um provedor). Pedido inválido falha inteiro, sem itens parciais.
 
@@ -18,9 +19,11 @@ use std::path::{Path, PathBuf};
 
 use av_core::git;
 use av_core::integrations::WorkItem;
-use av_core::model::ContextRef;
+use av_core::message_reader::read_reference;
+use av_core::model::{ContextRef, MAX_REFERENCE_LABEL, MessageReference, ReferenceKind};
 use av_core::providers::pulls::PullView;
 use av_core::{Manager, ManagerError, Project, Task, WorktreeState};
+use av_core::providers::context::PluginContext;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -52,15 +55,19 @@ pub(crate) struct ContextRequest {
     /// pasta do `git`.
     #[serde(default)]
     pub(crate) task_id: Option<Uuid>,
+    /// O idioma da introdução que o agent lê: `en`; sem ele, português.
+    #[serde(default)]
+    pub(crate) lang: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
-pub(crate) struct ContextItem {
-    pub(crate) text: String,
+/// O que [`fetch`] leu de um serviço.
+pub(crate) enum Fetched {
+    Text(String),
+    Plugin(PluginContext),
 }
 
-/// O texto das referências que moram num serviço, na posição delas no pedido.
-pub(crate) async fn fetch(s: &AppState, project_id: Uuid, req: &ContextRequest) -> ApiResult<Vec<Option<String>>> {
+/// As referências que moram num serviço, na posição delas no pedido.
+pub(crate) async fn fetch(s: &AppState, project_id: Uuid, req: &ContextRequest) -> ApiResult<Vec<Option<Fetched>>> {
     check_refs(&req.refs)?;
     let m = &s.manager;
     let read = req.refs.iter().map(|r| async move {
@@ -69,13 +76,13 @@ pub(crate) async fn fetch(s: &AppState, project_id: Uuid, req: &ContextRequest) 
                 let project = blocking(m, move |m| m.project(project_id)).await?;
                 let item = s.integrations.get(project, provider.clone(), id).await?;
                 let source = m.providers().get(provider).map_or_else(|| provider.to_string(), |info| info.label);
-                Some(item_text(&source, &item))
+                Some(Fetched::Text(item_text(&source, &item)))
             }
             ContextRef::Pull { number } => {
                 let (pull, body) = m.project_pull_words(project_id, *number).await?;
-                Some(pull_text(&pull, body.as_deref()))
+                Some(Fetched::Text(pull_text(&pull, body.as_deref())))
             }
-            ContextRef::PluginItem { provider, id } => Some(m.context_item_text(project_id, provider, id).await?),
+            ContextRef::PluginItem { provider, id } => Some(Fetched::Plugin(m.context_item(project_id, provider, id).await?)),
             ContextRef::Task { .. } | ContextRef::Git | ContextRef::ProjectFile { .. } => None,
         })
     });
@@ -83,8 +90,13 @@ pub(crate) async fn fetch(s: &AppState, project_id: Uuid, req: &ContextRequest) 
 }
 
 /// Resolve as referências na ordem do pedido. `fetched`: o que [`fetch`] leu.
-pub(crate) fn resolve(m: &Manager, project_id: Uuid, req: &ContextRequest, fetched: &[Option<String>]) -> Result<Vec<ContextItem>, ManagerError> {
+pub(crate) fn resolve(m: &Manager, project_id: Uuid, req: &ContextRequest, fetched: &[Option<Fetched>]) -> Result<Vec<MessageReference>, ManagerError> {
     check_refs(&req.refs)?;
+    let english = match req.lang.as_deref() {
+        None | Some("") => false,
+        Some("en") => true,
+        Some(other) => return Err(ManagerError::Invalid(format!("idioma inválido: {other}"))),
+    };
     let project = m.project(project_id)?;
     let in_project = |task: &Task| -> Result<(), ManagerError> {
         match m.project_for_dir(task.origin())? {
@@ -104,8 +116,18 @@ pub(crate) fn resolve(m: &Manager, project_id: Uuid, req: &ContextRequest, fetch
         .iter()
         .enumerate()
         .map(|(at, r)| {
-            if let Some(Some(text)) = fetched.get(at) {
-                return Ok(ContextItem { text: finish(text, MAX_FETCHED) });
+            match fetched.get(at) {
+                Some(Some(Fetched::Text(text))) => return Ok(reference(r, &finish(text, MAX_FETCHED), english)),
+                Some(Some(Fetched::Plugin(item))) => {
+                    let clean = |text: &str| one_line(&finish(text, MAX_REFERENCE_LABEL));
+                    let mut made = reference(r, &finish(&item.text, MAX_FETCHED), english);
+                    made.label = clean(item.title.as_deref().unwrap_or(&item.source));
+                    made.source = Some(clean(&item.source));
+                    made.url.clone_from(&item.url);
+                    made.fields = item.fields.iter().map(|field| av_core::model::PartField { label: clean(&field.label), value: clean(&field.value) }).collect();
+                    return Ok(made);
+                }
+                _ => {}
             }
             let text = match *r {
                 ContextRef::WorkItem { .. } | ContextRef::Pull { .. } | ContextRef::PluginItem { .. } => {
@@ -146,9 +168,24 @@ pub(crate) fn resolve(m: &Manager, project_id: Uuid, req: &ContextRequest, fetch
                 }
                 ContextRef::Git => git_text(&git_dir(&project, target.as_ref())?)?,
             };
-            Ok(ContextItem { text: finish(&text, MAX_ITEM) })
+            Ok(reference(r, &finish(&text, MAX_ITEM), english))
         })
         .collect()
+}
+
+/// A referência pronta para a mensagem. `text` já passou por [`finish`].
+fn reference(target: &ContextRef, text: &str, english: bool) -> MessageReference {
+    let read = read_reference(text, english);
+    let kind = match target {
+        ContextRef::WorkItem { .. } => ReferenceKind::Item,
+        ContextRef::Pull { .. } => ReferenceKind::Pull,
+        ContextRef::Git => ReferenceKind::Git,
+        ContextRef::ProjectFile { .. } => ReferenceKind::File,
+        ContextRef::PluginItem { .. } => ReferenceKind::Plugin,
+        // Tarefa ou chat: o texto diz.
+        ContextRef::Task { .. } => read.kind,
+    };
+    MessageReference { target: Some(target.clone()), kind, label: clip(&read.label, MAX_REFERENCE_LABEL), ..read }
 }
 
 fn check_refs(refs: &[ContextRef]) -> Result<(), ManagerError> {
@@ -380,10 +417,25 @@ mod workspace_tests {
         let m = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let project = m.add_project(dir.path().to_str().unwrap(), None).unwrap().id;
-        let req = ContextRequest { refs: vec![ContextRef::Pull { number: 7 }], task_id: None };
-        let items = resolve(&m, project, &req, &[Some("x".repeat(MAX_FETCHED * 2))]).unwrap();
+        let req = ContextRequest { refs: vec![ContextRef::Pull { number: 7 }], task_id: None, lang: Some("en".into()) };
+        let items = resolve(&m, project, &req, &[Some(Fetched::Text(format!("{text}{}", "x".repeat(MAX_FETCHED * 2))))]).unwrap();
         assert_eq!(items[0].text.chars().count(), MAX_FETCHED);
+        assert_eq!((items[0].kind, items[0].label.as_str(), items[0].lang.as_deref()), (ReferenceKind::Pull, "#7 Arruma", Some("en")));
+        assert_eq!(items[0].target, Some(ContextRef::Pull { number: 7 }));
+        // O nome, a fonte e o endereço do item saem do texto; os do plugin, da resposta dele.
+        let item_ref = ContextRef::WorkItem { provider: "github".parse().unwrap(), id: "12".into() };
+        let made = reference(&item_ref, &item_text("GitHub", &item), false);
+        assert_eq!((made.kind, made.label.as_str(), made.source.as_deref()), (ReferenceKind::Item, "#12 Login aceita?senha vazia", Some("GitHub")));
+        assert_eq!(made.url.as_deref(), Some("https://github.com/a/b/issues/12"));
+        let page = PluginContext {
+            source: "Wiki".into(), title: Some("Página".into()), text: "Wiki · Página\n\ncorpo".into(), url: Some("https://wiki.exemplo/1".into()),
+            fields: vec![av_core::model::PartField { label: "Espaço".into(), value: "Time".into() }],
+        };
+        let req = ContextRequest { refs: vec![ContextRef::PluginItem { provider: "wiki".parse().unwrap(), id: "1".into() }], task_id: None, lang: None };
+        let made = resolve(&m, project, &req, &[Some(Fetched::Plugin(page))]).unwrap().remove(0);
+        assert_eq!((made.kind, made.label.as_str(), made.fields.len(), made.url.is_some()), (ReferenceKind::Plugin, "Página", 1, true));
         assert!(resolve(&m, project, &req, &[]).is_err());
+        assert!(resolve(&m, project, &ContextRequest { refs: vec![ContextRef::Git], task_id: None, lang: Some("xx".into()) }, &[]).is_err());
     }
 
     #[tokio::test]
@@ -407,7 +459,7 @@ mod workspace_tests {
         let a = add("A", api);
         let b = add("B", other);
         let read = |target, path: &str| resolve(&m, target, &ContextRequest {
-            refs: vec![ContextRef::ProjectFile { project_id: api, path: path.into() }], task_id: None
+            refs: vec![ContextRef::ProjectFile { project_id: api, path: path.into() }], task_id: None, lang: None
         }, &[]);
         assert!(read(front, "README.md").unwrap()[0].text.contains("contrato"));
         assert!(read(other, "README.md").is_err());

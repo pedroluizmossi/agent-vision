@@ -4,7 +4,7 @@
 use super::*;
 use crate::turn_context::ContextTurn;
 
-const HEADER: [&str; 54] = [
+const HEADER: [&str; 55] = [
     "kind", "source", "at_utc", "day", "project_id", "project_label", "agent", "provider", "model", "plan", "task_id", "turn", "retry_of",
     "parent_id", "root_id", "session_id", "session_parent", "session_root", "preset_id", "preset_label", "result", "work_item_id", "feature_id",
     "epic_id", "first_at", "last_at", "active_seconds", "tokens_in", "tokens_out", "cache_read", "cache_write", "reported_usd",
@@ -12,6 +12,7 @@ const HEADER: [&str; 54] = [
     "rate_cache_write", "legacy", "partial",
     "context_start", "context_peak", "context_end", "context_growth", "context_break", "context_window", "context_limit", "context_measures",
     "context_compactions", "context_compacted_from", "context_reconstructed", "context_groups",
+    "origin",
 ];
 
 fn value<T: std::fmt::Display>(value: Option<T>) -> String { value.map(|v| v.to_string()).unwrap_or_default() }
@@ -61,7 +62,14 @@ impl Csv {
         };
             let source = if o.source == UsageSource::Task { "task" } else { "session" };
             let rate = o.money.rate;
-            row(&mut self.out, &[
+            // Com pedidos de mais de um na mesma hora, todos, separados por espaço: a linha é uma só.
+            let origins: Vec<&str> = match &o.origins[..] {
+                [] => o.origin.map(MessageOrigin::as_str).into_iter().collect(),
+                shares => shares.iter().map(|share| share.origin.map_or("unknown", MessageOrigin::as_str)).collect(),
+            };
+            let blank = [""; HEADER.len() - 43];
+            let origins = origins.join(" ");
+            let fields = [
                 "observation", source, &at(o.at), &day(o.at), &value(o.project.id), &label(o.project.label.as_deref()),
                 o.agent.as_str(), &label(o.provider.as_deref()), &label(o.model.as_deref()), &label(o.plan.as_deref()),
                 &value(o.task_id), &value(o.turn), &value(o.retry_of), &value(o.parent_id), &value(o.root_id), &label(o.session_id.as_deref()),
@@ -73,7 +81,8 @@ impl Csv {
                 &number(o.money.legacy_spent_usd), &number(o.money.api_equivalent_usd), &number(rate.map(|r| r.input)), &number(rate.map(|r| r.output)),
                 &number(rate.and_then(|r| r.cached)), &number(rate.and_then(|r| r.cache_write)), if o.legacy { "true" } else { "false" },
                 if o.partial { "true" } else { "false" },
-            ], sep);
+            ];
+            row(&mut self.out, &[&fields[..], &blank, &[&origins]].concat(), sep);
         }
     pub fn attempt(&mut self, a: &UsageAttempt) {
             let sep = self.sep;
@@ -125,6 +134,7 @@ impl Csv {
         set("context_compacted_from", value(c.compactions.iter().filter_map(|c| c.before).max()));
         set("context_reconstructed", c.reconstructed.to_string());
         set("context_groups", groups);
+        set("origin", turn.origin.map(MessageOrigin::as_str).unwrap_or_default().into());
         let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
         row(&mut self.out, &fields, self.sep);
     }

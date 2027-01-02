@@ -39,18 +39,32 @@ fn cut(text: &str) -> String {
     format!("{head}\n… (cortado)")
 }
 
-/// O texto escrito e, numa lista, o nome do que foi junto: o conteúdo das partes é dado para o agent.
+/// A pergunta respondida, o texto escrito e, numa lista, o nome do que foi junto: o conteúdo das partes é dado para o agent. É a mesma forma
+/// da sessão que o app exporta (`app/src/lib/session-markdown.ts`).
 fn write_message(out: &mut String, who: &str, text: &str, parts: &[MessagePart]) {
     let _ = writeln!(out, "## {who}\n");
+    for part in parts {
+        if let MessagePart::Answer { question, .. } = part {
+            for line in question.lines() {
+                let _ = writeln!(out, "> {line}");
+            }
+            let _ = writeln!(out);
+        }
+    }
     if !text.trim().is_empty() {
         let _ = writeln!(out, "{}\n", text.trim());
     }
     for note in parts {
-        if let MessagePart::AgentNote { body, .. } = note {
-            let _ = writeln!(out, "{}\n", body.trim());
+        if let MessagePart::AgentNote { from, body, .. } = note {
+            let _ = writeln!(out, "**{from}**\n\n{}\n", body.trim());
         }
     }
-    let attached = attached(parts);
+    // A pergunta e o recado já foram escritos.
+    let rest: Vec<MessagePart> = parts.iter().filter(|part| !matches!(part, MessagePart::Answer { .. } | MessagePart::AgentNote { .. })).cloned().collect();
+    let attached = attached(&rest);
+    if !attached.is_empty() {
+        let _ = writeln!(out, "Foi com a mensagem:\n");
+    }
     for line in &attached {
         let _ = writeln!(out, "- {}", line.replace('\n', " "));
     }
@@ -302,6 +316,18 @@ mod tests {
         (task.title, task.spec.role) = (None, None);
         task.spec.prompt = "\n\n  conserte o login\nagora".into();
         assert!(task_markdown(&task, &[], options).starts_with("# conserte o login\n"));
+    }
+
+    #[test]
+    fn a_mensagem_sai_com_a_pergunta_o_texto_e_o_nome_do_que_foi_junto() {
+        let parts: Vec<MessagePart> = serde_json::from_value(serde_json::json!([
+            { "type": "answer", "number": 1, "question": "Qual\nbanco?" },
+            { "type": "agent_note", "from": "revisor", "body": "achei um erro" },
+            { "type": "reference", "kind": "item", "label": "#1 Login", "text": "segredo do item" },
+        ])).unwrap();
+        let mut out = String::new();
+        write_message(&mut out, "Você", "Postgres", &parts);
+        assert_eq!(out, "## Você\n\n> Qual\n> banco?\n\nPostgres\n\n**revisor**\n\nachei um erro\n\nFoi com a mensagem:\n\n- referência: #1 Login\n\n");
     }
 
     #[test]

@@ -1,7 +1,9 @@
 //! O conversor das mensagens de antes das partes (`crate::model::message`): separa o que o usuário escreveu do que o app e o daemon
 //! colavam no texto, e diz quem pediu.
 //!
-//! - **Roda uma vez**, ao abrir o banco ([`DONE`]), depois da cópia de segurança e dentro de uma transação só: falhou, nada muda e o
+//! - **Só as tarefas e o log guardavam texto colado.** Agendamentos, sugestões, execuções de workflow, itens planejados e pedidos a bots guardam
+//!   o que a pessoa ou o agent escreveu, e citar uma marca ali é conteúdo.
+//! - **Roda uma vez**, ao abrir o banco ([`DONE`]), depois da cópia de segurança ([`pending`]) e dentro de uma transação só: falhou, nada muda e o
 //!   banco não abre. Ninguém volta de versão, então o resto do código só conhece o formato novo.
 //! - **O texto sai pelo leitor de [`crate::message_reader`]**, que só tira o que `compose` refaz igual.
 //! - **Mexe no JSON cru**: um campo que esta versão não conhece continua lá. Uma linha ilegível fica como está e é contada no log.
@@ -17,6 +19,7 @@ use rusqlite::{Connection, params};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use super::{has_setting, has_table};
 use super::search::{index_events, index_tasks, task_update_trigger};
 use crate::message_reader::{Known, identify, read};
 use crate::model::MessageOrigin;
@@ -25,7 +28,7 @@ use crate::{assistant, manager};
 /// A execução de workflow que abriu a tarefa.
 const META_RUN: &str = "workflow-run.id";
 /// Em `settings`: as mensagens deste banco já estão em partes.
-const DONE: &str = "message_format";
+pub(super) const DONE: &str = "message_format";
 
 /// O que foi convertido, para o log.
 #[derive(Debug, Default, PartialEq)]
@@ -39,8 +42,16 @@ struct Report {
     origins: BTreeMap<String, usize>,
 }
 
+/// O banco tem tarefas e as mensagens delas ainda não foram convertidas: abri-lo muda o texto delas, e a cópia de segurança vem antes.
+pub(super) fn pending(conn: &Connection) -> anyhow::Result<bool> {
+    if !has_table(conn, "tasks")? || !conn.query_row("SELECT EXISTS (SELECT 1 FROM tasks)", [], |r| r.get::<_, bool>(0))? {
+        return Ok(false);
+    }
+    Ok(!has_table(conn, "settings")? || !has_setting(conn, DONE)?)
+}
+
 pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
-    if conn.query_row("SELECT EXISTS (SELECT 1 FROM settings WHERE key = ?1)", [DONE], |r| r.get(0))? {
+    if has_setting(conn, DONE)? {
         return Ok(());
     }
     let started = Instant::now();

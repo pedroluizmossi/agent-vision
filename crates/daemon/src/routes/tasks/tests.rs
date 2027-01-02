@@ -25,7 +25,7 @@ async fn meta_de_bot_e_agendamento_so_o_daemon_grava() {
     // Um plugin cujo id fosse `bot` também não grava `bot.*`: é o que liga a tarefa a uma sessão do terminal.
     for id in ["bot", "fluxo"] {
         let caller = Caller::Plugin {
-            id: id.into(),
+            id: id.into(), name: "Plugin de teste".into(),
             scopes: vec!["tasks:read".into(), "tasks:write".into()],
             max_autonomy: av_core::Autonomy::Full,
         };
@@ -46,7 +46,7 @@ async fn plugin_tem_teto_de_autonomia_pasta_de_projeto_e_meta_no_namespace() {
     let tmp = tempfile::tempdir().unwrap();
     let (app, manager, projeto) = daemon(&tmp.path().canonicalize().unwrap());
     let caller = Caller::Plugin {
-        id: "fluxo".into(),
+        id: "fluxo".into(), name: "Plugin de teste".into(),
         scopes: vec!["tasks:read".into(), "tasks:write".into()],
         max_autonomy: av_core::Autonomy::ReadOnly,
     };
@@ -142,7 +142,7 @@ async fn so_o_token_mestre_marca_o_pedido_como_do_usuario() {
         }
     };
     let plugin = |path: String, body: serde_json::Value| {
-        let caller = Caller::Plugin { id: "fluxo".into(), scopes: vec!["tasks:write".into()], max_autonomy: av_core::Autonomy::Full };
+        let caller = Caller::Plugin { id: "fluxo".into(), name: "Plugin de teste".into(), scopes: vec!["tasks:write".into()], max_autonomy: av_core::Autonomy::Full };
         let params = json!({ "method": "POST", "path": path, "body": body });
         let app = app.clone();
         async move { bridge::call(app, caller, params, bridge::Limits::default()).await.unwrap()["body"].clone() }
@@ -215,7 +215,7 @@ async fn fila_da_orquestracao_direta_nao_se_mexe_de_fora() {
     assert_eq!(status, 403, "{body}");
     let (status, body) = http(external, "DELETE", format!("{base}/queue/{last}"), json!(null)).await;
     assert_eq!(status, 403, "{body}");
-    let caller = Caller::Plugin { id: "fluxo".into(), scopes: vec!["tasks:write".into()], max_autonomy: av_core::Autonomy::Full };
+    let caller = Caller::Plugin { id: "fluxo".into(), name: "Plugin de teste".into(), scopes: vec!["tasks:write".into()], max_autonomy: av_core::Autonomy::Full };
     for params in [
         json!({ "method": "POST", "path": format!("{base}/queue/{last}/move"), "body": { "to": 0 } }),
         json!({ "method": "DELETE", "path": format!("{base}/queue/{last}") }),

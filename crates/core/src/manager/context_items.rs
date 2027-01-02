@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::{Manager, ManagerError, Result, blocking_op};
 use crate::integrations::{ProjectRef, ProviderId};
-use crate::providers::context::{self, PluginContextItem};
+use crate::providers::context::{self, PluginContext, PluginContextItem};
 use crate::providers::{Capability, ProviderInfo, Remote, detect};
 
 const MAX_QUERY: usize = 200;
@@ -18,8 +18,8 @@ impl Manager {
         context::list(&self.inner.providers, &info, &project, remote.as_ref(), &query).await.map_err(|e| ManagerError::Invalid(e.to_string()))
     }
 
-    /// O texto de um item, para a mensagem.
-    pub async fn context_item_text(&self, project: Uuid, provider: &ProviderId, id: &str) -> Result<String> {
+    /// Um item, para a mensagem.
+    pub async fn context_item(&self, project: Uuid, provider: &ProviderId, id: &str) -> Result<PluginContext> {
         if !context::valid_id(id) {
             return Err(ManagerError::Invalid("id de item inválido".into()));
         }

@@ -8,12 +8,13 @@
 //! - **Quem roda:** o token (mestre ou com escopo) roda como o usuário; o plugin, com o teto de acesso aprovado dele. O plugin
 //!   limitado a alguns projetos não chega a estas rotas (`plugins/access.rs`).
 //! - **Anexos** do pedido só com o token mestre, como os de uma tarefa. A rota dos
-//!   anexos de uma tarefa também serve os da execução, pelo id dela.
+//!   anexos de uma tarefa também serve os da execução, pelo id dela. As partes do pedido (`parts`) seguem a regra de `Caller`.
 //! - As ferramentas que um passo `tool` pode chamar (`/api/workflow-tools`) sobem os plugins para perguntar: só o mestre.
 
 use std::collections::HashMap;
 
 use av_core::manager::{ConfirmAnswer, WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest, WorkflowRunDetail};
+use av_core::model::MessagePart;
 use av_core::store::WorkflowRunFilter;
 use av_core::workflows::templates::{self, TemplateLanguage, WorkflowTemplate};
 use av_core::workflows::{Diagnostic, WorkflowRun, WorkflowRunItem, WorkflowRunStatus};
@@ -162,6 +163,9 @@ struct RunBody {
     /// Arquivos do pedido, de `POST /api/attachments`. Só com o token mestre.
     #[serde(default)]
     attachments: Vec<String>,
+    /// As partes do pedido (referências, resultados de comandos): o core as compõe na única entrada de texto obrigatória.
+    #[serde(default)]
+    parts: Vec<MessagePart>,
 }
 
 async fn run(
@@ -173,7 +177,8 @@ async fn run(
     if !body.attachments.is_empty() && !caller.is_master() {
         return Err(forbidden("só o token mestre anexa arquivos").into());
     }
-    let request = WorkflowRequest { attachments: body.attachments, ..WorkflowRequest::new(body.project, name, body.inputs, origin(&caller)) };
+    let parts = caller.accept_parts(body.parts)?;
+    let request = WorkflowRequest { attachments: body.attachments, parts, ..WorkflowRequest::new(body.project, name, body.inputs, origin(&caller)) };
     Ok((StatusCode::CREATED, Json(blocking(&s.manager, move |m| m.run_workflow(request)).await?)))
 }
 
@@ -382,6 +387,10 @@ mod tests {
         let body = json!({ "project": project, "attachments": ["x.txt"] });
         assert_eq!(send(&app, Method::POST, run_uri, body.clone(), &reader).await.0, 403);
         assert_eq!(call(&app, Method::POST, run_uri, body).await.0, 400, "o arquivo não foi guardado antes");
+        let parts = json!({ "project": project, "parts": [{ "type": "reference", "kind": "item", "label": "#1", "text": "o item" }] });
+        assert_eq!(send(&app, Method::POST, run_uri, parts.clone(), &reader).await.0, 403, "token com escopo não manda partes");
+        let (status, refused) = call(&app, Method::POST, run_uri, parts).await;
+        assert!(status == 400 && refused["error"].as_str().unwrap().contains("partes do pedido"), "{refused}");
 
         let schedule = json!({ "name": "Toda hora", "recurrence": { "every": "interval", "minutes": 60 },
             "target": { "kind": "workflow", "project_id": project, "workflow": "pergunta" } });

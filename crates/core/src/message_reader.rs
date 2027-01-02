@@ -14,7 +14,7 @@ use crate::model::message::{
     ANSWER_OPEN, COMMANDS_CLOSE, COMMANDS_OPEN, CONVERSATION_OPEN, DATA_INTRO, DATA_INTRO_EN, PluginItem, ReferenceItem, answer_head, commands_block,
     plugins_block, references_block,
 };
-use crate::model::{CommandResult, ContextRef, MessageOrigin, MessagePart, MessageReference, NoticeKind, PluginPart, ReferenceKind, ScreenKind};
+use crate::model::{CommandResult, ContextRef, MessageOrigin, MessagePart, MessageReference, NoticeKind, PluginPart, ReferenceKind, ScreenKind, https};
 #[cfg(doc)]
 use crate::model::compose;
 
@@ -225,7 +225,7 @@ fn digits(text: &str) -> bool {
 pub fn read_reference(text: &str, english: bool) -> MessageReference {
     let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
     let made = |kind, label: String, target| MessageReference {
-        target, kind, label, text: text.to_owned(), url: None, source: None, fields: Vec::new(), lang: english.then(|| "en".to_owned()),
+        target, kind, label, text: text.to_owned(), url: None, source: None, fields: Vec::new(), lang: english.then(|| "en".to_owned()), shortened: None,
     };
     if let Some((number, title)) = first.strip_prefix("Pull request ").and_then(|rest| rest.split_once(": "))
         && digits(number) && !title.is_empty()
@@ -243,7 +243,7 @@ pub fn read_reference(text: &str, english: bool) -> MessageReference {
         return made(ReferenceKind::Git, String::new(), Some(ContextRef::Git));
     }
     let head = rest.split("\n\n").next().unwrap_or_default();
-    let url = head.lines().filter_map(|line| line.strip_prefix("Endereço: ")).find(|url| url.len() > "https://".len() && url.starts_with("https://") && !url.contains(char::is_whitespace));
+    let url = head.lines().filter_map(|line| line.strip_prefix("Endereço: ")).find(|url| https(url));
     if let (Some((id, source, title)), Some(url)) = (item_line(first), url) {
         let mark = if digits(id) { "#" } else { "" };
         return MessageReference { url: Some(url.to_owned()), source: Some(source.to_owned()), ..made(ReferenceKind::Item, format!("{mark}{id} {title}"), None) };
@@ -452,7 +452,7 @@ fn attribute<'a>(attributes: &'a str, name: &str) -> Option<&'a str> {
 }
 
 /// O caminho do Codex (`/root/eco`) vira o último pedaço (`eco`).
-fn agent_name(name: &str) -> &str {
+pub(crate) fn agent_name(name: &str) -> &str {
     if name.len() > 1 && name.starts_with('/') { name.rsplit('/').next().unwrap_or(name) } else { name }
 }
 

@@ -57,6 +57,7 @@ porta: um daemon que não vai atender não marca como interrompidas as tarefas d
 As mudanças de esquema são aplicadas quando o banco abre e não têm volta. Por isso, quando a versão do agent-vision é diferente da
 última que abriu o banco, para cima ou para baixo, o daemon o copia antes de mexer nele:
 
+- a mesma versão também copia quando há [mensagens do formato antigo](#mensagens-do-formato-antigo) a converter;
 - a cópia fica em `<banco>.copies/<versão anterior>_<data em UTC>.db`, por exemplo
   `agent-vision.db.copies/0.34.2_20261228T170501123Z.db`. Num banco que nenhuma versão com esta marca abriu, o nome começa
   por `unknown`;
@@ -69,6 +70,16 @@ As mudanças de esquema são aplicadas quando o banco abre e não têm volta. Po
 
 Para voltar a uma cópia, veja [Restaurar o banco](../contribuir/release.md#restaurar-o-banco). O motivo está na
 [ADR 0077](../contribuir/decisoes/0077-copia-do-banco-ao-trocar-de-versao.md).
+
+### Mensagens do formato antigo
+
+Até a [ADR 0130](../contribuir/decisoes/0130-a-mensagem-em-partes.md), referências, resultados de comandos e avisos iam colados no texto da
+mensagem. Ao abrir um banco assim, o daemon separa o texto das [partes](../referencia/websocket.md#partes-da-mensagem) nos pedidos das
+tarefas, na fila e no log, descobre quem pediu e refaz a busca do que mudou:
+
+- acontece uma vez (chave `message_format` em `settings`), numa transação: uma falha deixa o banco como estava, e o daemon não sobe;
+- o que não é reconhecido por inteiro continua como texto;
+- com `AV_DB_BACKUP=0`, a conversão acontece sem a cópia, e o log avisa.
 
 ### O objeto inteiro em JSON
 
@@ -255,6 +266,10 @@ reconstruí-lo; apagar métricas explicitamente conserva o corte que impede reim
 observações. Quando o log de uma sessão é truncado ou reescrito, o que já foi gravado fica, e a leitura
 recomeça com um piso de horário: só entra uso posterior ao último já registrado da sessão. Um item
 reaberto sai de `usage_accepted` até o próximo aceite, que vale como a data da entrega.
+
+Cada observação guarda em `data.origin` [quem pediu](custos-e-limites.md#uso-por-origem). A hora de uma sessão com pedidos de mais de uma origem
+guarda as partes em `data.origins`, e os totais continuam sendo os da linha. O uso de antes ganha a origem uma vez, em segundo plano (chave
+`usage_origin_v1`): o das tarefas pelo log, o das sessões pelo arquivo, se ele ainda for o que foi contado. Interrompido, recomeça na próxima subida.
 
 `usage_context` guarda o [contexto de cada turno](custos-e-limites.md#contexto-por-turno): uma linha por tarefa e turno, com as
 medidas em `data` e a composição em `parts`, sem conteúdo da conversa. Segue as mesmas regras: sobrevive à tarefa, e a limpeza do

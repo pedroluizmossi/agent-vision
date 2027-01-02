@@ -334,12 +334,18 @@ pub(crate) fn locate(agent: AgentKind, listed: &Value, target: &Target) -> Optio
 fn by_text(list: &Value, target: &Target, key: &str) -> Option<Value> {
     let list = list.as_array()?;
     // A CLI guarda o texto com o que o daemon pôs em volta (os anexos no fim).
+    // Os espaços não contam: a mensagem de antes das partes foi com os que havia entre o texto e os blocos.
+    let flat = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
     let wanted = target.text.trim();
+    let wanted_flat = flat(wanted);
     let sent = |t: &str| {
         let t = t.trim();
         let t = t.strip_prefix(super::omp::NOT_COMMAND).filter(|_| wanted.starts_with('/')).unwrap_or(t);
-        let t = if t.starts_with(wanted) { t } else { crate::model::MessageAuthor::untold(t) };
-        t == wanted || (!wanted.is_empty() && t.starts_with(wanted))
+        let same = |t: &str| {
+            let t = flat(t);
+            t == wanted_flat || (!wanted_flat.is_empty() && t.starts_with(&wanted_flat))
+        };
+        same(t) || same(crate::model::MessageAuthor::untold(t))
     };
     let found: Vec<usize> = (0..list.len()).filter(|i| list[*i]["text"].as_str().is_some_and(sent)).collect();
     let at = match found.as_slice() {
@@ -530,6 +536,24 @@ mod tests {
         assert_eq!(at("outra", 9), Some(json!("b")));
         assert_eq!(at("oi", 3), None);
         assert_eq!(at("nunca", 0), None);
+    }
+
+    #[test]
+    fn mensagem_convertida_com_partes_e_achada_pelo_texto_que_foi_a_cli() {
+        let intro = crate::model::compose("", &serde_json::from_value::<Vec<crate::model::MessagePart>>(json!([{ "type": "reference", "kind": "git", "label": "", "text": "Git (local)" }])).unwrap());
+        // Como a versão de antes mandou: com espaços sobrando antes do bloco, e os anexos no fim.
+        let old = format!("veja isto  \n\n{intro}\n\n[Tela atual: Início (/)]");
+        let read = crate::message_reader::read(&old);
+        assert!(read.text.trim() == "veja isto" && read.parts.len() == 2, "{read:?}");
+        let wanted = crate::model::compose(&read.text, &read.parts);
+        let sent = format!("{old}\n\nArquivos anexados (leia cada um):\n- /tmp/a");
+        let omp = json!({ "leafId": "b", "entries": [
+            { "type": "message", "id": "a", "parentId": "raiz", "message": { "role": "user", "content": "oi" } },
+            { "type": "message", "id": "b", "parentId": "a", "message": { "role": "user", "content": [{ "type": "text", "text": sent }] } },
+        ] });
+        assert_eq!(locate(AgentKind::Omp, &omp, &target(None, &wanted, 0)), Some(json!("a")));
+        let agy = json!({ "messages": [{ "text": "oi", "step": 1 }, { "text": sent, "step": 5 }] });
+        assert_eq!(locate(AgentKind::Agy, &agy, &target(None, &wanted, 0)), Some(json!(5)));
     }
 
     #[test]

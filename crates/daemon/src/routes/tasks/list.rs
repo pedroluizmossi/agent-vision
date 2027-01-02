@@ -1,5 +1,6 @@
 //! Listas, filtros, contagens, busca e exportação em CSV das tarefas.
 
+use av_core::model::OriginFilter;
 use av_core::{ManagerError, ProjectScope, SourceFilter, TaskFilter};
 use axum::Json;
 use axum::extract::{Query, State};
@@ -47,6 +48,8 @@ pub(super) struct FilterQuery {
     source_home: Option<String>,
     /// `true`: também as tarefas que citam o item como referência.
     source_related: Option<String>,
+    /// Quem pediu (`user,agent`; `unknown`: não se sabe).
+    origin: Option<String>,
 }
 
 /// Quantos itens de origem um filtro aceita (a janela Work Items pede os da lista de uma vez).
@@ -78,6 +81,7 @@ impl FilterQuery {
                 })
                 .transpose()?,
             label: parse(self.label),
+            origin: parse_origin(self.origin)?,
             chat: match parse(self.chat).as_deref() {
                 None | Some("false") => Some(false),
                 Some("true") => Some(true),
@@ -214,6 +218,12 @@ pub(super) struct SearchQuery {
     q: String,
     limit: Option<usize>,
     project: Option<String>,
+    /// Só o que estas origens pediram, como na lista.
+    origin: Option<String>,
+}
+
+fn parse_origin(origin: Option<String>) -> Result<OriginFilter, ManagerError> {
+    origin.unwrap_or_default().parse().map_err(ManagerError::Invalid)
 }
 
 pub(in crate::routes) fn project_scope(project: Option<String>) -> Result<Option<ProjectScope>, ManagerError> {
@@ -222,8 +232,9 @@ pub(in crate::routes) fn project_scope(project: Option<String>) -> Result<Option
 
 pub(super) async fn search(State(s): State<AppState>, Query(q): Query<SearchQuery>) -> ApiResult {
     let scope = project_scope(q.project)?;
+    let origin = parse_origin(q.origin)?;
     Ok(respond(
-        blocking(&s.manager, move |m| m.search_scope(&q.q, q.limit.unwrap_or(50), scope)).await,
+        blocking(&s.manager, move |m| m.search_scope(&q.q, q.limit.unwrap_or(50), scope, &origin)).await,
     ))
 }
 

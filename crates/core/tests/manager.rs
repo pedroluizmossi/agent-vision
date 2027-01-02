@@ -6030,7 +6030,7 @@ async fn workspace_compartilhado_preserva_origem_e_filtra_antes_do_limite() {
     let ids = |scope| m.list_tasks(1, None, &TaskFilter { project: Some(scope), ..Default::default() }).unwrap()
         .into_iter().map(|t| t.id).collect::<Vec<_>>();
     assert_eq!(ids(ProjectScope::Workspace(loja.id)), [first.id]);
-    let found = m.search_scope("contrato", 1, Some(ProjectScope::Workspace(loja.id))).unwrap();
+    let found = m.search_scope("contrato", 1, Some(ProjectScope::Workspace(loja.id)), &Default::default()).unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].task.id, first.id);
     assert_eq!(ids(ProjectScope::Unassigned), [second.id]);

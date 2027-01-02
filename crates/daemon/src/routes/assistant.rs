@@ -21,13 +21,14 @@
 //!   mesmo registro. Listar e responder valem também para a execução de um bot.
 //! - `PUT /api/tasks/{id}/assistant/level` põe a conversa num nível só dela, ou devolve ao padrão (`null`).
 //! - `POST /api/tasks/{id}/assistant/ask` chama o assistente de dentro da conversa `{id}` (o `@assistente`): ele
-//!   nasce como subtarefa dela, com o alcance do projeto dela, e o resultado volta como entrega. É a única porta:
+//!   nasce como subtarefa dela, com o alcance do projeto dela, e o resultado volta como entrega. O pedido leva `parts`. É a única porta:
 //!   não há ferramenta para um agent chamar o assistente.
 
 use std::path::{Path as FsPath, PathBuf};
 
 use av_core::AgentKind;
 use av_core::assistant::{AssistantLevel, PlanEdit};
+use av_core::model::{MessagePart, Task};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -37,8 +38,9 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{blocking, error, manager_error, respond};
+use super::{ApiResult, blocking, error, manager_error, respond};
 use crate::AppState;
+use crate::scopes::Caller;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -149,14 +151,15 @@ async fn accept_item(State(s): State<AppState>, Path((id, action, item)): Path<(
 
 #[derive(Deserialize)]
 struct AskBody {
+    #[serde(default)]
     prompt: String,
+    #[serde(default)]
+    parts: Vec<MessagePart>,
 }
 
-async fn ask(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AskBody>) -> Response {
-    match blocking(&s.manager, move |m| m.assistant_ask(id, &body.prompt)).await {
-        Ok(task) => (StatusCode::CREATED, Json(task)).into_response(),
-        Err(e) => manager_error(e),
-    }
+async fn ask(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>, Json(body): Json<AskBody>) -> ApiResult<(StatusCode, Json<Task>)> {
+    let parts = caller.accept_parts(body.parts)?;
+    Ok((StatusCode::CREATED, Json(blocking(&s.manager, move |m| m.assistant_ask(id, &body.prompt, parts)).await?)))
 }
 
 async fn set_conversation_level(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<LevelBody>) -> Response {
@@ -202,7 +205,7 @@ mod tests {
 
         // Um plugin com todos os escopos de tarefa e de projeto não alcança nenhuma delas.
         let plugin = Caller::Plugin {
-            id: "fluxo".into(),
+            id: "fluxo".into(), name: "Plugin de teste".into(),
             scopes: ["tasks:read", "tasks:write", "projects:read", "projects:write", "presets:write"].map(String::from).into(),
             max_autonomy: av_core::Autonomy::Full,
         };

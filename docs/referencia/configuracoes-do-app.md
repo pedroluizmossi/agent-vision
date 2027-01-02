@@ -154,9 +154,11 @@ Guardadas pelo daemon, valem para todo o sistema.
 | **Deixar o agent sugerir tarefas** | Ligado, Desligado | Ligado | mostra as [tarefas que ele sugere](../guias/app/tarefa.md#sugestões-do-agent) num cartão da conversa |
 | **Fechar o trabalho com resumo e próximos passos** | Ligado, Desligado | Ligado | o [cartão do fim do trabalho](../guias/app/tarefa.md#resumo-e-próximos-passos) |
 | **Continuar quando o limite do plano renovar** | Ligado, Desligado | Desligado | a conversa parada no limite [continua sozinha](../guias/app/tarefa.md#continuar-quando-o-limite-renovar) e gasta do plano sem perguntar na hora |
+| **Encurtar referências com o contexto quase cheio** | Ligado, Desligado | Desligado | o que você cita com `@` vai ao agent só com os primeiros 1.500 caracteres; a conversa guarda o texto inteiro e [diz que encurtou](../guias/app/chat.md#o-que-foi-com-a-mensagem) |
+| **Encurtar a partir de quantos % do contexto** | 50 a 95 | 80 | quanto da janela do modelo precisa estar em uso; aparece com a opção acima ligada |
 
 Uma sessão que já está aberta fica com as ferramentas que recebeu ao abrir. Nela, a mudança nas sugestões e no resumo aparece quando a CLI
-reabrir. Desligar a última opção desmarca as conversas que iam continuar.
+reabrir. Desligar **Continuar quando o limite do plano renovar** desmarca as conversas que iam continuar.
 
 #### Mascotes
 

@@ -17,6 +17,11 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   Só o core gera: os tipos do daemon e os de query string (`TaskFilter`, `SystemInfo`, `TerminalInfo`...)
   seguem à mão no `app/src/api.ts`.
 
+- `model/message.rs` (ADR 0130): a mensagem em partes. **`text` é só o que foi escrito; o que vai junto é um `MessagePart`**, e só `compose` monta o que a
+  CLI lê, na hora do envio. Nunca cole nada no texto nem reconheça uma marca fora de `message_reader.rs`. Quem emite uma mensagem diz a origem
+  (`MessageOrigin`); sem saber, deixe ausente. Mudou o texto composto? `tests/message_parts.rs` tem os esperados por extenso.
+- `store/message_format.rs`: o conversor do formato antigo. **Roda uma vez, com cópia do banco antes**, e o que não reconhece fica como está.
+
 ## Adapters e sessão viva
 
 - `adapters/`: um arquivo por CLI (o Claude Code é a pasta `adapters/claude/`, com o protocolo da sessão viva em
@@ -166,6 +171,9 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   leitura: nunca escreva nessas pastas.** As exceções são o statusline (`statusline.rs`) e ligar as CLIs ao
   agent-vision (`cli_link.rs`), e só a pedido do usuário. `session_folders` olha fora dos projetos só atrás do caminho e da
   data, para o assistente de configuração sugerir pastas (rota só do token mestre).
+- `sessions/said.rs`: traduz o que as CLIs gravam como mensagem do usuário em texto, partes e origem. Lista, busca, título, Ao vivo e handoff passam
+  por ele: **marca nova de uma CLI entra ali**, com uma linha real no teste.
+- `store/usage/origin.rs`: de quem foi o pedido que gastou. **A linha não se divide e nenhum total sai das partes**; quem filtra lê `OPENED`.
 - `turn_context.rs` + `store/usage/context.rs`: o contexto por turno (início, pico, fim e composição) no histórico de uso. **Não é o uso, que soma as
   chamadas**, e a regra do crescimento e da quebra mora só em `ContextTurn::after`. O que a CLI não informou fica nulo.
 - `sessions/subagents.rs` + `manager/cli_subagents.rs` (ADR 0070): os subagentes que a CLI abriu numa tarefa, lidos do histórico a

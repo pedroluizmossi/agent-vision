@@ -494,6 +494,12 @@ async fn o_contexto_do_turno_tem_a_composicao_na_cli_que_a_informa() {
         let rows = || s.mgr.context_history(&Default::default(), None, Some(id), Default::default()).unwrap().turns;
         // A composição entra na linha depois do fim do turno.
         s.wait(|_| rows().first().is_some_and(|row| row.context.groups.is_some() == parts.is_some())).await;
+        let by = |origin: &str| {
+            let filter = av_core::store::HistoryFilter { origin: origin.parse().unwrap(), ..Default::default() };
+            s.mgr.context_history(&filter, None, Some(id), Default::default()).unwrap().turns.len()
+        };
+        let asked = rows().remove(0).origin.map_or("unknown", |origin| origin.as_str());
+        assert_eq!((by(asked), by("system")), (1, 0), "{agent:?}: o recorte por origem");
         let row = rows().remove(0).context;
         assert_eq!((row.start, row.end, row.window, row.measures), (Some(used), Some(used), Some(window), Some(measures)), "{agent:?}");
         assert_eq!(row.groups.map(|groups| groups.iter().map(|g| (g.kind, g.tokens)).collect::<Vec<_>>()), parts, "{agent:?}");

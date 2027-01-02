@@ -38,6 +38,18 @@ pub enum MessageOrigin {
 }
 
 impl MessageOrigin {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Agent => "agent",
+            Self::Workflow => "workflow",
+            Self::Automation => "automation",
+            Self::Plugin => "plugin",
+            Self::System => "system",
+            Self::Other => "other",
+        }
+    }
+
     /// Como o texto exportado chama quem pediu. `None`: o usuário, ou não se sabe.
     pub fn label(self) -> Option<&'static str> {
         match self {
@@ -48,6 +60,36 @@ impl MessageOrigin {
             Self::Plugin => Some("Plugin"),
             Self::System => Some("agent-vision"),
         }
+    }
+}
+
+/// As origens de um filtro, separadas por vírgula; `unknown` é a ausente. Vazio não filtra.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OriginFilter(Vec<Option<MessageOrigin>>);
+
+impl OriginFilter {
+    /// Os nomes num array JSON, para o SQL comparar com `ifnull(origem, 'unknown')`. `None`: não filtra.
+    pub(crate) fn names(&self) -> Option<String> {
+        let names: Vec<&str> = self.0.iter().map(|origin| origin.map_or("unknown", MessageOrigin::as_str)).collect();
+        (!names.is_empty()).then(|| json(&names))
+    }
+}
+
+impl std::str::FromStr for OriginFilter {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        text.split(',').map(str::trim).filter(|name| !name.is_empty()).map(|name| match (name, serde_json::from_value(name.into())) {
+            ("unknown", _) => Ok(None),
+            (_, Ok(origin)) if name == "other" || origin != MessageOrigin::Other => Ok(Some(origin)),
+            _ => Err(format!("origem inválida: {name}")),
+        }).collect::<Result<_, _>>().map(Self)
+    }
+}
+
+impl<'de> Deserialize<'de> for OriginFilter {
+    fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        String::deserialize(de)?.parse().map_err(serde::de::Error::custom)
     }
 }
 
@@ -135,6 +177,11 @@ pub struct MessageReference {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub lang: Option<String>,
+    /// O agent recebeu `text` cortado ([`SHORT_REFERENCE`]), porque o contexto da conversa estava cheio: quantos caracteres tem o
+    /// texto inteiro.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub shortened: Option<u32>,
 }
 
 /// O que uma referência cita.
@@ -331,9 +378,29 @@ impl MessageReference {
         self.lang.as_deref() == Some("en")
     }
 
+    /// O texto que vai ao agent: o inteiro, ou o começo dele quando [`Self::shortened`] diz.
+    fn sent(&self) -> Cow<'_, str> {
+        let Some((total, (end, _))) = self.shortened.zip(self.text.char_indices().nth(SHORT_REFERENCE)) else { return self.text.as_str().into() };
+        format!("{}… (encurtado: o texto inteiro tem {total} caracteres)", &self.text[..end]).into()
+    }
+
     /// O nome na lista.
     pub fn name(&self) -> &str {
         if self.label.trim().is_empty() { "Git" } else { &self.label }
+    }
+}
+
+/// Quantos caracteres de uma referência vão ao agent quando ela é encurtada.
+pub const SHORT_REFERENCE: usize = 1_500;
+
+/// Marca as referências que vão cortadas ao agent, ou desmarca todas: a marca de uma mensagem repetida é de outro momento da conversa.
+/// Chame antes de gravar a mensagem no log, que guarda o texto inteiro.
+pub(crate) fn shorten_references(parts: &mut [MessagePart], on: bool) {
+    for part in parts {
+        if let MessagePart::Reference(reference) = part {
+            let total = reference.text.chars().count();
+            reference.shortened = u32::try_from(total).ok().filter(|_| on && total > SHORT_REFERENCE);
+        }
     }
 }
 
@@ -349,7 +416,8 @@ pub fn compose(text: &str, parts: &[MessagePart]) -> String {
             P::Reference(first) => {
                 let same = |part: &'_ P| matches!(part, P::Reference(r) if r.english() == first.english());
                 taken = parts[at..].iter().take_while(|part| same(part)).count();
-                references_block(first.english(), parts[at..at + taken].iter().filter_map(|part| match part { P::Reference(r) => Some(r.text.as_str()), _ => None }))
+                let sent: Vec<Cow<str>> = parts[at..at + taken].iter().filter_map(|part| match part { P::Reference(r) => Some(r.sent()), _ => None }).collect();
+                references_block(first.english(), sent.iter().map(|text| text.as_ref()))
             }
             P::Plugin(_) => {
                 taken = parts[at..].iter().take_while(|part| matches!(part, P::Plugin(_))).count();
@@ -499,8 +567,7 @@ pub const MAX_FIELD_VALUE: usize = 500;
 pub enum PartsFrom<'a> {
     /// O token mestre: o usuário pelo app ou pela `av`.
     User,
-    /// Um plugin, com o id dele.
-    Plugin(&'a str),
+    Plugin { id: &'a str, name: &'a str },
     /// Um token com escopo.
     Scoped,
 }
@@ -519,9 +586,13 @@ fn within(what: &str, text: &str, max: usize) -> Result<(), PartsError> {
     Ok(())
 }
 
+/// Um endereço que a tela pode abrir.
+pub fn https(url: &str) -> bool {
+    url.strip_prefix("https://").is_some_and(|rest| !rest.is_empty()) && !url.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
 fn check_details(url: Option<&str>, fields: &[PartField]) -> Result<(), PartsError> {
-    let plain = |url: &str| url.strip_prefix("https://").is_some_and(|rest| !rest.is_empty()) && !url.contains(|c: char| c.is_whitespace() || c.is_control());
-    if url.is_some_and(|url| !plain(url)) {
+    if url.is_some_and(|url| !https(url)) {
         return Err(PartsError::Invalid("o endereço de uma parte precisa começar com https://".into()));
     }
     if fields.len() > MAX_PART_FIELDS {
@@ -534,7 +605,7 @@ fn check_details(url: Option<&str>, fields: &[PartField]) -> Result<(), PartsErr
     Ok(())
 }
 
-/// As partes que um cliente mandou, conferidas: quem pode mandar cada uma e os limites. A parte de um plugin leva o id de quem chama,
+/// As partes que um cliente mandou, conferidas: quem pode mandar cada uma e os limites. A parte de um plugin leva o id e o nome de quem chama,
 /// diga o que disser.
 pub fn accept(parts: Vec<MessagePart>, from: PartsFrom) -> Result<Vec<MessagePart>, PartsError> {
     let forbidden = |why: &str| Err(PartsError::Forbidden(why.into()));
@@ -543,13 +614,13 @@ pub fn accept(parts: Vec<MessagePart>, from: PartsFrom) -> Result<Vec<MessagePar
     }
     let (mut references, mut plugins) = (0, 0);
     parts.into_iter().map(|part| {
-        if matches!(from, PartsFrom::Plugin(_)) && !matches!(part, MessagePart::Plugin(_)) {
+        if matches!(from, PartsFrom::Plugin { .. }) && !matches!(part, MessagePart::Plugin(_)) {
             return forbidden("um plugin só manda partes do tipo plugin");
         }
         match part {
             MessagePart::Notice { .. } | MessagePart::AgentNote { .. } | MessagePart::Context { .. } => forbidden("esta parte só o agent-vision escreve"),
             MessagePart::Unknown => Err(PartsError::Invalid("tipo de parte desconhecido".into())),
-            MessagePart::Reference(reference) => {
+            MessagePart::Reference(mut reference) => {
                 references += 1;
                 if references > MAX_REFERENCES {
                     return Err(PartsError::Invalid(format!("uma mensagem leva até {MAX_REFERENCES} referências")));
@@ -560,6 +631,8 @@ pub fn accept(parts: Vec<MessagePart>, from: PartsFrom) -> Result<Vec<MessagePar
                 within("o nome de uma referência", &reference.label, MAX_REFERENCE_LABEL)?;
                 within("o texto de uma referência", &reference.text, MAX_PART_TEXT)?;
                 check_details(reference.url.as_deref(), &reference.fields)?;
+                // Quem corta é o `Manager`, ao abrir o turno.
+                reference.shortened = None;
                 Ok(MessagePart::Reference(reference))
             }
             MessagePart::Plugin(mut part) => {
@@ -570,13 +643,14 @@ pub fn accept(parts: Vec<MessagePart>, from: PartsFrom) -> Result<Vec<MessagePar
                 if part.title.trim().is_empty() {
                     return Err(PartsError::Invalid("uma parte de plugin precisa de título".into()));
                 }
+                if let PartsFrom::Plugin { id, name } = from {
+                    id.clone_into(&mut part.plugin);
+                    name.clone_into(&mut part.name);
+                }
                 within("o nome do plugin", &part.name, MAX_PART_TITLE)?;
                 within("o título de uma parte", &part.title, MAX_PART_TITLE)?;
                 within("o texto de uma parte", &part.text, MAX_PART_TEXT)?;
                 check_details(part.url.as_deref(), &part.fields)?;
-                if let PartsFrom::Plugin(id) = from {
-                    id.clone_into(&mut part.plugin);
-                }
                 Ok(MessagePart::Plugin(part))
             }
             part => Ok(part),

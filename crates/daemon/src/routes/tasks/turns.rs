@@ -1,5 +1,7 @@
 //! Ações sobre o turno e a sessão da CLI: mensagens, fila, cancelar, reenviar, permissões, segundo plano e subagentes.
 
+use av_core::ManagerError;
+use av_core::model::MessagePart;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -70,8 +72,10 @@ pub(super) struct MessageBody {
     /// Com `queue` e um turno em andamento, entra nele em vez de esperar o fim (ADR 0073).
     #[serde(default)]
     enter_turn: bool,
-    /// O `seq` da mensagem que esta repete, sem texto ou com o mesmo: as partes e quem a escreveu saem do log (ADR 0114).
+    /// O `seq` da mensagem que esta repete: o texto, as partes e quem a escreveu saem do log, e `text` e `parts` daqui não valem (ADR 0114).
     resend: Option<u64>,
+    #[serde(default)]
+    parts: Vec<MessagePart>,
 }
 
 /// Um comando da CLI (`/compact`), que só vale sozinho. Um caminho (`/home/ana`) não é um.
@@ -83,8 +87,9 @@ pub(super) async fn send_message(
     State(s): State<AppState>,
     caller: Caller,
     Path(id): Path<Uuid>,
-    Json(body): Json<MessageBody>,
+    Json(mut body): Json<MessageBody>,
 ) -> ApiResult {
+    let said = if body.resend.is_none() { caller.accept_parts(std::mem::take(&mut body.parts))? } else { Vec::new() };
     // Como ao criar a tarefa: o anexo é arquivo gravado pelo daemon, e só o token mestre o usa.
     if !body.attachments.is_empty() && !caller.is_master() {
         return Err(crate::scopes::forbidden("só o token mestre anexa arquivos").into());
@@ -100,7 +105,7 @@ pub(super) async fn send_message(
         return Err(denied.into());
     }
     if body.resend.is_none() && body.panel.is_none()
-        && let Some(task) = crate::chat_commands::intercept(&s, &caller, id, &body.text, !body.attachments.is_empty(), body.autonomy).await?
+        && let Some(task) = crate::chat_commands::intercept(&s, &caller, id, &body.text, !body.attachments.is_empty() || !said.is_empty(), body.autonomy).await?
     {
         return Ok((StatusCode::ACCEPTED, Json(task)).into_response());
     }
@@ -117,12 +122,12 @@ pub(super) async fn send_message(
         let attachments = m.resolve_attachments(id, &body.attachments)?;
         let before = if body.panel.is_some() { m.get_task(id)?.queue.last().map(|q| q.id) } else { None };
         // Só uma mensagem do próprio usuário leva o resultado dos comandos que ele executou pela conversa (ADR 0068).
-        // O que foi junto e o autor saem do log, nunca do cliente. Com outro texto, é uma mensagem nova.
-        let repeated = body.resend.map(|seq| m.sent_message(id, seq)).transpose()?.flatten();
-        let repeated = repeated.filter(|said| body.text.trim().is_empty() || body.text == said.text);
-        let (text, mut parts, author) = match repeated {
-            Some(said) => (said.text, said.parts, said.author),
-            None => (body.text, Vec::new(), None),
+        let (text, mut parts, author) = match body.resend {
+            Some(seq) => {
+                let said = m.sent_message(id, seq)?.ok_or_else(|| ManagerError::Invalid(format!("o evento {seq} não é uma mensagem desta conversa")))?;
+                (said.text, said.parts, said.author)
+            }
+            None => (body.text, said, None),
         };
         // Repetir o que o assistente escreveu não torna o pedido do usuário (`asked_by_user`), como no envio original.
         let from_user = from_user && author.is_none();
@@ -193,10 +198,19 @@ pub(super) async fn rewind_task(State(s): State<AppState>, Path((id, seq)): Path
     Ok(Json(s.manager.rewind(id, seq, body.files).await?).into_response())
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ForkBody {
+    text: String,
+    #[serde(default)]
+    parts: Vec<MessagePart>,
+}
+
 /// Uma tarefa nova com uma cópia da conversa.
-pub(super) async fn fork_task(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>, Json(body): Json<TextBody>) -> ApiResult {
+pub(super) async fn fork_task(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>, Json(body): Json<ForkBody>) -> ApiResult {
+    let parts = caller.accept_parts(body.parts)?;
     let asked = av_core::SubmitOptions { from_user: caller.is_master(), origin: caller.origin(), plugin: caller.plugin(), ..Default::default() };
-    Ok((StatusCode::CREATED, Json(s.manager.fork_task_with(id, body.text, Vec::new(), asked).await?)).into_response())
+    Ok((StatusCode::CREATED, Json(s.manager.fork_task_with(id, body.text, parts, asked).await?)).into_response())
 }
 
 /// A decisão sobre um pedido de permissão.
@@ -250,6 +264,8 @@ pub(super) struct AnswerBody {
     effort: Option<String>,
     #[serde(default)]
     enter_turn: bool,
+    #[serde(default)]
+    parts: Vec<MessagePart>,
 }
 
 /// Responde a uma pergunta que o agent deixou (`question_create`): `{option}` com a letra ou `{text}`. Devolve a tarefa. Só
@@ -259,11 +275,12 @@ pub(super) async fn answer_question(
     caller: Caller,
     Path((id, number)): Path<(Uuid, u32)>,
     Json(body): Json<AnswerBody>,
-) -> Response {
+) -> ApiResult {
+    let said = caller.accept_parts(body.parts)?;
     let pending = s.terminals.reports.clone();
     let answer = move |m: &av_core::Manager| {
         let taken = pending.take(id);
-        let parts = taken.as_ref().map(Taken::part).into_iter().collect();
+        let parts = said.into_iter().chain(taken.as_ref().map(Taken::part)).collect();
         let attachments = m.resolve_attachments(id, &body.attachments)?;
         let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, parts, origin: caller.origin(), plugin: None, from_user: true, from: None, author: None };
         let task = m.answer_question_with(id, number, &body.answer, options)?;
@@ -273,7 +290,7 @@ pub(super) async fn answer_question(
         }
         Ok(task)
     };
-    respond(blocking(&s.manager, answer).await)
+    Ok(respond(blocking(&s.manager, answer).await))
 }
 
 /// O usuário não vai responder à pergunta. Devolve a tarefa. Só o token mestre, como em [`answer_question`].

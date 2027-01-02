@@ -18,6 +18,8 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
   **Rota nova precisa de uma decisão na tabela de escopos** (`scopes.rs`, `ROUTES`): com a linha, tokens com
   escopo e plugins a alcançam; sem ela, só o token mestre. O que abre shell, lê ou grava o **conteúdo** de arquivos ou mexe em
   configuração do daemon fica sem linha. Nomes de arquivos têm escopo próprio (`files:read` e `files:write`, ADR 0095). A exceção é a pesquisa (ADR 0097): `files:search` devolve linhas e `files:replace` troca o texto delas, sempre sem o que o git ignora.
+- **Rota que recebe uma mensagem aceita `parts` por `Caller::accept_parts`** (ADR 0130), a única regra de quem manda o quê: o mestre, as do usuário; um
+  plugin, só a dele, com id e nome do manifesto; outro token, nenhuma. O core compõe o texto.
 - `routes/ws.rs`: o barramento. Erros do `Manager` saem com `code` (`ManagerError::code`), que o app traduz
   em `api.ts`.
 - Arquivos, imagens e prévia de painéis: o daemon serve imagem e anexo com `nosniff` e `FILE_CSP` (`routes/mod.rs`), e HTML/script de painel do agent só roda na página isolada de `routes/panels.rs`, e a interface `ui://` de um plugin ou servidor MCP, na de `routes/mcp_apps.rs` — **não afrouxe a CSP delas**.
@@ -83,7 +85,7 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 - `work_watch.rs` (+ `av_core::work_watch`): vigia dos work items (`AV_WORK_WATCH_SECS`); **tudo só em memória**.
 - `bots.rs` + `routes/bots.rs` (ADR 0034): recebem os gatilhos e expõem o cadastro de bots e vínculos (`AV_BOT_PR_WATCH_SECS`). Rotas só do token mestre.
 - `scheduler.rs` + `routes/schedules.rs` (ADR 0034): relógio dos agendamentos (a cada 15 s, `AV_SCHEDULES`). `routes/avatars.rs`: envio e leitura de avatares, só do token mestre.
-- `project_context.rs` (ADR 0035): `@tarefa` e `@git` do seletor de contexto, só do token mestre; do git sai branch, commit e caminhos, **sem o conteúdo**.
+- `project_context.rs` (ADR 0035): as referências do `@`, prontas como parte da mensagem, só do token mestre; do git sai branch, commit e caminhos, **sem o conteúdo**.
 - `mcp_client.rs`, `usage.rs`, `token.rs`: regras no `//!` de cada um.
 
 ## Variáveis de ambiente (`AV_*`)

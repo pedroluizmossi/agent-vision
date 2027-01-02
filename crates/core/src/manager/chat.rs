@@ -137,11 +137,10 @@ impl MessageOptions {
         })
     }
 
-    /// A retomada que o botão do app manda pelo usuário é o aviso do daemon, e não texto dele.
+    /// A retomada que o botão do app manda aparece como a do daemon, mas continua sendo um pedido de quem a mandou.
     fn settled(mut self, text: &str) -> Self {
         if self.parts.is_empty() && let Some(notice) = crate::message_reader::resumed_notice(text) {
             self.parts = vec![notice];
-            self.origin = Some(MessageOrigin::System);
         }
         self
     }

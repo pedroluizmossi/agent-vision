@@ -81,12 +81,36 @@ fn quem_manda_o_que() {
     let notice = part(json!({ "type": "notice", "kind": "notice", "subject": "x" }));
     assert!(matches!(accept(vec![notice], PartsFrom::User), Err(PartsError::Forbidden(_))));
     assert!(accept(vec![reference("a", "b"), commands(), plugin("x")], PartsFrom::User).is_ok());
-    assert!(matches!(accept(vec![reference("a", "b")], PartsFrom::Plugin("meu")), Err(PartsError::Forbidden(_))));
-    // O id é o de quem chama, não o que a parte diz.
-    let MessagePart::Plugin(stamped) = accept(vec![plugin("x")], PartsFrom::Plugin("meu")).unwrap().remove(0) else { panic!() };
-    assert_eq!(stamped.plugin, "meu");
+    assert!(matches!(accept(vec![reference("a", "b")], PartsFrom::Plugin { id: "meu", name: "Meu" }), Err(PartsError::Forbidden(_))));
+    // O id e o nome são os de quem chama, não o que a parte diz.
+    let MessagePart::Plugin(stamped) = accept(vec![plugin("x")], PartsFrom::Plugin { id: "meu", name: "Meu" }).unwrap().remove(0) else { panic!() };
+    assert_eq!((stamped.plugin.as_str(), stamped.name.as_str()), ("meu", "Meu"));
     assert!(matches!(accept(vec![plugin("x")], PartsFrom::Scoped), Err(PartsError::Forbidden(_))));
     assert_eq!(accept(Vec::new(), PartsFrom::Scoped), Ok(Vec::new()));
+}
+
+#[test]
+fn a_referencia_encurtada_vai_cortada_e_guarda_o_texto_inteiro() {
+    let mut parts = vec![reference("a", &"é".repeat(1_600)), reference("b", "curta")];
+    let whole = compose("veja", &parts);
+    shorten_references(&mut parts, true);
+    let sent = compose("veja", &parts);
+    assert!(sent.contains(&format!("{}… (encurtado: o texto inteiro tem 1600 caracteres)", "é".repeat(1_500))) && !sent.contains(&"é".repeat(1_501)), "{sent}");
+    assert!(sent.contains("curta\"}"));
+    let marks: Vec<_> = parts.iter().map(|part| match part { MessagePart::Reference(r) => (r.shortened, r.text.chars().count()), _ => panic!() }).collect();
+    assert_eq!(marks, [(Some(1_600), 1_600), (None, 5)]);
+    // A marca não vem do cliente nem acompanha a mensagem repetida.
+    assert_eq!(compose("veja", &accept(parts.clone(), PartsFrom::User).unwrap()), whole);
+    shorten_references(&mut parts, false);
+    assert_eq!(compose("veja", &parts), whole);
+}
+
+#[test]
+fn as_origens_de_um_filtro() {
+    let filter: OriginFilter = "user, agent,unknown,".parse().unwrap();
+    assert_eq!(filter.names().as_deref(), Some(r#"["user","agent","unknown"]"#));
+    assert_eq!("".parse::<OriginFilter>().unwrap().names(), None);
+    assert!("user,marciano".parse::<OriginFilter>().is_err());
 }
 
 #[test]

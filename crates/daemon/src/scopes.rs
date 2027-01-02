@@ -263,7 +263,7 @@ pub enum Caller {
     /// Plugin, com os escopos aprovados ao ligar. Não tem credencial: o hospedeiro de plugins, dentro
     /// do processo, repassa o pedido ao roteador com esta extensão já posta (ver o `guard`). As
     /// tarefas que ele cria não passam de `max_autonomy` (aplicado pelo hospedeiro, em outra fase).
-    Plugin { id: String, scopes: Vec<String>, max_autonomy: Autonomy },
+    Plugin { id: String, name: String, scopes: Vec<String>, max_autonomy: Autonomy },
 }
 
 impl Caller {
@@ -307,7 +307,7 @@ impl Caller {
     pub(crate) fn accept_parts(&self, parts: Vec<MessagePart>) -> ApiResult<Vec<MessagePart>> {
         let from = match self {
             Caller::Master => PartsFrom::User,
-            Caller::Plugin { id, .. } => PartsFrom::Plugin(id),
+            Caller::Plugin { id, name, .. } => PartsFrom::Plugin { id, name },
             Caller::External { .. } => PartsFrom::Scoped,
         };
         av_core::model::accept(parts, from).map_err(|e| match e {
@@ -373,6 +373,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_parte_de_um_plugin_leva_o_id_e_o_nome_do_manifesto() {
+        let part = |kind: &str| -> Vec<MessagePart> {
+            serde_json::from_value(serde_json::json!([{ "type": kind, "plugin": "outro", "name": "agent-vision", "title": "Erro", "kind": "git", "label": "", "text": "x" }])).unwrap()
+        };
+        let plugin = Caller::Plugin { id: "sentry".into(), name: "Sentry".into(), scopes: vec!["tasks:write".into()], max_autonomy: Autonomy::Full };
+        let Ok(parts) = plugin.accept_parts(part("plugin")) else { panic!("o plugin manda a parte dele") };
+        assert!(matches!(&parts[..], [MessagePart::Plugin(p)] if p.plugin == "sentry" && p.name == "Sentry"), "{parts:?}");
+        assert!(plugin.accept_parts(part("reference")).is_err() && Caller::Master.accept_parts(part("reference")).is_ok());
+        let external = Caller::External { id: Uuid::nil(), name: "x".into(), scopes: vec!["tasks:write".into()] };
+        assert!(external.accept_parts(part("plugin")).is_err() && external.accept_parts(Vec::new()).is_ok());
+    }
+
+    #[test]
     fn tabela_so_usa_escopos_conhecidos_e_nao_repete_rota() {
         for (method, pattern, scope) in ROUTES {
             assert!(is_known(scope), "{method} {pattern}: escopo desconhecido {scope}");
@@ -396,7 +409,7 @@ mod tests {
         assert!(!leitor.allows(&get, "/api/terminals"));
         assert!(leitor.allows(&get, "/api/health"));
         assert!(Caller::Master.allows(&get, "/api/terminals"));
-        let plugin = Caller::Plugin { id: "workflow".into(), scopes: vec!["events:read".into()], max_autonomy: Autonomy::Full };
+        let plugin = Caller::Plugin { id: "workflow".into(), name: "Workflow".into(), scopes: vec!["events:read".into()], max_autonomy: Autonomy::Full };
         assert!(plugin.allows(&get, "/api/changes"));
         assert!(!plugin.allows(&get, "/api/tasks"));
         assert_eq!(plugin.meta_namespace(), Some("workflow"));
@@ -409,7 +422,7 @@ mod tests {
         assert!(ROUTES.iter().all(|(_, pattern, _)| !pattern.starts_with("/api/terminals")));
         let scopes: Vec<String> = ALL.iter().map(|(s, _)| (*s).to_owned()).collect();
         assert!(!Caller::External { id: Uuid::nil(), name: "x".into(), scopes: scopes.clone() }.allows(&Method::POST, "/api/terminals"));
-        assert!(!Caller::Plugin { id: "x".into(), scopes, max_autonomy: Autonomy::Full }.allows(&Method::POST, "/api/terminals"));
+        assert!(!Caller::Plugin { id: "x".into(), name: "X".into(), scopes, max_autonomy: Autonomy::Full }.allows(&Method::POST, "/api/terminals"));
     }
 
     #[test]

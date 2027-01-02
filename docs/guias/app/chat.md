@@ -145,11 +145,33 @@ Issues, pull requests e itens de plugins precisam do plugin do serviço ligado e
 
 Cada referência de contexto aparece acima do texto. Clique nela para ver a prévia ou no **×** para remover.
 Você pode combinar até cinco referências por mensagem. Trocar de projeto limpa a seleção.
-Os pedidos a bots usam o fluxo próprio deles e exigem remover essas referências antes de enviar.
+Num pedido a um [bot](bots.md) ou ao `@assistente`, e numa receita de **Planejar com agents**, elas vão com o pedido.
 
-Ao enviar, o app consulta o daemon de novo e inclui o contexto na mensagem que o agent recebe e que fica
-no histórico. Na conversa, cada referência fica numa linha embaixo da mensagem; clique nela para ler o que o agent recebeu. Se a consulta falhar, confira as referências e tente de novo. Para uma mensagem na fila, vale
-o contexto do momento em que ela entrou na fila.
+Ao enviar, o app consulta o daemon de novo e manda o contexto com a mensagem, à parte do que você escreveu. Se a consulta falhar,
+confira as referências e tente de novo. Para uma mensagem na fila, vale o contexto do momento em que ela entrou na fila.
+
+### O que foi com a mensagem
+
+Cada referência, comando executado ou item de plugin fica numa linha fechada embaixo da sua mensagem. Abra a linha para ler o que o agent
+recebeu e use:
+
+- **Copiar** para levar o texto.
+- **Abrir** ou **Abrir no serviço** para ir à tarefa, ao arquivo ou à página de onde veio.
+- **Citar de novo** para pôr o mesmo conteúdo no campo. Com o campo no limite, o app avisa que não coube.
+- **Ver como está agora** para ler a referência outra vez. O app diz se ela mudou desde o envio, sem mexer na mensagem.
+
+A marca **encurtada** diz que o contexto estava quase cheio e o agent recebeu só o começo do texto. O cartão mostra o texto inteiro. Isso só
+acontece com **Encurtar referências com o contexto quase cheio** ligado ([Ajudas ao agent](../../referencia/configuracoes-do-app.md#ajudas-ao-agent)).
+
+### Quando a mensagem volta ao campo
+
+Editar uma mensagem da fila, parar o turno, [voltar a uma mensagem](tarefa.md#voltar-ramificar-e-perguntar-em-paralelo) ou trazer a última com **↑** devolve o texto e o que foi com
+ele, cada coisa num item acima do campo. O **×** tira o que não deve ir de novo. Se juntar mais de cinco referências ou cinco itens de
+plugins, todos ficam no campo e **Enviar** espera você tirar os que sobram: a linha embaixo deles diz quantos.
+
+O reenvio leva o conteúdo que já tinha ido. Para mandar o estado atual de uma referência, clique no item e em **Atualizar**: o app avisa se
+ela mudou. Os comandos de uma mensagem que saiu da fila voltam à lista dos que vão com a próxima. O **↑** não traz a tela em que você
+estava nem a pergunta que respondeu: valem as de agora. Num chat novo, ele traz só as referências e os itens de plugins.
 
 ### O que não foi você que escreveu
 
@@ -158,7 +180,11 @@ O agent recebe textos que o app, o daemon ou outro agent escreveram. A conversa 
 - **O pedido de uma subtarefa** aparece como mensagem de quem a delegou, com o começo à vista. **Ver tudo** abre o resto, e o nome leva à conversa de origem.
 - **O pedido de um passo de workflow** fica numa linha fechada, com o workflow e o passo. Dentro dela, os dados que entraram no pedido ficam à parte.
 - **As regras de Planejar com agents**, com o perfil, e **a conversa que vai com o pedido a um bot** ficam fechadas embaixo da sua mensagem.
+- **O pedido de uma automação ou de um plugin** fica numa linha fechada, com o nome de quem pediu.
 - **Os avisos do agent-vision**, como a retomada depois de reiniciar ou quando o limite do plano renova, viram uma linha. Clique para ler o texto inteiro.
+
+Uma mensagem antiga pode não dizer quem pediu. Ela aparece como as suas. Para ver só os pedidos de um tipo, use **Quem pediu** no
+[índice da conversa](tarefa.md#achar-um-ponto-da-conversa) ou na [Busca](tarefas.md#busca).
 
 ## Painéis na resposta
 

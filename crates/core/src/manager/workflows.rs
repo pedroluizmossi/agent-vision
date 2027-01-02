@@ -58,12 +58,12 @@ pub use library::{WorkflowFile, WorkflowInfo};
 
 use super::{INTERRUPTED_SUMMARY, Manager, ManagerError, MessageOptions, Result, SubmitOptions};
 use crate::levels::ModelLevel;
-use crate::model::{Autonomy, BusMessage, MessageOrigin, Project, Task, TaskSpec, TaskStatus};
+use crate::model::{Autonomy, BusMessage, MessageOrigin, MessagePart, Project, Task, TaskSpec, TaskStatus, compose};
 use crate::store::off_runtime;
 use crate::store::WorkflowRunFilter;
 use crate::workflows::flow::{self, Condition};
 use crate::workflows::{
-    self, Context, Diagnostic, Graph, ItemError, OnError, OnReject, OutputFormat, Permission, Place, StepKind, StepValue,
+    self, Context, Diagnostic, Graph, InputKind, ItemError, OnError, OnReject, OutputFormat, Permission, Place, StepKind, StepValue,
     ValueType, Workflow, WorkflowAsk, WorkflowCause, WorkflowNotice, WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus,
 };
 use folders::{Folder, OWN_WORKTREE, folder_note, path_note};
@@ -249,11 +249,21 @@ pub struct WorkflowRequest {
     pub base: Option<Uuid>,
     /// A entrada com o fim da conversa ([`WorkflowRun::conversation_input`]).
     pub conversation: Option<String>,
+    /// As partes do pedido, já conferidas ([`crate::model::accept`]). Entram compostas na entrada que o recebe ([`request_input`]):
+    /// o passo cita a entrada inteira, e a execução guarda o texto pronto.
+    pub parts: Vec<MessagePart>,
+}
+
+/// A entrada que recebe o pedido da pessoa: a única obrigatória, se for de texto.
+fn request_input(workflow: &Workflow) -> Option<&str> {
+    let mut required = workflow.inputs.iter().filter(|input| input.required);
+    let only = required.next().filter(|_| required.next().is_none())?;
+    matches!(only.kind, InputKind::String | InputKind::Text).then_some(only.id.as_str())
 }
 
 impl WorkflowRequest {
     pub fn new(project: Uuid, name: impl Into<String>, inputs: HashMap<String, String>, origin: WorkflowOrigin) -> Self {
-        WorkflowRequest { project, name: name.into(), inputs, origin, attachments: Vec::new(), client_ref: None, source: None, base: None, conversation: None }
+        WorkflowRequest { project, name: name.into(), inputs, origin, attachments: Vec::new(), client_ref: None, source: None, base: None, conversation: None, parts: Vec::new() }
     }
 }
 
@@ -778,6 +788,8 @@ impl Manager {
             source: None,
             base: previous.run.base,
             conversation: previous.run.conversation_input.clone(),
+            // As entradas guardadas já as levam.
+            parts: Vec::new(),
         };
         // A retomada volta à worktree da conversa: a mesma vez de um comando.
         let _turn = request.base.map(|id| self.command_turn(id));
@@ -829,7 +841,14 @@ impl Manager {
         if !unavailable.is_empty() {
             return Err(invalid(format!("o workflow {} não roda aqui: {}", request.name, problems(&unavailable))));
         }
-        let inputs = workflows::check_inputs(&workflow, &request.inputs)
+        let mut given = request.inputs.clone();
+        if !request.parts.is_empty() {
+            let input = request_input(&workflow)
+                .ok_or_else(|| invalid(format!("o workflow {} não tem uma entrada só de texto obrigatória que receba as partes do pedido", request.name)))?;
+            let text = given.entry(input.to_owned()).or_default();
+            *text = compose(text, &request.parts);
+        }
+        let inputs = workflows::check_inputs(&workflow, &given)
             .map_err(|ds| invalid(format!("entradas inválidas: {}", problems(&ds))))?;
         let wanted = max_autonomy(&workflow);
         if let Some(ceiling) = ceiling
@@ -1118,7 +1137,7 @@ impl Manager {
             return self.retry_step_locked(run, &row.step, row.attempt);
         }
         let resumed = if task.session_id.is_some() {
-            self.send_message(task.id, super::RESUME_MESSAGE.to_owned())
+            self.send_message_with(task.id, super::RESUME_MESSAGE.to_owned(), super::MessageOptions::by_system(super::RESUME_MESSAGE))
         } else {
             self.retry(task.id)
         };

@@ -398,7 +398,7 @@ async fn toda_rota_da_tabela_existe_e_o_resto_e_so_do_mestre() {
         for method in [Method::GET, Method::POST, Method::PUT, Method::DELETE] {
             let mut req = Request::builder().method(method.clone()).uri(concrete(pattern)).body(axum::body::Body::empty()).unwrap();
             req.extensions_mut().insert(scopes::Caller::Plugin {
-                id: "sonda".into(),
+                id: "sonda".into(), name: "Plugin de teste".into(),
                 scopes: Vec::new(),
                 max_autonomy: av_core::Autonomy::ReadOnly,
             });

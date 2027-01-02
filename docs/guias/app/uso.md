@@ -24,6 +24,10 @@ Com sessões, um botão reindexa as sessões locais na hora, sem esperar a varre
 onde vem cada número, passo a passo: [diagrama de uso e custo](../../diagramas/uso-e-custo.html) (abra no
 navegador a partir de um clone).
 
+**Quem pediu** recorta a tela por quem abriu cada turno: você, agents, workflows, automações, plugins ou o agent-vision. **Não se sabe** reúne o uso
+que não guardou essa informação. Com o filtro ligado, horas, ferramentas e as tarefas mais caras ficam escondidas, porque não
+separam quem pediu, e o [contexto](#contexto) conta só os turnos daquela origem. A limpeza do histórico continua valendo para todas as origens.
+
 ## Números do período
 
 Para os últimos 7, 30 ou 90 dias, a tela mostra custo, número de tarefas, taxa de falha (só com
@@ -88,6 +92,8 @@ falta nos turnos antigos e quando a CLI não respondeu a tempo.
   tarefas ou sessões, conforme a origem escolhida. Os nomes do Codex nas sessões são trocados pelos das
   tarefas: `exec` vira `shell` e `apply_patch` vira `file_change`. Este bloco conta as últimas N × 24 h
   a partir de agora (os outros usam o dia local).
+- **Gasto por origem**: quanto cada tipo de pedido gastou no período, com os tokens e a fatia do total. Clique numa linha para filtrar a
+  tela por ela e de novo para tirar o filtro.
 - **Gasto por item planejado**: com origem Tarefas ou Tudo, o que cada épico, feature ou tarefa
   planejada custou no período ([Planejamento](planejamento.md#gasto-por-item)).
 
@@ -106,7 +112,7 @@ trocado no próprio menu.
 O texto que começa por `=`, `+`, `-` ou `@` sai com um apóstrofo na frente, para a planilha não o ler como fórmula. Vale
 também para o CSV da tabela de tarefas.
 
-Período, agrupamento, métrica e separador ficam no navegador (`av.usage`).
+Período, agrupamento, métrica, quem pediu e separador ficam no navegador (`av.usage`).
 
 ## Histórico persistente
 

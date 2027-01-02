@@ -3,7 +3,7 @@
 use rusqlite::types::Value;
 use rusqlite::{Connection, params_from_iter};
 
-use crate::model::{SearchHit, SearchResult};
+use crate::model::{OriginFilter, SearchHit, SearchResult};
 use super::{Store, StoreFilter, has_table};
 
 /// Texto pesquisável de cada linha de `events` (só o que uma pessoa leria: mensagens, resultado,
@@ -174,7 +174,13 @@ pub const MARK_START: char = '\u{2}';
 pub const MARK_END: char = '\u{3}';
 
 /// A consulta de [`Store::search_in`] e os argumentos dela.
-pub(super) fn search_sql(query: String, scope: &StoreFilter) -> (String, Vec<Value>) {
+/// Com `origin`, ficam só os pedidos e as mensagens daquelas origens: a resposta do agent não é de nenhuma.
+pub(super) fn search_sql(query: String, scope: &StoreFilter, origin: &OriginFilter) -> (String, Vec<Value>) {
+    // De quem é o achado `s` da tarefa `t`. `NULL` quando não se sabe ou o trecho não é de um pedido.
+    let asked = format!(
+        "CASE WHEN s.kind IN ('task', '{CITED_TASK}') THEN json_extract(t.data, '$.origin')
+              WHEN s.kind IN ('user_message', '{CITED_MESSAGE}') THEN (SELECT json_extract(e.data, '$.origin') FROM events e WHERE e.task_id = s.task_id AND e.seq = s.seq) END"
+    );
     // Os melhores trechos de cada tarefa, antes do limite: uma conversa que repete o termo não esconde as outras. O índice é
     // lido só duas vezes: com `best` à esquerda do `CROSS JOIN`, o SQLite refaria a busca para cada trecho escolhido, e uma palavra curta levaria
     // minutos.
@@ -184,17 +190,24 @@ pub(super) fn search_sql(query: String, scope: &StoreFilter) -> (String, Vec<Val
     );
     let mut args = vec![Value::from(query)];
     scope.push_where(&mut sql, &mut args, false);
-    sql.push_str(
+    if let Some(names) = origin.names() {
+        sql.push_str(&format!(
+            " AND s.kind IN ('task', '{CITED_TASK}', 'user_message', '{CITED_MESSAGE}') AND ifnull({asked}, 'unknown') IN (SELECT value FROM json_each(?))"
+        ));
+        args.push(names.into());
+    }
+    sql.push_str(&format!(
         "), best AS MATERIALIZED (
              SELECT hit, score FROM (
                  SELECT hit, score, ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY score, hit) AS n FROM hits
              ) WHERE n <= 3 ORDER BY score, hit LIMIT 500
          )
          SELECT s.task_id, s.seq, s.kind, snippet(search, 3, ?, ?, '…', 16), t.data,
-             CASE WHEN s.kind IN ('user_message', 'cited_message') THEN (SELECT json_extract(e.data, '$.author.name') FROM events e WHERE e.task_id = s.task_id AND e.seq = s.seq) END
+             CASE WHEN s.kind IN ('user_message', 'cited_message') THEN (SELECT json_extract(e.data, '$.author.name') FROM events e WHERE e.task_id = s.task_id AND e.seq = s.seq) END,
+             {asked}
          FROM search s CROSS JOIN best ON best.hit = s.rowid JOIN tasks t ON t.id = s.task_id
          WHERE search MATCH ?1 ORDER BY best.score, best.hit",
-    );
+    ));
     args.extend([Value::from(MARK_START.to_string()), MARK_END.to_string().into()]);
     (sql, args)
 }
@@ -203,15 +216,15 @@ impl Store {
     /// Busca de texto em tarefas e eventos. Devolve as tarefas na ordem de relevância, cada uma
     /// com até 3 trechos.
     pub fn search(&self, text: &str, limit: usize) -> anyhow::Result<Vec<SearchResult>> {
-        self.search_in(text, limit, &StoreFilter::default())
+        self.search_in(text, limit, &StoreFilter::default(), &OriginFilter::default())
     }
 
-    pub(crate) fn search_in(&self, text: &str, limit: usize, scope: &StoreFilter) -> anyhow::Result<Vec<SearchResult>> {
+    pub(crate) fn search_in(&self, text: &str, limit: usize, scope: &StoreFilter, origin: &OriginFilter) -> anyhow::Result<Vec<SearchResult>> {
         let Some(query) = fts_query(text) else {
             return Ok(Vec::new());
         };
         let conn = self.read();
-        let (sql, args) = search_sql(query, scope);
+        let (sql, args) = search_sql(query, scope, origin);
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(
             params_from_iter(args),
@@ -223,18 +236,20 @@ impl Store {
                     r.get::<_, String>(3)?,
                     r.get::<_, String>(4)?,
                     r.get::<_, Option<String>>(5)?,
+                    r.get::<_, Option<String>>(6)?,
                 ))
             },
         )?;
         let mut out: Vec<SearchResult> = Vec::new();
         for row in rows {
-            let (task_id, seq, kind, snippet, data, author) = row?;
+            let (task_id, seq, kind, snippet, data, author, origin) = row?;
+            let origin = origin.and_then(|name| serde_json::from_value(name.into()).ok());
             let (kind, cited) = match kind.as_str() {
                 CITED_TASK => ("task".to_owned(), true),
                 CITED_MESSAGE => ("user_message".to_owned(), true),
                 _ => (kind, false),
             };
-            let hit = SearchHit { seq: seq as u64, kind, snippet, author, cited };
+            let hit = SearchHit { seq: seq as u64, kind, snippet, origin, author, cited };
             if let Some(result) = out.iter_mut().find(|r| r.task.id.to_string() == task_id) {
                 // A mensagem achada pelos dois lados aparece uma vez, pelo que foi escrito.
                 if let Some(same) = result.hits.iter_mut().find(|h| h.seq == hit.seq) {

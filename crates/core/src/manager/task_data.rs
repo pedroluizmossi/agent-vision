@@ -160,6 +160,7 @@ impl Manager {
                 .transpose()?,
             meta: Vec::new(),
             client_ref: None,
+            origin: filter.origin.clone(),
         })
     }
 

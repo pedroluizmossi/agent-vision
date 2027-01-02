@@ -113,7 +113,15 @@ suggest_tasks: boolean,
 /**
  * O agent fecha um trabalho de várias etapas com o resumo e os próximos passos (`wrap_up`).
  */
-wrap_up: boolean, };
+wrap_up: boolean, 
+/**
+ * Com o contexto da conversa quase cheio, a referência do `@` vai ao agent cortada ([`crate::model::SHORT_REFERENCE`]).
+ */
+shorten_references: boolean, 
+/**
+ * A partir de quantos por cento da janela do modelo, de 50 a 95.
+ */
+shorten_references_at: number, };
 
 export type AgentInfo = { kind: AgentKind, label: string, binary: string, 
 /**
@@ -556,6 +564,10 @@ export type BotRunInput = {
  * O pedido; pode ser vazio se a missão bastar.
  */
 prompt: string, 
+/**
+ * O que vai junto do pedido. Quem recebe de um cliente confere antes ([`crate::model::accept`]).
+ */
+parts?: Array<MessagePart>, 
 /**
  * Onde roda; sem ele, o projeto da casa do bot (ou a origem do primeiro vínculo).
  */
@@ -1283,7 +1295,11 @@ reconstructed: boolean, last_at: string, };
 /**
  * Um turno com o quanto o contexto cresceu desde o anterior, ou por que isso não se compara.
  */
-export type ContextTurn = { growth: number | null, break_reason: ContextBreak | null, task_id: string, turn: number, session_id: string | null, project: UsageProject, agent: AgentKind, model: string | null, preset_id: string | null, 
+export type ContextTurn = { growth: number | null, break_reason: ContextBreak | null, 
+/**
+ * Quem pediu o turno, pelo uso dele. Ausente: não se sabe.
+ */
+origin?: MessageOrigin, task_id: string, turn: number, session_id: string | null, project: UsageProject, agent: AgentKind, model: string | null, preset_id: string | null, 
 /**
  * O fim do turno.
  */
@@ -1330,7 +1346,7 @@ export type ContextUse = { used: number, window?: number,
  */
 limit?: CompactionLimit, };
 
-export type ConversationEvent = { ts: string | null, } & ({ "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, 
+export type ConversationEvent = { ts: string | null, } & ({ "type": "user_message", text: string, parts?: Array<MessagePart>, origin?: MessageOrigin, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, 
 /**
  * Como em [`crate::model::EventKind::ToolCall`]. O próprio `REPL` também o leva.
  */
@@ -1340,7 +1356,7 @@ script?: string, } | { "type": "script", id: string, title: string, } | { "type"
  */
 patch?: ToolPatch, });
 
-export type ConversationKind = { "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, 
+export type ConversationKind = { "type": "user_message", text: string, parts?: Array<MessagePart>, origin?: MessageOrigin, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, 
 /**
  * Como em [`crate::model::EventKind::ToolCall`]. O próprio `REPL` também o leva.
  */
@@ -2302,7 +2318,12 @@ fields?: Array<PartField>,
 /**
  * O idioma da introdução que o agent lê: `en`; ausente, português.
  */
-lang?: string, };
+lang?: string, 
+/**
+ * O agent recebeu `text` cortado ([`SHORT_REFERENCE`]), porque o contexto da conversa estava cheio: quantos caracteres tem o
+ * texto inteiro.
+ */
+shortened?: number, };
 
 /**
  * Estado de uma mensagem, do mais fraco ao mais forte.
@@ -2505,6 +2526,15 @@ export type OrchestrationProfileInput = { id: string | null, name: string, descr
  * Uma etapa na pipeline `per_task` ou `on_finish` de um perfil de orquestração.
  */
 export type OrchestrationStage = { id: string, label: string, kind: StageKind, gate: StageGate, on_failure: StageFailure, };
+
+/**
+ * A parte de uma observação que um pedido de `origin` gastou.
+ */
+export type OriginShare = { 
+/**
+ * Nulo: não se sabe.
+ */
+origin: MessageOrigin | null, tokens: TokenUsage | null, money: UsageMoney, first_at: string | null, last_at: string | null, };
 
 export type OutdatedLib = { 
 /**
@@ -3702,6 +3732,10 @@ kind: string,
  * Trecho com o que casou entre `\u{2}` e `\u{3}`.
  */
 snippet: string, 
+/**
+ * Quem pediu, numa mensagem ou no pedido da tarefa. Ausente: não se sabe, ou o trecho é do agent.
+ */
+origin?: MessageOrigin, 
 /**
  * Achado pelo que a mensagem citou (o nome ou o endereço de uma referência), e não pelo que foi escrito.
  */
@@ -5495,7 +5529,11 @@ export type UsageHistory = { observations: Array<UsageObservation>, attempts: Ar
 /**
  * Gasto atribuído a cada épico, feature e tarefa planejada no filtro, do maior para o menor.
  */
-work: Array<UsageWorkSpend>, more_observations: boolean, more_attempts: boolean, };
+work: Array<UsageWorkSpend>, 
+/**
+ * O uso do filtro por quem pediu, do maior gasto para o menor.
+ */
+by_origin: Array<UsageOriginSpend>, more_observations: boolean, more_attempts: boolean, };
 
 /**
  * Uma janela de limite de um plano por assinatura (ex.: 5 horas, semanal).
@@ -5515,7 +5553,24 @@ used_percent: number | null, resets_at: string | null, status: LimitStatus, };
  */
 export type UsageMoney = { reported_usd: number | null, spent_reported_usd: number | null, spent_estimated_usd: number | null, legacy_spent_usd: number | null, api_equivalent_usd: number | null, rate: ModelPrice | null, subscription: boolean | null, };
 
-export type UsageObservation = { source: UsageRowSource, task_id: string | null, turn: number | null, retry_of: string | null, parent_id: string | null, root_id: string | null, session_id: string | null, session_parent: string | null, session_root: string | null, project: UsageProject, attribution: UsageAttribution, preset_id: string | null, result: TaskStatus | null, preset_label: string | null, agent: AgentKind, provider: string | null, model: string | null, plan: string | null, at: string | null, first_at: string | null, last_at: string | null, active_seconds: number | null, tokens: TokenUsage | null, money: UsageMoney, legacy: boolean, partial: boolean, };
+export type UsageObservation = { source: UsageRowSource, task_id: string | null, turn: number | null, retry_of: string | null, parent_id: string | null, root_id: string | null, session_id: string | null, session_parent: string | null, session_root: string | null, project: UsageProject, attribution: UsageAttribution, preset_id: string | null, result: TaskStatus | null, preset_label: string | null, agent: AgentKind, provider: string | null, model: string | null, plan: string | null, at: string | null, first_at: string | null, last_at: string | null, active_seconds: number | null, tokens: TokenUsage | null, money: UsageMoney, legacy: boolean, partial: boolean, 
+/**
+ * Quem pediu o que gastou isto. Ausente: não se sabe, ou foi mais de um (`origins`).
+ */
+origin?: MessageOrigin, 
+/**
+ * A divisão da hora de uma sessão entre quem pediu, quando foi mais de um. Soma o mesmo que a linha.
+ */
+origins?: Array<OriginShare>, };
+
+/**
+ * O uso dos pedidos de uma origem. Tokens e dinheiro somam o total do filtro; uma observação com pedidos de mais de uma conta em cada.
+ */
+export type UsageOriginSpend = { 
+/**
+ * Nulo: não se sabe.
+ */
+origin: MessageOrigin | null, spent_usd: number | null, api_equivalent_usd: number | null, tokens_in: number, tokens_out: number, observations: number, unpriced_observations: number, };
 
 export type UsageProject = { id: string | null, label: string | null, path: string | null, reconstructed: boolean, };
 

@@ -19,8 +19,9 @@
 //! - As sessões filhas, fora da lista, abrem pelo arquivo do índice (`indexed_conversation`). As que nasceram na sessão
 //!   de uma tarefa são achadas a partir dela, sem o índice nem o limite dos projetos ([`subagents`]).
 //! - Mensagens de outros agents que a CLI não grava como texto (Codex `agent_message`, Oh My Pi
-//!   `irc:incoming` e `async-result`) entram na conversa no envelope `<agent-message from kind encrypted>`,
-//!   que o app lê em `lib/agent-messages.ts`.
+//!   `irc:incoming` e `async-result`) entram na conversa como [`MessagePart::AgentNote`].
+//! - O papel do usuário também leva o que o daemon, a CLI e outros agents escreveram: [`said`] separa o texto, as partes e quem pediu.
+//!   Título, busca, mural, tarefa aberta no terminal e a passagem para outro agent leem a mensagem já separada.
 //! - `session_place` acha a pasta e a conta de uma sessão para `Manager::continue_session` e para o
 //!   terminal.
 //! - `search` procura o texto sem acentos nos títulos, mensagens e nomes de ferramentas, com limites de
@@ -37,8 +38,7 @@ use std::sync::{LazyLock, Mutex};
 use std::io::Read;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::message_reader::without_commands;
-use crate::model::{AgentKind as Agent, ToolPatch};
+use crate::model::{AgentKind as Agent, MessageOrigin, MessagePart, ToolPatch};
 use crate::store::{MARK_END, MARK_START};
 
 mod agy;
@@ -51,6 +51,8 @@ pub use desktop::ClaudeDesktop;
 pub(crate) use claude_scripts::{script_title, waits_scripts};
 pub(crate) use codex_edits::{annotate_codex_edits, has_codex_edits};
 pub(crate) use effort::{chunk_effort, turn_effort};
+mod said;
+use said::{By, agent_message, messages, shown};
 pub mod subagents;
 
 #[derive(Serialize, ts_rs::TS)]
@@ -131,7 +133,16 @@ impl ConversationEvent {
 #[ts(export, export_to = "core.ts")]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ConversationKind {
-    UserMessage { text: String },
+    /// O que chegou ao agent, separado como em [`crate::model::EventKind::UserMessage`]. Vem de um arquivo da CLI: não é confiável.
+    UserMessage {
+        text: String,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        #[ts(optional, as = "Option<Vec<MessagePart>>")]
+        parts: Vec<MessagePart>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        origin: Option<MessageOrigin>,
+    },
     Message { text: String },
     Thinking { text: String },
     ToolCall {
@@ -302,10 +313,11 @@ fn read_index(path: &Path, agent: Agent, roots: &Roots, unreadable: &mut usize) 
 }
 
 fn preview(text: &str) -> Option<String> {
-    let text = without_commands(text).trim();
-    if text.is_empty() || text.starts_with('<') {
+    let Some(ConversationKind::UserMessage { text, parts, origin }) = said::said(text, By::Unknown) else { return None };
+    if origin == Some(MessageOrigin::System) {
         return None;
     }
+    let text = shown(&text, &parts)?;
     // Um pedido de várias linhas vira um título de uma linha só.
     let mut words = text.split_whitespace();
     let mut result = words.next().unwrap_or_default().to_owned();
@@ -620,7 +632,7 @@ fn collect_sessions(claude: &[PathBuf], codex: &Path, omp: &Path, agy: &Path, ro
 
 /// Subagente do Claude: as linhas trazem o `sessionId` do pai e `isSidechain`; o arquivo é só dele. Os de um workflow
 /// ficam dois níveis abaixo, em `subagents/workflows/wf_<execução>/`.
-fn is_child_file(agent: Agent, path: &Path) -> bool {
+pub(crate) fn is_child_file(agent: Agent, path: &Path) -> bool {
     agent == Agent::ClaudeCode && path.ancestors().skip(1).take(3).any(|dir| dir.file_name().is_some_and(|n| n == "subagents"))
 }
 
@@ -696,23 +708,11 @@ fn read_tail(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     Ok(buf)
 }
 
-/// Evento da conversa como linha curta do mural; raciocínio, resultados sem erro e avisos internos
-/// (texto do usuário que começa com uma tag, como `<task-notification>`) ficam de fora.
+/// Evento da conversa como linha curta do mural; raciocínio, resultados sem erro e avisos da CLI ([`shown`]) ficam de fora.
 fn active_line(event: ConversationEvent) -> Option<crate::session_stats::ActiveLine> {
     use crate::session_stats::{ActiveLine, ActiveLineKind as Kind};
     let (kind, text) = match event.kind {
-        ConversationKind::UserMessage { text } => {
-            let text = without_commands(&text).trim();
-            if let Some(rest) = text.strip_prefix("<agent-message from=\"") {
-                let (from, rest) = rest.split_once('"')?;
-                let body = rest.split_once('>')?.1.trim_end().trim_end_matches("</agent-message>");
-                (Kind::User, format!("{from}: {}", body.trim()))
-            } else if text.starts_with('<') {
-                return None;
-            } else {
-                (Kind::User, text.to_owned())
-            }
-        }
+        ConversationKind::UserMessage { text, parts, .. } => (Kind::User, shown(&text, &parts)?),
         ConversationKind::Message { text } => (Kind::Agent, text),
         ConversationKind::ToolCall { name, input, .. } => {
             let text = match tool_summary(&input) {
@@ -775,17 +775,6 @@ fn short_line(text: &str) -> String {
     out
 }
 
-/// Mensagem de outro agent na conversa, num envelope único que o app mostra como mensagem daquele agent
-/// (`kind` `report` é o relatório final). As CLIs gravam cada uma de um jeito; o texto cifrado (Codex)
-/// fica vazio com `encrypted="true"`.
-fn agent_message(from: &str, kind: &str, body: &str, encrypted: bool) -> ConversationKind {
-    let from: String = from.chars().filter(|c| *c != '"' && *c != '<' && *c != '>').collect();
-    let encrypted = if encrypted { " encrypted=\"true\"" } else { "" };
-    ConversationKind::UserMessage {
-        text: format!("<agent-message from=\"{from}\" kind=\"{kind}\"{encrypted}>\n{}\n</agent-message>", body.trim()),
-    }
-}
-
 /// Codex: `agent_message` (pai ↔ subagente). O cabeçalho é texto (`Message Type`, `Sender`, `Payload:`);
 /// do pai para o filho o conteúdo vem cifrado.
 fn codex_agent_message(payload: &Value) -> Option<ConversationKind> {
@@ -795,7 +784,7 @@ fn codex_agent_message(payload: &Value) -> Option<ConversationKind> {
     let body = text.split_once("Payload:").map_or(text.as_str(), |(_, rest)| rest);
     let report = text.contains("Message Type: FINAL_ANSWER");
     let from = payload["author"].as_str().unwrap_or("?");
-    Some(agent_message(from, if report { "report" } else { "message" }, body, encrypted && body.trim().is_empty()))
+    Some(agent_message(from, report, body, encrypted && body.trim().is_empty()))
 }
 
 /// Oh My Pi: mensagens de outros agents que chegam como `custom_message`: IRC (`irc:incoming`) e o
@@ -815,7 +804,7 @@ fn omp_custom_message(row: &Value) -> Option<ConversationKind> {
             });
             // O texto repete o remetente no começo ("SemanticPipeline: …").
             let body = body.trim().strip_prefix(&format!("{from}: ")).unwrap_or(body.trim()).to_owned();
-            Some(agent_message(&from, "message", &body, false))
+            Some(agent_message(&from, false, &body, false))
         }
         "async-result" => {
             let (tag, name, inner) = if content.contains("<task-result") {
@@ -833,7 +822,7 @@ fn omp_custom_message(row: &Value) -> Option<ConversationKind> {
             let body = &open[body_start..];
             let body = &body[body.find('>')? + 1..];
             let body = body.split(&format!("</{inner}>")).next().unwrap_or(body);
-            Some(agent_message(from, "report", body, false))
+            Some(agent_message(from, true, body, false))
         }
         _ => None,
     }
@@ -893,23 +882,19 @@ impl<'a> ConversationParser<'a> {
                 if !matches!(role, Some("user" | "assistant")) {
                     return;
                 }
-                let said = |text: &str| match role {
-                    Some("user") => claude_typed(text).and_then(|typed| message_text(&typed, true)),
-                    _ => message_text(text, false),
-                };
-                if let Some(text) = content.as_str().and_then(said) {
+                if role == Some("user") {
+                    let by = claude_by(row, child);
+                    self.events.extend(user_messages(content, "image", by, claude_typed).into_iter().map(timestamp));
+                } else if let Some(text) = content.as_str().and_then(agent_text) {
                     self.events.push(timestamp(text));
                 }
                 if let Some(parts) = content.as_array() {
-                    if role == Some("user") {
-                        self.events.extend(only_images(parts, |p| p["type"] == "image", |_| false).map(timestamp));
-                    }
                     for part in parts {
                         self.events.extend(claude_scripts::script_of(part).map(timestamp));
                         let kind = match part["type"].as_str() {
-                            Some("text") => part["text"].as_str().and_then(said),
+                            Some("text") if role == Some("assistant") => part["text"].as_str().and_then(agent_text),
                             // Como na conversa ao vivo: é a fala do agent no meio do turno.
-                            Some("thinking") if crate::adapters::claude::is_speech(row, part) => part["thinking"].as_str().and_then(|text| message_text(text, false)),
+                            Some("thinking") if crate::adapters::claude::is_speech(row, part) => part["thinking"].as_str().and_then(agent_text),
                             Some("thinking") => part["thinking"].as_str().map(|text| ConversationKind::Thinking { text: text.to_owned() }),
                             Some("tool_use") => tool_call(part, "id", "input").map(|kind| claude_scripts::with_script(kind, row)),
                             Some("tool_result") => tool_result(part, "tool_use_id", "content", "is_error")
@@ -931,16 +916,13 @@ impl<'a> ConversationParser<'a> {
                         if !user && payload["role"] != "assistant" {
                             return;
                         }
-                        if let Some(parts) = payload["content"].as_array() {
-                            for part in parts {
-                                let Some(text) = part["text"].as_str().filter(|text| !(user && codex_injected(text))) else { continue };
-                                if let Some(kind) = message_text(text, user) {
-                                    self.events.push(timestamp(kind));
-                                }
-                            }
-                            if user {
-                                self.events.extend(only_images(parts, |p| p["type"] == "input_image", codex_injected).map(timestamp));
-                            }
+                        let content = &payload["content"];
+                        if user {
+                            let typed = |text| (!codex_injected(text)).then_some(Cow::Borrowed(text));
+                            self.events.extend(user_messages(content, "input_image", By::Unknown, typed).into_iter().map(timestamp));
+                        } else {
+                            let texts = content.as_array().into_iter().flatten().filter_map(|part| part["text"].as_str());
+                            self.events.extend(texts.filter_map(agent_text).map(timestamp));
                         }
                         return;
                     }
@@ -989,16 +971,21 @@ impl<'a> ConversationParser<'a> {
                 if !user && role != Some("assistant") {
                     return;
                 }
-                if let Some(kind) = message["content"].as_str().and_then(|text| message_text(text, user)) {
+                if user {
+                    let by = match message["attribution"].as_str() {
+                        Some("user") => By::Human,
+                        Some("agent") => By::Agent,
+                        _ => By::Unknown,
+                    };
+                    self.events.extend(user_messages(&message["content"], "image", by, |text| Some(Cow::Borrowed(text))).into_iter().map(timestamp));
+                    return;
+                }
+                if let Some(kind) = message["content"].as_str().and_then(agent_text) {
                     self.events.push(timestamp(kind));
                 }
-                let parts = message["content"].as_array().map(Vec::as_slice).unwrap_or_default();
-                if user {
-                    self.events.extend(only_images(parts, |p| p["type"] == "image", |_| false).map(timestamp));
-                }
-                for part in parts {
+                for part in message["content"].as_array().map(Vec::as_slice).unwrap_or_default() {
                     let kind = match part["type"].as_str() {
-                        Some("text") => part["text"].as_str().and_then(|text| message_text(text, user)),
+                        Some("text") => part["text"].as_str().and_then(agent_text),
                         Some("thinking") => part["thinking"].as_str()
                             .filter(|text| !text.trim().is_empty())
                             .map(|text| ConversationKind::Thinking { text: text.to_owned() }),
@@ -1032,11 +1019,44 @@ fn codex_injected(text: &str) -> bool {
         || text == "</image>"
 }
 
-/// A mensagem do usuário que só tem imagens: sem isto ela sumiria da conversa. `aside`: o texto que não é da pessoa.
-fn only_images(parts: &[Value], image: impl Fn(&Value) -> bool, aside: impl Fn(&str) -> bool) -> Option<ConversationKind> {
-    let written = parts.iter().filter_map(|part| part["text"].as_str()).any(|text| !text.trim().is_empty() && !aside(text));
-    let count = parts.iter().filter(|part| image(part)).count();
-    (count > 0 && !written).then(|| ConversationKind::UserMessage { text: vec!["[imagem]"; count].join(" ") })
+/// Quem o Claude Code diz que escreveu a linha (`origin.kind`). No subagente, sem a marca, foi o agent que o abriu.
+fn claude_by(row: &Value, child: bool) -> By {
+    match row["origin"]["kind"].as_str() {
+        Some("human") => By::Human,
+        Some("peer" | "coordinator") => By::Agent,
+        Some("task-notification" | "auto-continuation") => By::Cli,
+        None if child => By::Agent,
+        _ => By::Unknown,
+    }
+}
+
+/// As mensagens de uma linha do papel do usuário. `typed`: o texto como a pessoa o digitou, ou `None` no que não é mensagem.
+fn user_messages<'a>(content: &'a Value, image: &str, by: By, typed: impl Fn(&'a str) -> Option<Cow<'a, str>>) -> Vec<ConversationKind> {
+    let parts = content.as_array().map(Vec::as_slice).unwrap_or_default();
+    let texts: Vec<Cow<str>> = content.as_str().into_iter().chain(parts.iter().filter_map(|part| part["text"].as_str())).filter_map(typed).collect();
+    messages(texts.iter().map(|text| text.as_ref()), parts.iter().filter(|part| part["type"] == image).count(), by)
+}
+
+/// Quem pediu o que vem depois desta linha, se ela é um pedido: `Some(None)` quando não se sabe de quem. Um bloco da CLI sem texto não
+/// muda de quem é o uso. `child`: o arquivo é de um subagente; a linha de um, num arquivo que não é dele, não conta.
+pub(crate) fn asked(agent: Agent, child: bool, row: &Value) -> Option<Option<MessageOrigin>> {
+    let content = match agent {
+        Agent::ClaudeCode if row["type"] == "user" => &row["message"]["content"],
+        Agent::Codex if row["type"] == "response_item" && (row["payload"]["role"] == "user" || row["payload"]["type"] == "agent_message") => &row["payload"]["content"],
+        Agent::Omp if row["type"] == "custom_message" || row["message"]["role"] == "user" => &Value::Null,
+        Agent::Agy if row["type"] == "USER_INPUT" => &Value::Null,
+        _ => return None,
+    };
+    // O resultado de uma ferramenta também vem no papel do usuário, e pode ser enorme.
+    if content.as_array().is_some_and(|parts| parts.iter().all(|part| part["type"] == "tool_result")) {
+        return None;
+    }
+    let mut parser = ConversationParser::new(agent, row["sessionId"].as_str().unwrap_or_default(), child);
+    parser.push(row);
+    parser.events.into_iter().find_map(|event| match event.kind {
+        ConversationKind::UserMessage { text, parts, origin } if !text.trim().is_empty() || !parts.iter().all(|part| matches!(part, MessagePart::Context { .. })) => Some(origin),
+        _ => None,
+    })
 }
 
 /// O Codex não marca a falha de uma ferramenta: ela só está na primeira linha da saída (`Script failed`).
@@ -1074,12 +1094,8 @@ fn claude_typed(text: &str) -> Option<Cow<'_, str>> {
     Some(Cow::Owned(format!("{slash}{command} {args}").trim_end().to_owned()))
 }
 
-fn message_text(text: &str, user: bool) -> Option<ConversationKind> {
-    if text.trim().is_empty() {
-        return None;
-    }
-    let text = text.to_owned();
-    Some(if user { ConversationKind::UserMessage { text } } else { ConversationKind::Message { text } })
+fn agent_text(text: &str) -> Option<ConversationKind> {
+    (!text.trim().is_empty()).then(|| ConversationKind::Message { text: text.to_owned() })
 }
 
 fn tool_call(row: &Value, id: &str, input: &str) -> Option<ConversationKind> {
@@ -1277,11 +1293,11 @@ fn snippet(text: &[char], ranges: &[(usize, usize)]) -> String {
     out
 }
 
-/// Textos de uma conversa que entram na busca: o que a pessoa e o agent escreveram e os nomes
+/// Textos de uma conversa que entram na busca: o que a pessoa e os agents escreveram e os nomes
 /// das ferramentas usadas.
 fn searchable_texts(events: Vec<ConversationEvent>) -> impl Iterator<Item = String> {
     events.into_iter().filter_map(|event| match event.kind {
-        ConversationKind::UserMessage { text } => Some(without_commands(&text).to_owned()),
+        ConversationKind::UserMessage { text, parts, .. } => shown(&text, &parts),
         ConversationKind::Message { text } => Some(text),
         ConversationKind::ToolCall { name, .. } => Some(name),
         _ => None,
@@ -1558,11 +1574,22 @@ pub fn session_file(homes: &Homes, agent: Agent, id: &str, claude_home: Option<&
     }
 }
 
-/// Um comando local do Claude Code sem argumentos (`/clear`, `/model`), ou a saída dele, gravado como mensagem do usuário.
-pub(crate) fn is_local_command(text: &str) -> bool {
-    let text = text.trim_start();
-    let args = text.split_once("<command-args>").and_then(|(_, rest)| rest.split("</command-args>").next()).unwrap_or_default();
-    text.starts_with("<local-command-") || (["<command-name>", "<command-message>"].iter().any(|p| text.starts_with(p)) && args.trim().is_empty())
+/// A origem das mensagens de uma sessão que é de uma tarefa nossa, pelo log dela: `asked` traz o texto e a origem de cada mensagem, na ordem. Só
+/// vale onde o texto escrito casa.
+pub(crate) fn origins_from_log(events: &mut [ConversationEvent], asked: Vec<(String, Option<MessageOrigin>)>) {
+    let mut known: HashMap<String, std::collections::VecDeque<MessageOrigin>> = HashMap::new();
+    for (text, origin) in asked {
+        if let Some(origin) = origin.filter(|_| !text.trim().is_empty()) {
+            known.entry(text.trim().to_owned()).or_default().push_back(origin);
+        }
+    }
+    for event in events {
+        if let ConversationKind::UserMessage { text, origin, .. } = &mut event.kind
+            && let Some(found) = known.get_mut(text.trim()).and_then(std::collections::VecDeque::pop_front)
+        {
+            *origin = Some(found);
+        }
+    }
 }
 
 /// Eventos de um trecho da sessão `id`, para a conversa da tarefa aberta no terminal.
@@ -2155,10 +2182,35 @@ mod tests {
         events
             .into_iter()
             .filter_map(|e| match e.kind {
-                ConversationKind::UserMessage { text } | ConversationKind::Message { text } => Some(text),
+                ConversationKind::UserMessage { text, parts, .. } => Some(crate::model::compose(&text, &parts)),
+                ConversationKind::Message { text } => Some(text),
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_conversa_de_uma_tarefa_toma_a_origem_do_log() {
+        let rows = ["faça", "faça", "outra"].map(|text| serde_json::json!({ "type": "user", "sessionId": "c", "message": { "role": "user", "content": text } }).to_string()).join("\n");
+        let mut events = parse_conversation(rows.as_bytes(), Agent::ClaudeCode, "c", false).unwrap();
+        origins_from_log(&mut events, vec![("faça".into(), Some(MessageOrigin::Agent)), ("faça ".into(), Some(MessageOrigin::User)), ("sem dono".into(), None)]);
+        let origins: Vec<_> = events.iter().map(|e| match &e.kind { ConversationKind::UserMessage { origin, .. } => *origin, _ => panic!() }).collect();
+        assert_eq!(origins, [Some(MessageOrigin::Agent), Some(MessageOrigin::User), None]);
+    }
+
+    #[test]
+    fn o_uso_segue_o_ultimo_pedido_e_ignora_ferramentas_e_blocos_da_cli() {
+        let row = |content: Value, kind: &str| serde_json::json!({ "type": "user", "sessionId": "c", "origin": { "kind": kind }, "message": { "role": "user", "content": content } });
+        let of = |row: &Value| asked(Agent::ClaudeCode, false, row);
+        assert_eq!(of(&row("oi".into(), "human")), Some(Some(MessageOrigin::User)));
+        assert_eq!(of(&row("<task-notification><summary>x</summary></task-notification>".into(), "task-notification")), Some(Some(MessageOrigin::System)));
+        assert_eq!(of(&row(serde_json::json!([{ "type": "tool_result", "tool_use_id": "t", "content": "x" }]), "human")), None);
+        assert_eq!(of(&row("<system-reminder>x</system-reminder>".into(), "human")), None);
+        // A linha de um subagente gravada no arquivo de quem o abriu não muda de quem é o uso.
+        let inner = serde_json::json!({ "type": "user", "sessionId": "c", "isSidechain": true, "message": { "role": "user", "content": "faça" } });
+        assert_eq!((of(&inner), asked(Agent::ClaudeCode, true, &inner)), (None, Some(Some(MessageOrigin::Agent))));
+        let omp = serde_json::json!({ "type": "message", "message": { "role": "user", "attribution": "agent", "content": [{ "type": "text", "text": "x" }] } });
+        assert_eq!(asked(Agent::Omp, false, &omp), Some(Some(MessageOrigin::Agent)));
     }
 
     #[test]
@@ -2170,8 +2222,8 @@ mod tests {
         ]
         .join("\n");
         assert_eq!(texts(parse_conversation(codex.as_bytes(), Agent::Codex, "x", false).unwrap()), [
-            "<agent-message from=\"/root/eco\" kind=\"report\">\nPRONTO-1\n</agent-message>",
-            "<agent-message from=\"/root\" kind=\"message\" encrypted=\"true\">\n\n</agent-message>",
+            "<agent-message from=\"eco\" kind=\"report\">\nPRONTO-1\n</agent-message>",
+            "<agent-message from=\"root\" kind=\"message\" encrypted=\"true\">\n\n</agent-message>",
         ]);
 
         // Oh My Pi: IRC e relatório de subagente chegam como `custom_message`; os avisos ficam de fora.
@@ -2195,7 +2247,7 @@ mod tests {
         ]
         .join("\n");
         assert_eq!(texts(parse_conversation(claude.as_bytes(), Agent::ClaudeCode, "a1", true).unwrap()), [
-            "The coordinator sent a message while you were working:\nRetome o lote 1.",
+            "<agent-message from=\"coordinator\" kind=\"message\">\nRetome o lote 1.\n</agent-message>",
             "Retomando.",
         ]);
         assert!(texts(parse_conversation(claude.as_bytes(), Agent::ClaudeCode, "a1", false).unwrap()).is_empty());
@@ -2291,7 +2343,7 @@ mod tests {
             (Kind::Tool, "shell rg -n mural README.md".to_owned()),
             (Kind::Tool, "apply_patch *** Begin Patch *** Update File: README.md @@ -a +b *** End Patch".to_owned()),
             (Kind::Tool, "exec_command cargo fmt".to_owned()),
-            (Kind::User, "/root/eco: PRONTO".to_owned()),
+            (Kind::User, "eco: PRONTO".to_owned()),
         ]);
         assert_eq!(lines[5].kind, Kind::Agent);
         assert_eq!(lines[5].text.chars().count(), ACTIVE_TEXT_CHARS);

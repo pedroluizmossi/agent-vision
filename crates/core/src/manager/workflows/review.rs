@@ -325,7 +325,7 @@ impl Manager {
         let Some(reviewer) = row.review.as_ref().filter(|r| r.phase == ReviewPhase::Reviewing).and_then(|r| r.task) else { return Ok(None) };
         let live = match off_runtime(|| self.inner.store.get_task(reviewer))? {
             None => self.reviewer_gone_locked(active, run, row.clone())?,
-            Some(task) if interrupted_by_restart(&task) && task.session_id.is_some() => match self.send_message(reviewer, super::super::RESUME_MESSAGE.to_owned()) {
+            Some(task) if interrupted_by_restart(&task) && task.session_id.is_some() => match self.send_message_with(reviewer, super::super::RESUME_MESSAGE.to_owned(), super::super::MessageOptions::by_system(super::super::RESUME_MESSAGE)) {
                 Ok(_) => Vec::new(),
                 Err(_) => self.review_settled_locked(active, run, row.clone(), &task)?,
             },
