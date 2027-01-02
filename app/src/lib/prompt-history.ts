@@ -1,4 +1,5 @@
 import type { Task } from "@/api";
+import { splitContext } from "./context-data";
 import { splitScreen } from "./screen-line";
 
 /** Prompts recentes das tarefas do usuário, sem repetir, do mais novo ao mais antigo. */
@@ -7,7 +8,7 @@ export function recentPrompts(tasks: Task[], limit = 15): string[] {
   const out: string[] = [];
   for (const task of tasks) {
     if (task.parent_id) continue;
-    const prompt = splitScreen(task.prompt).text.trim();
+    const prompt = splitContext(splitScreen(task.prompt).text).text.trim();
     const key = prompt.replace(/\s+/g, " ").toLowerCase();
     if (!prompt || seen.has(key)) continue;
     seen.add(key);

@@ -148,7 +148,7 @@ Você pode combinar até cinco referências por mensagem. Trocar de projeto limp
 Os pedidos a bots usam o fluxo próprio deles e exigem remover essas referências antes de enviar.
 
 Ao enviar, o app consulta o daemon de novo e inclui o contexto na mensagem que o agent recebe e que fica
-no histórico. Se a consulta falhar, confira as referências e tente de novo. Para uma mensagem na fila, vale
+no histórico. Na conversa, cada referência fica numa linha embaixo da mensagem; clique nela para ler o que o agent recebeu. Se a consulta falhar, confira as referências e tente de novo. Para uma mensagem na fila, vale
 o contexto do momento em que ela entrou na fila.
 
 ## Painéis na resposta

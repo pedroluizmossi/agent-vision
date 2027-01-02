@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { FileTextIcon } from "lucide-react";
 import { agentNotes } from "@/lib/agent-messages";
 import { splitCommandResults } from "@/lib/command-results";
+import { splitContext } from "@/lib/context-data";
 import { cx } from "@/lib/cx";
 import { daemonNote } from "@/lib/daemon-notes";
 import { attachmentLabel, canOpenInTab, isDownloadOnly, isImage, useAttachment } from "@/lib/attachments";
@@ -25,15 +26,17 @@ import { AgentNoteView } from "./AgentMessages";
 import { AuthoredMessage } from "./AuthoredMessage";
 import { OutcomeRow } from "./rows";
 import { ScreenLink } from "./ScreenLink";
+import { SentContext } from "./SentContext";
 import { PlainButton } from "@/components/PlainButton";
 
 // Mensagens antigas não mudam de identidade (`createTranscript`): o `memo` poupa o Markdown delas.
 export const UserMessage = memo(function UserMessage({ message, agentLink, taskId }: { message: UIMessage; agentLink?: AgentLink; taskId?: string }) {
   const { t } = useTranslation();
   const whole = message.parts.map((p) => (p.type === "text" ? p.content : "")).join("");
-  const { text, results, screen } = useMemo(() => {
+  const { text, results, screen, references } = useMemo(() => {
     const { text: sent, results } = splitCommandResults(whole);
-    return { ...splitScreen(sent), results };
+    const { text: written, screen } = splitScreen(sent);
+    return { ...splitContext(written), screen, results };
   }, [whole]);
   const attachments = metadataOf(message)?.attachments ?? [];
   const author = metadataOf(message)?.author;
@@ -63,6 +66,7 @@ export const UserMessage = memo(function UserMessage({ message, agentLink, taskI
           </div>
         </MessageMenu>
       )}
+      {references.length > 0 && <SentContext references={references} />}
       {screen && <ScreenLink screen={screen} />}
       {results.length > 0 && <SentCommands results={results} />}
       <div className="flex items-center gap-2">
