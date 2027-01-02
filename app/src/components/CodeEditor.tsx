@@ -10,6 +10,7 @@ import CssWorker from "monaco-editor/language/css/css.worker?worker";
 import HtmlWorker from "monaco-editor/language/html/html.worker?worker";
 import TsWorker from "monaco-editor/language/typescript/ts.worker?worker";
 import { codeFont, colorResolver, subscribeAppearance } from "@/lib/appearance";
+import { CODE_COLORS, codeVar, type CodeColor } from "@/lib/package-themes";
 import type { Snippet } from "@/lib/ask-agent";
 import { languageOf } from "@/lib/file-language";
 import { useUserSettings } from "@/lib/settings-context";
@@ -60,6 +61,17 @@ monaco.json.jsonDefaults.setDiagnosticsOptions({ validate: true, allowComments: 
 
 const THEME = "av";
 
+/** Os tokens do Monaco de cada cor do código. Os mais específicos repetem os que o `vs` e o `vs-dark` pintam à parte. */
+const CODE_TOKENS: Record<CodeColor, readonly string[]> = {
+  comment: ["comment"],
+  keyword: ["keyword", "keyword.flow", "keyword.json", "keyword.flow.scss", "operator.scss", "operator.sql", "operator.swift"],
+  string: ["string", "string.html", "string.sql", "string.yaml", "string.value.json", "attribute.value"],
+  constant: ["number", "number.hex", "constant", "regexp", "attribute.value.number", "attribute.value.unit", "attribute.value.hex", "annotation"],
+  function: ["type", "predefined", "predefined.sql"],
+  variable: ["variable", "variable.predefined", "variable.parameter", "attribute.name", "string.key.json", "key"],
+  tag: ["tag", "metatag", "metatag.html", "metatag.xml", "tag.id.pug", "tag.class.pug"],
+};
+
 const zooms = new WeakMap<monaco.editor.IEditor, number>();
 
 function applyTheme() {
@@ -71,11 +83,17 @@ function applyTheme() {
   const mutedFg = colors.resolve("--ui-muted-foreground");
   const line = colors.resolve("--ui-border");
   const primary = colors.resolve("--ui-primary");
+  const defined = getComputedStyle(document.documentElement);
+  const rules = CODE_COLORS.flatMap((name) => {
+    if (!defined.getPropertyValue(codeVar(name))) return [];
+    const foreground = colors.resolve(codeVar(name)).hex.slice(1);
+    return CODE_TOKENS[name].map((token) => ({ token, foreground }));
+  });
   colors.done();
   monaco.editor.defineTheme(THEME, {
     base: bg.luminance < 128 ? "vs-dark" : "vs",
     inherit: true,
-    rules: [],
+    rules,
     colors: {
       "editor.background": bg.hex,
       "editor.foreground": fg.hex,

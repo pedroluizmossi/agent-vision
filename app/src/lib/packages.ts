@@ -7,8 +7,10 @@ import { api, ApiError, type InstalledPackage, type Localized, type PackageConte
 import type { IconChoice, PackageArt, PackageChoice } from "@/lib/package-art";
 import { DEFAULT_MASCOT } from "@/lib/companion";
 import { classOf, isPackageItem, packageItemId, packageOf, type PackageType } from "@/lib/package-id";
-import { applyPackageThemes, saveBootTheme, themeCss, type PackageTheme } from "@/lib/package-themes";
+import { applyOwnLook, applyPackageThemes, saveBootTheme, themeCss, type PackageTheme } from "@/lib/package-themes";
+import { isMyTheme } from "@/lib/my-themes";
 import { PLUGINS_KEY } from "@/lib/plugins";
+import { ownLookCss } from "@/lib/theme-look";
 import { buildMascot, buildPackageSkin, setPackageSkins, type MascotSheet, type MascotSpec, type Skin, type SkinSpec } from "@/lib/skins";
 import { DEFAULT_SETTINGS, isMovedPackage, type UserSettings } from "@/lib/user-settings";
 import { WORKFLOWS_KEY } from "@/lib/workflows";
@@ -152,7 +154,7 @@ export function patchFor(pkg: string, items: readonly PackageItem[]): Partial<Us
   return { ...(preset && { preset }), ...(liveSkin && { liveSkin }), ...(companion && { companion }), ...(appIcon && { appIcon }) };
 }
 
-const inUse = (settings: UserSettings) => [settings.preset, settings.liveSkin, settings.companion, settings.appIcon, ...Object.values(settings.cliMascots)].filter(isPackageItem);
+const inUse = (settings: UserSettings) => [settings.preset, settings.codeColors, settings.terminalColors, settings.liveSkin, settings.companion, settings.appIcon, ...Object.values(settings.cliMascots)].filter(isPackageItem);
 /** Os pacotes que as preferências citam. */
 export const packagesInUse = (settings: UserSettings): Set<string> => new Set(inUse(settings).map((id) => packageOf(id)!));
 
@@ -162,6 +164,8 @@ export function patchWithout(settings: UserSettings, gone: (id: string) => boole
   const mascots = Object.entries(settings.cliMascots);
   return {
     ...(lost(settings.preset) && { preset: DEFAULT_SETTINGS.preset }),
+    ...(lost(settings.codeColors) && { codeColors: DEFAULT_SETTINGS.codeColors }),
+    ...(lost(settings.terminalColors) && { terminalColors: DEFAULT_SETTINGS.terminalColors }),
     ...(lost(settings.liveSkin) && { liveSkin: DEFAULT_SETTINGS.liveSkin }),
     ...(lost(settings.companion) && { companion: DEFAULT_SETTINGS.companion }),
     ...(lost(settings.appIcon) && { appIcon: DEFAULT_SETTINGS.appIcon }),
@@ -238,7 +242,7 @@ const iconsOf = (pkg: string, items: readonly PackageItem[]): IconChoice[] =>
   items.flatMap((item) => (item.type === "icon" ? [{ id: packageItemId(pkg, item.id), name: item.name, theme: item.theme ? packageItemId(pkg, item.theme) : null }] : []));
 
 const themesOf = (pkg: string, items: readonly PackageItem[]): (PackageChoice & PackageTheme)[] =>
-  items.flatMap((item) => (item.type === "theme" ? [{ id: packageItemId(pkg, item.id), name: item.name, colors: item.colors }] : []));
+  items.flatMap((item) => (item.type === "theme" ? [{ id: packageItemId(pkg, item.id), name: item.name, colors: item.colors, code: item.code ?? undefined, terminal: item.terminal ?? undefined, style: item.style ?? undefined }] : []));
 
 /**
  * O que o shell faz com os pacotes. Devolve as preferências em vigor (com a prévia, e sem o que não está mais instalado), a arte para o
@@ -257,7 +261,10 @@ export function usePackageLook(saved: UserSettings) {
     const known = active && new Set<string>(active.flatMap((pkg) => pkg.items.map((item) => packageItemId(pkg.id, item.id))));
     // Antes de a lista chegar não dá para saber: fica como está, com o tema que o script de abertura pôs.
     const waits = known && isPackageItem(saved.companion) && !known.has(saved.companion) && isMovedPackage(packageOf(saved.companion)!);
+    const gone = !isMyTheme(saved.preset) || saved.myThemes.some((theme) => theme.id === saved.preset) ? null : { preset: DEFAULT_SETTINGS.preset };
     const patch = {
+      // Um tema da pessoa apagado em outra janela.
+      ...gone,
       ...(known && patchWithout(saved, (id) => !known.has(id))),
       // O que foi para a loja e ainda não voltou (sem rede, ou com a procura desligada): o companheiro não some.
       ...(waits && { companion: DEFAULT_MASCOT }),
@@ -296,13 +303,17 @@ export function usePackageLook(saved: UserSettings) {
   // Lido pelo registro das Configurações, que não é componente.
   setPackageSkins(art.choices.skin);
 
+  const shown = useMemo(() => (trial ? [...themes, ...trial.flatMap((part) => themesOf(part.id, part.items))] : themes), [themes, trial]);
   useLayoutEffect(() => {
     if (!list && !trial) return;
-    applyPackageThemes(themeCss(trial ? [...themes, ...trial.flatMap((part) => themesOf(part.id, part.items))] : themes));
-  }, [list, themes, trial]);
+    applyPackageThemes(themeCss(shown));
+  }, [list, trial, shown]);
+  // Os temas da pessoa estão nas preferências: valem sem esperar a lista da loja.
+  useLayoutEffect(() => applyOwnLook(ownLookCss(settings, [...settings.myThemes, ...shown])), [settings, shown]);
   useEffect(() => {
-    if (list) saveBootTheme(themes.find((theme) => theme.id === saved.preset) ?? null);
-  }, [list, themes, saved.preset]);
+    const own = saved.myThemes.find((theme) => theme.id === saved.preset);
+    if (list || own) saveBootTheme(own ?? themes.find((theme) => theme.id === saved.preset) ?? null);
+  }, [list, themes, saved.preset, saved.myThemes]);
 
   const start = useCallback(async (list: readonly PackageView[]) => {
     setTrial(await Promise.all(list.map(async (pkg) => ({ id: pkg.id, sha256: pkg.sha256, name: pkg.name, items: pkg.items, art: await qc.fetchQuery(previewQuery(pkg)) }))));

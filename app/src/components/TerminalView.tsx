@@ -13,6 +13,7 @@ import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { api, AGENT_LABEL, type TerminalInfo } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
 import { colorResolver, currentAppearance, subscribeAppearance } from "@/lib/appearance";
+import { ansiVar, TERMINAL_COLORS } from "@/lib/package-themes";
 import { useSurroundingZoom } from "@/lib/pane-zoom";
 import { useUserSettings } from "@/lib/settings-context";
 import { cx } from "@/lib/cx";
@@ -487,9 +488,13 @@ function themeFrom(el: HTMLElement): ITheme {
   const background = colors.resolve("--ui-background");
   const foreground = colors.resolve("--ui-foreground").css;
   const accent = colors.resolve("--ui-primary").css;
+  const defined = getComputedStyle(document.documentElement);
+  // `bright-red` no tema, `brightRed` no xterm.
+  const own = TERMINAL_COLORS.flatMap((name) => defined.getPropertyValue(ansiVar(name)) ? [[name.replace(/-(\w)/, (_, letter: string) => letter.toUpperCase()), colors.resolve(ansiVar(name)).css]] : []);
   colors.done();
   return {
     ...(background.luminance < 128 ? DARK_ANSI : LIGHT_ANSI),
+    ...Object.fromEntries(own),
     background: background.css,
     foreground,
     cursor: accent,

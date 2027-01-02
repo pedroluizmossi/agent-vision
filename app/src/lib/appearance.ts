@@ -2,7 +2,7 @@
 // tema, cor de destaque, fontes e tamanhos. Quando mudam, eles se redesenham.
 
 const DARK = "(prefers-color-scheme: dark)";
-const ATTRIBUTES = ["data-av-preset", "data-av-accent", "data-av-main-surface", "data-av-main-tone", "data-av-code-size", "data-av-code-font", "data-av-ui-font", "data-av-font-size"];
+const ATTRIBUTES = ["data-av-preset", "data-av-look", "data-av-accent", "data-av-main-surface", "data-av-main-tone", "data-av-code-size", "data-av-code-font", "data-av-ui-font", "data-av-font-size"];
 /** As fontes instaladas ficam em variáveis do `style` do `<html>` (`INSTALLED_FONTS`). */
 const INSTALLED = ["--av-installed-code", "--av-installed-ui"];
 const MAIN_BG = "--av-main-bg";

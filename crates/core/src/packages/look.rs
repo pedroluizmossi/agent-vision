@@ -13,6 +13,30 @@ use super::Localized;
 /// As cores de um tema, na ordem das variáveis do app.
 pub const COLORS: [&str; 10] =
     ["background", "foreground", "muted", "muted-foreground", "border", "input", "surface", "primary", "primary-foreground", "ring"];
+/// As cores do código (`CODE_COLORS`, em `app/src/lib/package-themes.ts`).
+pub const CODE: [&str; 7] = ["comment", "keyword", "string", "constant", "function", "variable", "tag"];
+/// As cores do terminal (`TERMINAL_COLORS`).
+pub const TERMINAL: [&str; 16] = [
+    "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+    "bright-black", "bright-red", "bright-green", "bright-yellow", "bright-blue", "bright-magenta", "bright-cyan", "bright-white",
+];
+const FONTS: [&str; 15] = [
+    "geist", "inter", "roboto", "plex-sans", "atkinson", "barlow", "overpass", "jersey", "source-serif", "newsreader", "literata", "geist-mono",
+    "jetbrains-mono", "plex-mono", "dseg",
+];
+/// O que um tema pode sugerir, e os valores de cada opção (`lib/theme-style.ts` lê esta tabela no teste dele). A fonte do texto aceita
+/// também `ui`, a mesma da interface.
+pub const STYLE: [(&str, &[&str]); 9] = [
+    ("shape", &["flat", "relief", "pixel"]),
+    ("radius", &["none", "sm", "md"]),
+    ("density", &["comfortable", "compact"]),
+    ("panes", &["separated", "joined"]),
+    ("title-font", &FONTS),
+    ("figure-font", &FONTS),
+    ("ui-font", &FONTS),
+    ("text-font", &FONTS),
+    ("code-font", &FONTS),
+];
 /// As peças de um visual do Mundo (`PIECES`, em `app/src/lib/skins.ts`).
 const PIECES: [&str; 9] = ["house", "tower", "mill", "cloud", "flag", "crates", "tent", "boat", "mail"];
 /// Os gestos (`CompanionMood`, em `app/src/lib/companion.ts`).
@@ -21,12 +45,27 @@ const MOODS: [&str; 12] =
 const FILTERS: [&str; 5] = ["brightness", "saturate", "contrast", "sepia", "hue-rotate"];
 const MAX_POINTS: f64 = 8192.0;
 
+/// O nome de cada cor, com a do modo claro e a do escuro.
+pub type Colors = BTreeMap<String, [String; 2]>;
 type Check = Result<(), String>;
 type Spot = [f64; 2];
 
-pub fn check_theme(colors: &BTreeMap<String, [String; 2]>) -> Check {
-    if colors.len() != COLORS.len() || !COLORS.iter().all(|name| colors.contains_key(*name)) {
-        return Err(format!("o tema tem as cores {}", COLORS.join(", ")));
+pub fn check_theme(colors: &Colors, code: Option<&Colors>, terminal: Option<&Colors>, style: Option<&BTreeMap<String, String>>) -> Check {
+    check_colors("o tema", colors, &COLORS)?;
+    code.map_or(Ok(()), |code| check_colors("o código", code, &CODE))?;
+    terminal.map_or(Ok(()), |terminal| check_colors("o terminal", terminal, &TERMINAL))?;
+    for (key, value) in style.into_iter().flatten() {
+        let Some((_, values)) = STYLE.iter().find(|(name, _)| name == key) else { return Err(format!("estilo desconhecido: {key}")) };
+        if !values.contains(&value.as_str()) && !(key == "text-font" && value == "ui") {
+            return Err(format!("`{key}` não aceita `{value}`"));
+        }
+    }
+    Ok(())
+}
+
+fn check_colors(what: &str, colors: &Colors, names: &[&str]) -> Check {
+    if colors.len() != names.len() || !names.iter().all(|name| colors.contains_key(*name)) {
+        return Err(format!("{what} tem as cores {}", names.join(", ")));
     }
     match colors.iter().find(|(_, pair)| !pair.iter().all(|color| is_oklch(color))) {
         Some((name, _)) => Err(format!("`{name}` não está em `oklch(L C H)`")),
@@ -265,6 +304,26 @@ mod tests {
         assert!(is_filter("brightness(.62) saturate(.9)") && is_filter("hue-rotate(20deg)"));
         for bad in ["", "url(#x)", "brightness(var(--x))", "blur(3px)", "brightness(1);color:red", "hue-rotate(20)"] {
             assert!(!is_filter(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn o_tema_pode_trazer_codigo_terminal_e_estilo() {
+        let colors = |names: &[&str]| names.iter().map(|name| ((*name).to_owned(), ["oklch(0.9 0 0)".to_owned(), "oklch(0.2 0 0)".to_owned()])).collect::<Colors>();
+        let style = |key: &str, value: &str| BTreeMap::from([(key.to_owned(), value.to_owned())]);
+        let (base, code, terminal) = (colors(&COLORS), colors(&CODE), colors(&TERMINAL));
+        assert_eq!(check_theme(&base, None, None, None), Ok(()));
+        for (key, value) in [("shape", "flat"), ("code-font", "jetbrains-mono"), ("text-font", "ui")] {
+            assert_eq!(check_theme(&base, Some(&code), Some(&terminal), Some(&style(key, value))), Ok(()), "{key}");
+        }
+        // Cor a menos, cor de outra parte, formato errado e o que não é um valor da opção.
+        assert!(check_theme(&base, Some(&colors(&CODE[1..])), None, None).is_err());
+        assert!(check_theme(&base, None, Some(&code), None).is_err());
+        let mut bad = code.clone();
+        bad.insert("tag".into(), ["red".into(), "oklch(0.2 0 0)".into()]);
+        assert!(check_theme(&base, Some(&bad), None, None).is_err());
+        for (key, value) in [("shape", "theme"), ("ui-font", "custom"), ("ui-font", "ui"), ("cursor", "flat")] {
+            assert!(check_theme(&base, None, None, Some(&style(key, value))).is_err(), "{key}: {value}");
         }
     }
 

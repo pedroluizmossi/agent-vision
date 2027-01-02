@@ -89,7 +89,18 @@ pub struct PackageItem {
 #[ts(export, export_to = "core.ts")]
 pub enum ItemKind {
     /// As cores de [`look::COLORS`], cada uma com a do modo claro e a do escuro.
-    Theme { colors: BTreeMap<String, [String; 2]> },
+    Theme {
+        colors: look::Colors,
+        /// As cores do código ([`look::CODE`]). Sem elas, o código fica com as do app.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<look::Colors>,
+        /// As 16 cores do terminal ([`look::TERMINAL`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        terminal: Option<look::Colors>,
+        /// O estilo que o tema sugere ([`look::STYLE`]). O app oferece, sem aplicar.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<BTreeMap<String, String>>,
+    },
     /// Um visual do Mundo. `path` é a pasta das imagens no pacote.
     Skin {
         path: String,
@@ -162,7 +173,7 @@ impl PackageItem {
             return Err("item sem um id válido".into());
         }
         match &self.kind {
-            ItemKind::Theme { colors } => look::check_theme(colors),
+            ItemKind::Theme { colors, code, terminal, style } => look::check_theme(colors, code.as_ref(), terminal.as_ref(), style.as_ref()),
             ItemKind::Skin { path, spec } => folder(path).and_then(|()| spec.check()),
             ItemKind::Mascot { path, spec } => folder(path).and_then(|()| spec.check()),
             ItemKind::Icon { path, art, .. } => folder(path).and_then(|()| look::art(art)),

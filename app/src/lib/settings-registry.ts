@@ -69,7 +69,7 @@ export type SettingsBlock =
   | "write" | "read" | "dictation" | "toolCalls" | "media" | "agentHelp" | "mascots" | "panelBehavior" | "panelContent"
   | "delegate" | "delegateWindow" | "everyAgent" | "board" | "planItems" | "workPlaces" | "labels" | "taskHealth" | "live" | "comms"
   | "terminal" | "editor" | "services" | "browser"
-  | "theme" | "glass" | "fonts" | "spacing" | "tabBars" | "motion" | "faces" | "sidebarLook" | "sidebarContent" | "sessions"
+  | "theme" | "codeTheme" | "glass" | "fonts" | "spacing" | "tabBars" | "motion" | "faces" | "sidebarLook" | "sidebarContent" | "sessions"
   | "language" | "window" | "header" | "counts" | "computer" | "notifyWhen" | "notifyHow" | "summary" | "keys"
   | "repos" | "integrations" | "workItems" | "benchmarks" | "store"
   | "updates" | "resources" | "subtasks" | "cost" | "maintenance";
@@ -197,6 +197,8 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "appIcon", kind: "custom", keys: ["appIcon"], layout: "stacked", impact: "header",
     section: "appearance", topic: "theme", block: "theme", label: "settings.appIcon", description: "settings.appIconDescription",
   },
+  { id: "codeColors", kind: "custom", keys: ["codeColors"], layout: "inline", section: "appearance", topic: "theme", block: "codeTheme", label: "settings.codeColors", description: "settings.codeColorsDescription" },
+  { id: "terminalColors", kind: "custom", keys: ["terminalColors"], layout: "inline", section: "appearance", topic: "theme", block: "codeTheme", label: "settings.terminalColors", description: "settings.terminalColorsDescription" },
   { id: "glassBackdrop", kind: "custom", keys: ["glassBackdrop"], layout: "stacked",
     section: "appearance", topic: "theme", block: "glass", label: "glass.backdrop", description: "glass.hint" },
   ...(["glassTransparency", "glassBlur", "glassShine", "glassDepth"] as const).map(key =>

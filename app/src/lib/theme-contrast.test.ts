@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { contrast } from "@/test/contrast";
 import { MODES as TOKEN_MODES, WHITE, mix, tint, token, type Mode } from "@/test/theme-tokens";
+import { PALETTES, PALETTE_NAMES } from "@/lib/palettes";
+import { themeProblems } from "@/lib/theme-check";
 import { ACCENTS, PRESETS, type Preset } from "@/lib/user-settings";
 
 // O vitest roda com a raiz em `app/`.
@@ -142,4 +144,13 @@ test.each(TOKEN_MODES)("no modo %s, o texto passa de 4,5:1 nas teclas das formas
     }
   }
   expect(low).toEqual([]);
+});
+
+test("as paletas do app têm contraste com os fundos do tema de onde saíram", () => {
+  const names = { background: "ui-background", foreground: "ui-foreground", muted: "ui-muted", "muted-foreground": "ui-muted-foreground", border: "ui-border",
+    input: "ui-input", surface: "av-surface", primary: "av-preset-primary", "primary-foreground": "av-preset-primary-foreground", ring: "av-preset-ring" };
+  for (const palette of PALETTE_NAMES) {
+    const colors = Object.fromEntries(Object.entries(names).map(([name, variable]) => [name, [token(palette, variable, 0)!, token(palette, variable, 1)!] as const]));
+    expect(themeProblems({ colors, ...PALETTES[palette] }).filter(({ part }) => part !== "colors"), palette).toEqual([]);
+  }
 });
