@@ -18,7 +18,7 @@ export function itemTitle(task: Partial<Pick<Task, "source" | "parent_id">>): st
 }
 
 /** A revisão de um passo de workflow: o daemon a nomeia em português, e a tela diz no idioma dela. */
-const REVIEW_META = "workflow-run.review";
+export const REVIEW_META = "workflow-run.review";
 const ownTitle = (task: Named) => {
   const title = task.title?.trim();
   return title && task.meta?.[REVIEW_META] ? title.replace(": revisão de ", `: ${i18next.t("workflows.review.titleOf")} `) : title;

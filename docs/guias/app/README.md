@@ -270,7 +270,8 @@ A caixa de entrada do cabeçalho reúne o que espera por você, das tarefas, dos
 colorido conta o que pede ação (respostas e falhas) e fica vermelho com uma falha ou uma entrega retida. O número cinza
 conta as revisões. Com um espaço de trabalho escolhido, valem só os projetos dele. Enquanto as listas carregam, ou se uma delas falha, a
 caixa diz isso em vez de mostrar que nada espera você. As tarefas de [outras máquinas](tarefa.md#tarefa-em-outra-máquina) ficam fora dos
-números: uma linha no alto da caixa diz quantas esperam você e leva a elas.
+números: uma linha no alto da caixa diz quantas esperam você e leva a elas. A de um [passo de workflow](workflows.md#rodar-um-passo-em-outra-máquina)
+conta como a execução dela, que entra em **Responder** quando o agent de lá pergunta.
 
 A lista tem três partes:
 

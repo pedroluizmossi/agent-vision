@@ -19,7 +19,7 @@ import { dateTimeShort } from "@/lib/format";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { useNoticePlace } from "@/lib/notice-open";
 import { pointerFocusProps } from "@/lib/pointer-focus";
-import { canCancelRemote, lastKnown, onlyCopy, remoteAgent, remoteBlock, remoteRunning, remoteState, taskOf } from "@/lib/remote-tasks";
+import { canCancelRemote, lastKnown, onlyCopy, remoteAgent, remoteBlock, remoteRunning, remoteState, remoteStep, taskOf } from "@/lib/remote-tasks";
 import { taskHeading } from "@/lib/task-name";
 import { createTranscript, updateTranscript, userHistory, withPartial, type TranscriptMessage } from "@/lib/transcript";
 import { isSettled, succeeded, type RemoteTask } from "@/api";
@@ -27,6 +27,7 @@ import { ConversationHeader } from "@/components/ConversationHeader";
 import { TaskCli, TaskFace, TaskFaceLine } from "@/components/TaskFace";
 import { Transcript, type TaskResult } from "@/components/Transcript";
 import { TranscriptLevelMenu } from "@/components/TranscriptLevelMenu";
+import { RemoteOriginBadge } from "@/components/workflows/WorkflowOrigin";
 import { RemoteComposer } from "./RemoteComposer";
 import { RemotePublish } from "./RemotePublish";
 import { RemoteReviewDialog } from "./RemoteReviewDialog";
@@ -67,6 +68,7 @@ function Conversation({ remote }: { remote: RemoteTask }) {
   const pullUrl = pull && externalHttpsUrl(pull.url)?.href;
   const worktree = remote.task?.worktree;
   const cancelBlock = remoteBlock(remote, "cancel");
+  const origin = remoteStep(remote);
 
   return (
     <RemoteConversation value={act.mutateAsync}>
@@ -80,6 +82,7 @@ function Conversation({ remote }: { remote: RemoteTask }) {
             <span className="border-line text-fg inline-flex min-w-0 items-center gap-1 rounded-pill border px-2 py-px text-xs font-medium">
               <MonitorIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" /><span className="sr-only">{t("machines.machine")}: </span><span className="truncate">{remote.machine_name}</span>
             </span>
+            {origin && <RemoteOriginBadge run={origin.run} />}
             <span className="text-muted-fg flex min-w-0 flex-wrap items-center gap-x-2 text-xs">
               <span className="truncate">{remote.project_name}</span>
               <span>{t(`delegate.autonomy.${task.autonomy}`)}</span>

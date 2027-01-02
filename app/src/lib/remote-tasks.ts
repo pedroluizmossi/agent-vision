@@ -1,8 +1,15 @@
 // As tarefas de outra máquina (ADR 0126), só as regras: em que pé está cada uma, o que dá para pedir agora e por que não.
 // A máquina confere tudo de novo; aqui é para a tela não oferecer o que ela recusaria.
 import { isIdle, isSettled, type AgentKind, type QueuedMessage, type TaskEvent, type RemoteAction, type RemotePermission, type RemoteTask, type Task } from "@/api";
+import { questionsForUser } from "./asked-question";
 
 export type RemoteActionType = RemoteAction["type"];
+
+/** As permissões de um projeto, na ordem em que aparecem. */
+export const REMOTE_PERMISSIONS: readonly RemotePermission[] = ["talk", "review", "worktree", "publish", "code"];
+
+/** O passo de workflow que pediu a tarefa (`step` é o passo ou o item do laço). Um daemon que não diz isso a mostra como uma tarefa qualquer. */
+export const remoteStep = (remote: RemoteTask) => (remote as RemoteTask & { workflow?: { run: string; step: string } }).workflow;
 
 /** A permissão que cada ação pede; as que faltam vêm com a liberação do projeto (`RemoteAction::needs`). */
 const NEEDS: Partial<Record<RemoteActionType, RemotePermission>> = {
@@ -104,6 +111,16 @@ export function queuedThere(remote: RemoteTask, events: readonly TaskEvent[]): Q
   return queue.filter((item) =>
     !take(read, (event) => event.text === item.text && Date.parse(event.ts) >= Date.parse(item.created_at)) && !take(sent, (text) => text === item.text));
 }
+
+/** As perguntas que ainda faltam responder. A resposta que já saiu daqui e espera a máquina não é pedida de novo. */
+export function questionsThere(remote: RemoteTask) {
+  const answered = new Set(remote.pending.flatMap(({ action, error }) => (action.type === "answer" && !error ? [action.number] : [])));
+  return questionsForUser(taskOf(remote)).filter((question) => question.number == null || !answered.has(question.number));
+}
+
+/** A máquina ainda não disse que parou: a tarefa pode estar rodando lá. */
+export const mayStillRun = (remote: RemoteTask) =>
+  remote.delivery !== "rejected" && remote.delivery !== "cancelled" && !(remote.task && isSettled(remote.task.status));
 
 /** O que se sabe de uma máquina vale até aqui: a última confirmação ou, sem nenhuma, o pedido. */
 export const lastKnown = (remote: RemoteTask) => remote.confirmed_at ?? remote.created_at;

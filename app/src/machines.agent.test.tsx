@@ -24,12 +24,12 @@ async function openMachines() {
 test("a lista mostra o contato e o que cada máquina libera, e remover pede confirmação", async () => {
   const daemon = fakeDaemon({
     "GET /machines": overview({ machines: [machine({ connected: false })] }), [`DELETE /machines/${MACHINE}`]: null,
-    [`GET /machines/${MACHINE}/catalog`]: { machine_id: MACHINE, online: false, fetched_at: "2026-12-30T10:00:00Z", catalog: { agents: [], presets: [], projects: [{ id: "p", name: "site", git: true, permissions: ["talk"], full: false }] } },
+    [`GET /machines/${MACHINE}/catalog`]: { machine_id: MACHINE, online: false, fetched_at: "2026-12-30T10:00:00Z", catalog: { agents: [], presets: [], projects: [{ id: "p", name: "site", git: true, permissions: ["talk", "code"], full: false }] } },
   });
   const panel = await openMachines();
   expect(panel.getByText(/sem contato desde/)).toBeTruthy();
   const shared = within(await panel.findByRole("list", { name: "O que servidor libera" }));
-  expect(shared.getByText(/conversar · só leitura/)).toBeTruthy();
+  expect(shared.getByText(/conversar · trocar commits · só leitura/)).toBeTruthy();
   fireEvent.click(panel.getByRole("button", { name: /Remover servidor/ }));
   const confirm = within(await screen.findByRole("alertdialog", { name: "Remover servidor?" }));
   expect(daemon.sent("DELETE", `/machines/${MACHINE}`)).toHaveLength(0);
@@ -91,6 +91,14 @@ test("na máquina, liberar um projeto e aceitar acesso total avisam antes; retir
   expect(daemon.sent("PUT", path)).toHaveLength(2);
   fireEvent.click(full.getByRole("button", { name: "Aceitar acesso total" }));
   await waitFor(() => expect(daemon.sent("PUT", path).at(-1)?.body).toEqual({ permissions: ["talk"], full: true }));
+
+  // Trocar commits diz, antes do clique, o que o central passa a ler.
+  await waitFor(() => expect(panel.getByRole("checkbox", { name: "aceitar acesso total" }).getAttribute("aria-checked")).toBe("true"));
+  const code = panel.getByRole("checkbox", { name: "trocar commits" });
+  expect(document.getElementById(code.getAttribute("aria-describedby")!)?.textContent).toMatch(/mesa passa a poder ler todo o histórico do git deste projeto/);
+  await waitFor(() => expect(code.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(code);
+  await waitFor(() => expect(daemon.sent("PUT", path).at(-1)?.body).toEqual({ permissions: ["talk", "code"], full: true }));
 
   await waitFor(() => expect(panel.getByRole("switch", { name: "Liberar site" })).toHaveProperty("disabled", false));
   fireEvent.click(panel.getByRole("switch", { name: "Liberar site" }));

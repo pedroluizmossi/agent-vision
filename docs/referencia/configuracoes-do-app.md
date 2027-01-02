@@ -583,7 +583,8 @@ Em **Extensões → Máquinas**, sem preferências do app. Ver [Outras máquinas
   libera. **Gerar convite** mostra o comando uma única vez, com **Copiar** e a hora em que vence. **Remover** pede confirmação.
   Com `AV_MACHINES_ADDR` vazia, a página explica como ligar.
 - **Este computador atende …** aparece quando ele próprio é a máquina de outro. Cada projeto tem uma chave para liberar e, liberado, as permissões
-  **conversar**, **ver o diff**, **mesclar e descartar**, **publicar pull request** e **aceitar acesso total**, todas desligadas no começo.
+  **conversar**, **ver o diff**, **mesclar e descartar**, **publicar pull request**, **trocar commits** e **aceitar acesso total**, todas desligadas no começo.
+  **Trocar commits** serve aos [passos de workflow](../guias/app/workflows.md#rodar-um-passo-em-outra-máquina): o outro computador passa a poder ler todo o histórico do git do projeto.
   Liberar um projeto e aceitar acesso total pedem confirmação: a conversa e os caminhos das pastas do projeto e da worktree passam a sair daqui, e o acesso total roda com o acesso da sua conta, sem sandbox.
 
 ## Segurança

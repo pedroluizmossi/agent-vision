@@ -30,6 +30,7 @@ embaixo dele no mesmo aviso.
 
 Uma tarefa de [outra máquina](tarefa.md#tarefa-em-outra-máquina) avisa pelas mesmas opções, com o nome da máquina: quando termina, falha, pergunta,
 pede permissão ou é recusada. O que aconteceu com o app fechado não gera aviso ao abri-lo, e uma ligação que cai e volta não repete nenhum.
+Num [passo de workflow](workflows.md#rodar-um-passo-em-outra-máquina) só a pergunta e o pedido de permissão avisam: o fim quem conta é a execução.
 Quando muitos fins se juntam num aviso só e um deles é de outra máquina, **Ver tarefas** abre [Todas as tarefas](tarefas.md#todas-as-tarefas), onde
 as de lá aparecem.
 

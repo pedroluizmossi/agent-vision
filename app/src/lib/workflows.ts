@@ -12,6 +12,7 @@ export const OPEN_RUNS = { open: true };
 /** A `meta` com que o daemon marca a tarefa de um passo: a execução, o passo e o workflow. */
 export const WORKFLOW_RUN_META = "workflow-run.id";
 export const WORKFLOW_NAME_META = "workflow-run.name";
+export const WORKFLOW_STEP_META = "workflow-run.step";
 
 export const workflowTitle = (w: Pick<WorkflowInfo, "name" | "title">) => w.title?.trim() || w.name;
 export const runTitle = (run: Pick<WorkflowRun, "workflow" | "title">) => run.title?.trim() || run.workflow;

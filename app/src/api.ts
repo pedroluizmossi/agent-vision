@@ -358,7 +358,7 @@ export type {
   TriggerEvent,
 };
 export type { Job, JobProgress, JobStatus, UsageAttempt };
-export type { Catalog, CatalogAgent, MachineCatalog, PendingAction, ProjectGrant, RemoteAction, RemoteDelivery, RemotePermission, RemoteReview, RemoteSpec, RemoteTask, SharedProject } from "@/bindings/core";
+export type { Catalog, CatalogAgent, MachineCatalog, PendingAction, ProjectGrant, RemoteAction, RemoteDelivery, RemotePermission, RemoteReview, RemoteSpec, RemoteTask, SharedProject, StepRemote, StepRemotePhase } from "@/bindings/core";
 
 export type {
   AccountInfo,

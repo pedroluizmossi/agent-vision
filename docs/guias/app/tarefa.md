@@ -748,7 +748,7 @@ Para desligar a detecção, use `AV_CONVERSATION_LINKS=0` ([Ambiente](../../refe
 
 A conversa de uma tarefa que roda em [outra máquina](../outras-maquinas.md) abre pela barra lateral, no grupo com o nome da máquina, ou
 por [Todas as tarefas](tarefas.md#todas-as-tarefas). O cabeçalho diz a máquina, o projeto e a hora da última confirmação. O que se lê é uma cópia guardada aqui,
-que continua à vista com a máquina desligada.
+que continua à vista com a máquina desligada. Se ela é um [passo de workflow](workflows.md#rodar-um-passo-em-outra-máquina), o selo do cabeçalho volta para a execução.
 
 | Estado | O que quer dizer | O que fazer |
 | --- | --- | --- |

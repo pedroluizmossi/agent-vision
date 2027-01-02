@@ -1,8 +1,9 @@
 // Workflows: a biblioteca e as execuções. O daemon avisa pelo barramento quando um arquivo ou uma execução muda
 // (`realtime.ts` relê o que mudou), então nada aqui consulta de tempos em tempos.
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type WorkflowDecision, type WorkflowRunDetail, type WorkflowRunQuery } from "@/api";
-import { WORKFLOWS_KEY, WORKFLOW_RUNS_KEY } from "@/lib/workflows";
+import { api, type StepRemote, type Task, type WorkflowDecision, type WorkflowRunDetail, type WorkflowRunQuery } from "@/api";
+import { REVIEW_META } from "@/lib/task-name";
+import { WORKFLOWS_KEY, WORKFLOW_RUNS_KEY, WORKFLOW_RUN_META, WORKFLOW_STEP_META } from "@/lib/workflows";
 
 export const workflowKeys = {
   list: [...WORKFLOWS_KEY, "list"] as const,
@@ -43,6 +44,19 @@ export const useWorkflowRuns = (query: WorkflowRunQuery = {}, enabled = true) =>
 
 export const useWorkflowRun = (id: string) =>
   useQuery({ queryKey: workflowKeys.run(id), queryFn: () => api.workflowRun(id), retry: false });
+
+/**
+ * A parte de outra máquina no passo de que a tarefa é, se ela só guarda o trabalho feito lá: nasce sem sessão, e não se conversa com ela
+ * (ADR 0127). `undefined`: a execução ainda não respondeu. `null`: é uma tarefa como as outras, ou a de quem revisa.
+ */
+export function useKeptWork(task: Pick<Task, "meta" | "session_id">): StepRemote | null | undefined {
+  const run = task.meta?.[WORKFLOW_RUN_META];
+  const mayKeep = !!run && !task.session_id && !task.meta?.[REVIEW_META];
+  const { data, isPending } = useQuery({ queryKey: workflowKeys.run(run ?? ""), queryFn: () => api.workflowRun(run!), retry: false, enabled: mayKeep });
+  if (!mayKeep) return null;
+  if (isPending) return undefined;
+  return data?.steps.find((step) => step.step === task.meta?.[WORKFLOW_STEP_META])?.remote ?? null;
+}
 
 export function useCreateWorkflow() {
   const qc = useQueryClient();

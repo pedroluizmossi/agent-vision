@@ -12,18 +12,17 @@ import { toast } from "@ui-sdk/react/toast";
 import {
   AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
 } from "@ui-sdk/react/alert-dialog";
-import type { CentralInfo, MachineInfo, MachinesOverview, ProjectGrant, RemotePermission, SharedProject } from "@/api";
+import type { CentralInfo, MachineInfo, MachinesOverview, ProjectGrant, SharedProject } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { useInviteMachine, useMachineCatalog, useMachineGrants, useMachines, useProjects, useRemoveMachine, useSetMachineGrant } from "@/lib/daemon";
 import { dateTimeShort, timeOfDay } from "@/lib/format";
+import { REMOTE_PERMISSIONS } from "@/lib/remote-tasks";
 import { useContact } from "@/components/delegate/RemoteSection";
 import { Confirm } from "@/components/ReviewDialog";
 import { CopyButton } from "@/components/CopyButton";
 import { SettingLine, SettingsGroup } from "./SettingsGroup";
-
-const PERMISSIONS: readonly RemotePermission[] = ["talk", "review", "worktree", "publish"];
 
 /** As máquinas ligadas a este computador e, se ele próprio é a máquina de outro, o que libera para lá. */
 export function MachinesPanel() {
@@ -130,7 +129,7 @@ function MachineLine({ machine }: { machine: MachineInfo }) {
 }
 
 const sharedText = (project: SharedProject, t: (key: string) => string) =>
-  [t("machines.permission.base"), ...PERMISSIONS.filter((p) => project.permissions.includes(p)).map((p) => t(`machines.permission.${p}`)), t(project.full ? "machines.full.on" : "machines.full.off")].join(" · ");
+  [t("machines.permission.base"), ...REMOTE_PERMISSIONS.filter((p) => project.permissions.includes(p)).map((p) => t(`machines.permission.${p}`)), t(project.full ? "machines.full.on" : "machines.full.off")].join(" · ");
 
 function Central({ central }: { central: CentralInfo }) {
   const { t } = useTranslation();
@@ -160,6 +159,7 @@ function GrantLine({ project, central, grant }: { project: { id: string; name: s
   /** O que pede confirmação antes: a conversa passa a sair daqui, ou o agent passa a ter o acesso da conta. */
   const [asking, setAsking] = useState<"share" | "full" | null>(null);
   const label = useId();
+  const codeHint = useId();
   const put = (next: Omit<ProjectGrant, "project_id"> | null) =>
     save.mutate({ project: project.id, grant: next }, { onError: (e) => toast.error(t("machines.grantError"), { description: e.message }) });
   const held = { permissions: grant?.permissions ?? [], full: grant?.full ?? false };
@@ -167,10 +167,10 @@ function GrantLine({ project, central, grant }: { project: { id: string; name: s
     <SettingLine inline label={<span id={label}>{project.name}</span>} hint={t(grant ? "machines.grant.on" : "machines.grant.off")} detail={<>
       {grant && (
         <div role="group" aria-labelledby={label} className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm">
-          {PERMISSIONS.map((permission) => (
+          {REMOTE_PERMISSIONS.map((permission) => (
             <label key={permission} className="inline-flex items-center gap-1.5">
-              <Checkbox checked={held.permissions.includes(permission)} disabled={save.isPending}
-                onCheckedChange={(on) => put({ ...held, permissions: PERMISSIONS.filter((p) => (p === permission ? on === true : held.permissions.includes(p))) })}>
+              <Checkbox checked={held.permissions.includes(permission)} disabled={save.isPending} aria-describedby={permission === "code" ? codeHint : undefined}
+                onCheckedChange={(on) => put({ ...held, permissions: REMOTE_PERMISSIONS.filter((p) => (p === permission ? on === true : held.permissions.includes(p))) })}>
                 <CheckboxIndicator><CheckIcon aria-hidden /></CheckboxIndicator>
               </Checkbox>
               {t(`machines.permission.${permission}`)}
@@ -184,6 +184,7 @@ function GrantLine({ project, central, grant }: { project: { id: string; name: s
           </label>
         </div>
       )}
+      {grant && <p id={codeHint} className="text-muted-fg text-xs">{t("machines.permission.codeHint", { central })}</p>}
       <AlertDialog open={asking !== null} onOpenChange={(open, details) => {
         if (open) return;
         if (details.returnValue === "confirm") put(asking === "full" ? { ...held, full: true } : held);

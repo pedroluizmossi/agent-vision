@@ -15,6 +15,7 @@ import { useDismissedAttention } from "@/lib/dismissed-attention";
 import { count } from "@/lib/format";
 import { attentionTaskKey, attentionTaskStamp, isTaskDismissed } from "@/lib/home-tasks";
 import { projectOf } from "@/lib/projects";
+import { remoteStep } from "@/lib/remote-tasks";
 import { useScope } from "@/lib/workspaces";
 import { OPEN_RUNS, WORKFLOW_RUN_META } from "@/lib/workflows";
 import { RemoteWaiting, useRemoteWaiting } from "@/components/remote/RemoteWaiting";
@@ -54,7 +55,10 @@ export function AttentionButton() {
   const { data: projects = NO_PROJECTS } = useProjects();
   const { data: elsewhere = NO_REMOTES } = useRemoteWaiting();
   const [dismissed, setDismissed] = useDismissedAttention();
-  const waiting = openRuns.filter((run) => run.status === "waiting_human" && scope.includes(run.project));
+  // A tarefa de outra máquina que pergunta por um passo conta como a execução dela, que é onde se responde.
+  const asking = new Set(elsewhere.map((remote) => remoteStep(remote)?.run));
+  const waiting = openRuns.filter((run) => (run.status === "waiting_human" || asking.has(run.id)) && scope.includes(run.project));
+  const others = elsewhere.filter((remote) => !waiting.some((run) => run.id === remoteStep(remote)?.run));
 
   const inScope = useCallback((task: Task) => includes(projectOf(task.origin_dir ?? task.cwd, projects)?.id), [includes, projects]);
   const known = useMemo(
@@ -123,8 +127,8 @@ export function AttentionButton() {
         <PopoverTitle className="px-1">{t("attention.title")}</PopoverTitle>
         {unread && <p role="alert" className="text-failed px-1 text-xs wrap-anywhere">{t("attention.error", { message: unread.message })}</p>}
         {runsQuery.isLoadingError && <p role="alert" className="text-failed px-1 text-xs wrap-anywhere">{t("attention.workflowsError", { message: runsQuery.error.message })}</p>}
-        <RemoteWaiting remotes={elsewhere} onOpen={() => setOpen(false)} />
-        {total === 0 ? !unread && !elsewhere.length && (
+        <RemoteWaiting remotes={others} onOpen={() => setOpen(false)} />
+        {total === 0 ? !unread && !others.length && (
           <p role={loading ? "status" : undefined} className={cx("text-muted-fg px-1 py-2 text-xs", loading && "av-shimmer")}>
             {t(loading ? "attention.loading" : "attention.empty")}
           </p>
