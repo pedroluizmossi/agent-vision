@@ -505,7 +505,8 @@ Quando o agent monta uma lista de passos (a `update_plan` do agent-vision no Cla
 Codex, o `todo` do Oh My Pi, o `update_steps` do Antigravity), ela aparece numa faixa acima do campo: **Plano · 2 de 5 feitos**, com o passo em andamento quando está recolhida. Clicar abre a
 lista, que rola quando é longa e já começa no passo de agora. Os passos feitos no começo viram uma linha, como **15 passos feitos**; clicar nela mostra todos. Recolher ou
 abrir o plano com o agent trabalhando vale para as outras conversas também (**Plano do agent aberto**, em Configurações → Conversa → Mensagens). O passo muda assim que o agent pede, mesmo que a chamada ainda espere um comando acabar. O plano sai do log da
-tarefa, então vale também para conversas antigas.
+tarefa, então vale também para conversas antigas. A mesma preferência decide se a caixa de trabalhos da conversa do
+[Assistente](assistente.md#ao-lado-de-qualquer-tela) começa aberta fora do painel estreito, e abrir uma das duas recolhe a outra.
 
 O agent às vezes termina o trabalho sem marcar os passos. Por isso a faixa sai de cena sozinha:
 

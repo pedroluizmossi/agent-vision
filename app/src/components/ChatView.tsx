@@ -235,6 +235,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate, f
       {archived ? <ClosedNotice reopen={task} /> : !field ? <p className="text-muted-fg px-3 pt-2 pb-3 text-center text-xs">{t("live.chat.beside")}</p> : <Composer
         task={task}
         compact={!!compact}
+        works={compact !== "card"}
         startup={chat.startup}
         line={turnLine}
         history={chat.history}

@@ -325,7 +325,7 @@ chaves com o prefixo `av.`:
 | `lib/pane-zoom.ts` | `av.zoom` | O tamanho de cada tela e janela, de 50% a 300%, guardado por tela ou janela. |
 | `lib/opening-lines.ts` | `av.opening` | Só no app desktop: a posição e as bordas do cabeçalho, das faixas e dos painéis, para as linhas deles se desenharem na próxima abertura. |
 | `lib/slash-commands.ts` | `av.commands.recent` | Os últimos comandos escolhidos no menu `/`, por CLI. |
-| `lib/dismissed-attention.ts` | `av.attention.dismissed` | O que você dispensou de **Sua atenção** e de **Aguardando você**, com o estado de cada item na hora. |
+| `lib/dismissed-attention.ts` | `av.attention.dismissed` | O que você dispensou de **Sua atenção**, de **Aguardando você** e das falhas na caixa de trabalhos da conversa (`workflow:<id>`), com o estado de cada item na hora. |
 | `components/HelpPanel.tsx` | `av.help.screen` | Se a mensagem da janela Assistente leva a tela atual. |
 | `lib/assistant-news.ts` | `av.help.chat`, `av.help.seen` | A conversa aberta na janela Assistente e até onde você a viu, para a marca do botão. |
 | `lib/tool-windows.ts` | `av.layout.windows` | Cópia, nesta janela, do lugar dos ícones das faixas (lado, ordem e modo, compartilhado pelo daemon), mais o que está aberto e a tela cheia, que são de cada janela. |

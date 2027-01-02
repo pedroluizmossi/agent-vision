@@ -2,7 +2,7 @@ import { AssistantActions } from "./AssistantActions";
 import { AssistantLine } from "./AssistantLine";
 import { canResume } from "@/lib/bulk";
 import { assistantMention, isAssistantConversation, isDirectOrchestration, showsAssistantActions } from "@/lib/assistant";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { UIMessage } from "@tanstack/ai";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
@@ -45,6 +45,7 @@ import { useSubagentScope } from "./SubagentScope";
 import type { TurnStatus } from "@/lib/turn-status";
 import { PermissionCard } from "./PermissionCard";
 import { PlanBox } from "./PlanBox";
+import { ConversationWorks } from "./ConversationWorks";
 import { modelSwitchRereads, taskCacheTtl } from "@/lib/prompt-cache";
 import { useWarmOnTyping } from "@/lib/warm";
 import { cx } from "@/lib/cx";
@@ -99,6 +100,7 @@ export function Composer({
   continuing: continuation = null,
   onContinuingChange,
   answering: opened,
+  works = true,
 }: {
   task: Task;
   /** Numa janela estreita (o painel do assistente). */
@@ -122,10 +124,12 @@ export function Composer({
   onContinuingChange?: (next: BotContinuation | null) => void;
   /** A pergunta pela qual um aviso abriu a conversa: o campo a responde e ganha o foco. `null`: a do fim do turno. */
   answering?: { number: number | null };
+  /** A caixa dos trabalhos da conversa; o cartão do Ao vivo fica sem ela. */
+  works?: boolean;
 }) {
   const { t } = useTranslation();
   const running = !isIdle(task.status);
-  const { messageDuringTurn, companion, voiceInput } = useUserSettings();
+  const { messageDuringTurn, companion, voiceInput, planOpen } = useUserSettings();
   const enters = messageDuringTurn === "enter";
   const { text, setText } = useTaskDraft(task);
   const scope = taskDraftScope(task.id);
@@ -151,6 +155,17 @@ export function Composer({
     [messages, task, tree],
   );
   const shownPlan = visiblePlan(plan, task, running);
+  // A caixa dos trabalhos começa aberta fora do painel estreito e longe do plano; a escolha vale para esta conversa.
+  const [worksChoice, setWorksChoice] = useState<{ task: string; open: boolean | null }>({ task: task.id, open: null });
+  // Só uma caixa que está na tela recolhe o plano: sem trabalho, `covered` volta a ser falso.
+  const [worksPresence, setWorksPresence] = useState<{ task: string; present: boolean }>({ task: task.id, present: false });
+  const hasWorks = worksPresence.task === task.id && worksPresence.present;
+  const onWorksPresence = useCallback((present: boolean) => {
+    setWorksPresence((prev) => (prev.task === task.id && prev.present === present ? prev : { task: task.id, present }));
+  }, [task.id]);
+  const pickedWorks = worksChoice.task === task.id ? worksChoice.open : null;
+  const worksOpen = works && (pickedWorks ?? (planOpen && !compact && !shownPlan));
+  const setWorks = (next: boolean) => setWorksChoice({ task: task.id, open: next });
   const wrapUp = currentWrapUp(task, running);
   // O texto atual, lido depois de um `await`: o do render do clique perderia o que foi digitado enquanto isso.
   const textRef = useRef(text);
@@ -394,11 +409,14 @@ export function Composer({
       <div className={cx("mx-auto flex min-h-0 w-full max-w-4xl flex-col gap-2 *:shrink-0", columnWidth != null && "px-4 md:px-8")}>
         {startup && <StartupHelp key={`startup-${task.id}`} agent={task.agent} startup={startup} />}
         {shownPlan && <PlanBox key={task.id} plan={shownPlan} running={running} task={task}
+          covered={worksOpen && hasWorks} onOpen={() => setWorks(false)}
           onDismissed={() => formRef.current?.querySelector("textarea")?.focus()}>{statusLine}</PlanBox>}
         {showsAssistantActions(task) && <AssistantActions task={task} prepare={(draft = t("orch.recover")) => {
           if (!textRef.current.includes(draft)) appendText(draft);
           requestAnimationFrame(() => formRef.current?.querySelector("textarea")?.focus());
         }} />}
+        {works && <ConversationWorks task={task} open={worksOpen} onOpenChange={setWorks} onPresenceChange={onWorksPresence}
+          onDismissed={() => requestAnimationFrame(() => formRef.current?.querySelector<HTMLTextAreaElement>(".av-message-box textarea")?.focus())} />}
         <QueueList task={task} onEdit={takeBack} />
         {toAssistant != null && !mentioned && !blocked && (
           <p className="text-muted-fg text-xs">{t("assistant.mention.asks")}</p>

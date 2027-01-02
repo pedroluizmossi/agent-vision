@@ -870,7 +870,7 @@ responder uma confirmação são só do token mestre. O plugin roda com o teto d
 | POST | `/api/workflow-check` | `{source, name?}` → os problemas do texto, sem gravar. |
 | GET | `/api/workflow-templates` | Os modelos de partida; `language=pt` (padrão) ou `en`. |
 | GET | `/api/workflow-tools` | As ferramentas de plugin que um passo pode chamar e, em `skipped`, o que ficou de fora e por quê. `project` filtra pelo projeto. Sobe os plugins parados. |
-| GET | `/api/workflow-runs` | As execuções, mais recentes primeiro, com o andamento e sem o YAML. Filtros: `project`, `status`, `open=true` (só as que não acabaram), `origin` (o id do agendamento ou bot que pediu) e `limit` (até 500). |
+| GET | `/api/workflow-runs` | As execuções, mais recentes primeiro, com o andamento e sem o YAML. Filtros: `project`, `status`, `open=true` (só as que não acabaram), `origin` (o id do agendamento, do bot ou da conversa do Assistente que pediu) e `limit` (até 500). |
 | GET | `/api/workflow-runs/{id}` | `{run, steps, usage?}`: a execução, com o YAML que rodou, cada passo e o que cada um gastou (custo, equivalente em API e tokens). Uma tarefa apagada sai da conta. |
 | POST | `/api/workflow-runs/{id}/cancel` | Cancela. `409` se já acabou. |
 | POST | `/api/workflow-runs/{id}/resume` | Uma execução nova, que aproveita os passos que terminaram bem (`201`). |
