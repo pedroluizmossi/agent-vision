@@ -788,7 +788,7 @@ pub struct AgentStep {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree: Option<bool>,
     /// A máquina em que o passo roda (nome, id ou o começo dele), ou uma entrada que a diga (`{{ inputs.maquina }}`). Sem o campo ou vazio, roda
-    /// aqui ([ADR 0127]).
+    /// aqui ([ADR 0128]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub machine: Option<String>,
     /// O projeto de lá, se o nome não é o mesmo daqui. Aceita uma entrada, como `machine`.
@@ -808,7 +808,7 @@ impl AgentStep {
         self.machine.as_deref().map(str::trim).filter(|machine| !machine.is_empty())
     }
 
-    /// O passo escreve em outra máquina: o trabalho dele fica sempre numa worktree, e nunca na pasta do projeto (ADR 0127).
+    /// O passo escreve em outra máquina: o trabalho dele fica sempre numa worktree, e nunca na pasta do projeto (ADR 0128).
     pub fn writes_away(&self) -> bool {
         self.machine().is_some() && self.permission > Permission::ReadOnly
     }

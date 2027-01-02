@@ -95,6 +95,7 @@
 mod accounts;
 mod agent_helpers;
 pub use agent_helpers::{AgentHelpers, AgentHelpersPatch};
+mod app_settings;
 mod avatars;
 pub mod awake;
 mod bots;
@@ -131,6 +132,7 @@ mod preferences;
 mod presets;
 mod problems;
 mod project_clone;
+mod remote_code;
 mod remote_inbox;
 pub use remote_inbox::{NamedGrant, Refusal};
 mod projects;
@@ -383,6 +385,10 @@ struct Inner {
     attachments_dir: std::sync::RwLock<PathBuf>,
     /// Imagens enviadas para avatar de preset ou bot ([`avatars`]).
     avatars_dir: std::sync::RwLock<PathBuf>,
+    /// A foto de fundo do app ([`app_settings`]).
+    app_wallpaper_dir: std::sync::RwLock<PathBuf>,
+    /// Uma mudança das preferências da interface ou da foto por vez ([`app_settings`]).
+    saving_app_settings: Mutex<()>,
     /// Listar modelos abre a CLI (o Claude Code sobe inteiro); o catálogo muda pouco.
     models: TtlCache<(AgentKind, Option<String>), Vec<crate::ModelInfo>>,
     /// `<cli> --version`: abrir a CLI demora e a versão muda raramente.
@@ -447,6 +453,8 @@ struct Inner {
     limits_dir: OnceLock<PathBuf>,
     /// As ações de um central em andamento ([`remote_inbox`]).
     inbox_running: remote_inbox::Running,
+    /// Os commits que o central manda e busca ([`remote_code`]).
+    code: remote_code::Transfers,
     grants_epoch: std::sync::atomic::AtomicU64,
     /// Uma passada do indexador por vez.
     scan_lock: tokio::sync::Mutex<()>,
@@ -920,6 +928,10 @@ impl Manager {
                 avatars_dir: std::sync::RwLock::new(
                     std::env::temp_dir().join(format!("agent-vision-avatars-{}", Uuid::new_v4())),
                 ),
+                app_wallpaper_dir: std::sync::RwLock::new(
+                    std::env::temp_dir().join(format!("agent-vision-app-wallpaper-{}", Uuid::new_v4())),
+                ),
+                saving_app_settings: Mutex::default(),
                 worktrees,
                 models: TtlCache::new(MODELS_TTL),
                 versions: TtlCache::new(MODELS_TTL),
@@ -952,6 +964,7 @@ impl Manager {
                 claude_labels: Default::default(),
                 limits_dir: OnceLock::new(),
                 inbox_running: Default::default(),
+                code: Default::default(),
                 grants_epoch: Default::default(),
                 scan_lock: tokio::sync::Mutex::new(()),
                 session_lifecycle: Default::default(),
@@ -997,6 +1010,7 @@ impl Manager {
         manager.set_avatars_dir(db_path.parent().unwrap_or(Path::new(".")).join("avatars"));
         let data = db_path.parent().unwrap_or(Path::new("."));
         let projects = std::env::var("AV_PROJECTS").ok().filter(|d| !d.trim().is_empty());
+        manager.set_app_wallpaper_dir(data.join("app-wallpaper"));
         manager.set_workflows_dir(data.join("workflows"));
         manager.set_clone_dirs(projects.map_or_else(|| data.join("projects"), |d| crate::paths::expand_home(d.trim())), data.join("git"));
         if std::env::var_os("AV_SKILLS_DIR").is_none_or(|d| d.is_empty()) {

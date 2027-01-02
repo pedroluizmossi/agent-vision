@@ -3,7 +3,7 @@ import { asksUser } from "./asked-question";
 import { awaitsPlan } from "./assistant";
 import { waitsPermission } from "./home-tasks";
 import { taskName } from "./task-name";
-import { taskOf } from "./remote-tasks";
+import { remoteStep, taskOf } from "./remote-tasks";
 
 /** O que o usuário responde ou destrava. */
 export type AnswerKind = "permission" | "blocked" | "question";
@@ -20,13 +20,22 @@ export function attentionKind(task: Task): AttentionKind | null {
   return null;
 }
 
+/** Uma tarefa de outra máquina parada à espera de uma resposta ou de uma decisão do usuário, sem contar o que ela deixou pronto. */
+export function remoteAsks(remote: RemoteTask): boolean {
+  if (remote.delivery === "unsure" || remote.pending.some((p) => p.error)) return true;
+  if (remote.pending.length || remote.detached || remote.withheld || remote.delivery !== "accepted") return false;
+  const kind = attentionKind(taskOf(remote));
+  return kind === "permission" || kind === "blocked" || kind === "question";
+}
+
 /**
- * Uma tarefa de outra máquina que espera o usuário. A que já tem um pedido na fila espera a máquina, e a de uma máquina removida, ou de
+ * Uma tarefa de outra máquina que espera o usuário. A de um passo de workflow só espera por uma resposta: a revisão é na tarefa daqui, e a
+ * falha é da execução. A que já tem um pedido na fila espera a máquina, e a de uma máquina removida, ou de
  * um projeto que ela deixou de liberar, é só para ler, a não ser que falte decidir se ela chegou.
  */
 export function remoteWaits(remote: RemoteTask): boolean {
-  if (remote.delivery === "unsure" || remote.pending.some((p) => p.error)) return true;
-  if (remote.pending.length || remote.detached || remote.withheld) return false;
+  if (remoteAsks(remote)) return true;
+  if (remoteStep(remote) || remote.pending.length || remote.detached || remote.withheld) return false;
   return remote.delivery === "rejected" || (remote.delivery === "accepted" && attentionKind(taskOf(remote)) !== null);
 }
 

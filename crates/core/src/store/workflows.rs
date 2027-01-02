@@ -7,7 +7,7 @@
 //! - `workflow_step_runs`: uma linha por (execução, passo). Gravar o mesmo passo de novo substitui a linha: a
 //!   retomada depois de uma queda do daemon nunca duplica o passo. O índice `workflow_step_runs_open` cobre só os passos
 //!   em aberto, que [`Store::workflow_step_using`] lê antes de uma worktree ser mesclada, descartada ou apagada.
-//! - `workflow_remote_tasks` (ADR 0127): de que passo é cada tarefa pedida a outra máquina, também a de uma tentativa ou rodada que já passou:
+//! - `workflow_remote_tasks` (ADR 0128): de que passo é cada tarefa pedida a outra máquina, também a de uma tentativa ou rodada que já passou:
 //!   é por aqui que uma mudança da cópia acha a execução e que o gasto é somado. `spec` é o pedido pronto, gravado com a linha em `sending` e
 //!   apagado quando ele entra na fila: o envio repetido depois de uma queda é idêntico.
 

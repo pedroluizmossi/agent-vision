@@ -8,7 +8,7 @@ import { api, type PluginAction } from "@/api";
 import { usePlugins } from "@/lib/plugins";
 import { useActionHandler } from "@/lib/actions";
 import { useUserSettings } from "@/lib/settings-context";
-import { PLUGIN_WINDOW, isVisible, screenAnchor, toolWindows, useLayout, type Anchor, type PluginHomeId, type PluginWindowId } from "@/lib/tool-windows";
+import { PLUGIN_WINDOW, isVisible, screenAnchor, toolWindows, useLayout, type Anchor, type Layout, type PluginHomeId, type PluginWindowId } from "@/lib/tool-windows";
 import { subscribePluginWindowOpen } from "@/lib/mcp-apps";
 import { count } from "@/lib/format";
 import type { UserSettings } from "@/lib/user-settings";
@@ -22,7 +22,7 @@ export const pluginIcons = {
 /** O lado que a tela pede (`side` no manifesto), onde ela fica até o usuário a mover. */
 const homeOf = (a: PluginAction): PluginHomeId => (a.side === "left" ? "pluginsLeft" : "plugins");
 /** Lida do layout de agora, e não do último desenho: quem acabou de ser movida já conta no lugar novo. */
-const windowOf = (a: PluginScreenEntry): PluginWindowId => PLUGIN_WINDOW[screenAnchor(toolWindows.get(), { key: a.key, home: homeOf(a) })];
+const windowOf = (a: PluginScreenEntry, layout: Layout = toolWindows.get()): PluginWindowId => PLUGIN_WINDOW[screenAnchor(layout, { key: a.key, home: homeOf(a) })];
 /** Muda a tela de lugar. `stripe` e `index` são os de `toolWindows.move`; `open` a mostra no lugar novo. */
 export type PlaceScreen = (anchor: Anchor, options?: { index?: number; stripe?: readonly string[]; open?: boolean }) => void;
 export type PluginStripe = { key: string; home: PluginHomeId; window: PluginWindowId; label: string; icon: LucideIcon; selected: boolean; badge: boolean; show: () => void; hide: () => void;
@@ -95,8 +95,8 @@ export function usePluginWindows({ pluginNav, toolWindowStripes }: UserSettings,
     })), [data, pluginNav, toolWindowStripes, updateSettings]);
   const layout = useLayout();
   const windows = screens.filter((a) => a.window);
-  const at = (id: PluginWindowId) => {
-    const own = windows.filter((a) => windowOf(a) === id);
+  const at = (id: PluginWindowId, where?: Layout) => {
+    const own = windows.filter((a) => windowOf(a, where) === id);
     const among = (keys: string[]) => own.filter((a) => keys.includes(a.key));
     const chosen = among(chosenAt(stored, id));
     // Um layout antigo pode ter a escolha guardada na janela de outra posição.
@@ -138,6 +138,30 @@ export function usePluginWindows({ pluginNav, toolWindowStripes }: UserSettings,
     if (wasOpen && !left.length) toolWindows.hide(from);
     if (open || wasOpen) toolWindows.show(to, { focus: open });
   };
+  /** Os ícones mudaram de lugar em outra janela: o que estava aberto aqui segue aberto no lado novo, a não ser que ele já esteja ocupado. */
+  const follow = (before: Layout) => {
+    const moved = windows.filter((a) => windowOf(a, before) !== windowOf(a));
+    const open = (id: PluginWindowId) => (isVisible(before, id) ? at(id, before).open : []);
+    const arriving = moved.filter((a) => open(windowOf(a, before)).includes(a));
+    if (!arriving.length) return;
+    const chosen: Partial<Record<PluginWindowId, string[]>> = {};
+    const show: PluginWindowId[] = [];
+    const hide: PluginWindowId[] = [];
+    for (const [anchor, id] of Object.entries(PLUGIN_WINDOW) as [Anchor, PluginWindowId][]) {
+      const stayed = open(id).filter((a) => !arriving.includes(a)).map((a) => a.key);
+      const came = arriving.filter((a) => windowOf(a) === id).map((a) => a.key);
+      const taken = toolWindows.get().visible[anchor];
+      if (stayed.length) chosen[id] = stayed;
+      else if (came.length && (!taken || taken === id)) {
+        chosen[id] = came;
+        show.push(id);
+      } else if (taken === id) hide.push(id);
+    }
+    setStored((current) => ({ ...current, ...chosen }));
+    for (const id of hide) toolWindows.hide(id);
+    for (const id of show) toolWindows.show(id);
+  };
+  useEffect(() => toolWindows.onArrived(follow));
   useEffect(() => subscribePluginWindowOpen((pluginId) => {
     const target = windows.find((w) => w.plugin === pluginId);
     if (target) show(target);

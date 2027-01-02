@@ -1,4 +1,4 @@
-//! Workflows com passos em outras máquinas (ADR 0127), com a máquina de mentira de `fake_machine/` e a CLI falsa nos passos daqui.
+//! Workflows com passos em outras máquinas (ADR 0128), com a máquina de mentira de `fake_machine/` e a CLI falsa nos passos daqui.
 //!
 //! A CLI falsa daqui responde os `.txt` da pasta em que roda. Com `GRAVE:<arquivo>=<texto>` no pedido, grava o arquivo. Quem revisa segue o
 //! arquivo `vereditos`, uma linha por turno (`reprova`; sem linha, aprova).
@@ -607,6 +607,15 @@ async fn projeto_fechado_espera_e_maquina_removida_falha() {
     assert_eq!(s.phase(run, "a"), StepRemotePhase::Receiving);
     m.sync_without(&s.mgr, &[id]);
     assert!(s.mgr.code_next(m.source, &Default::default()).unwrap().is_none(), "nem pede o que seria recusado");
+    let mut bus = s.mgr.subscribe();
+    m.sync(&s.mgr);
+    assert!(s.row(run, "a").remote.unwrap().waiting.is_none() && s.mgr.code_next(m.source, &Default::default()).unwrap().is_some());
+    let mut woke = false;
+    while let Ok(message) = bus.try_recv() {
+        woke |= matches!(message, av_core::BusMessage::WorkflowRunChanged { run: changed, .. } if changed == run);
+    }
+    assert!(woke, "liberado de novo, a ligação é acordada para buscar");
+    m.sync_without(&s.mgr, &[id]);
     s.mgr.remove_machine(m.source.machine).unwrap();
     assert!(s.error(run).contains("foi removida"), "{}", s.error(run));
 

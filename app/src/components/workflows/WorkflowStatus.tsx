@@ -37,9 +37,14 @@ export function WorkflowRunStatusBadge({ run }: { run: Pick<WorkflowRun, "status
 }
 
 /** O estado de um passo; o da confirmação diz se ela espera você ou o que você respondeu. */
-export function WorkflowStepStatusBadge({ step, confirm = false }: { step: Pick<WorkflowStepRun, "status" | "ask" | "question">; confirm?: boolean }) {
+export function WorkflowStepStatusBadge({ step, confirm = false, asking = false }: {
+  step: Pick<WorkflowStepRun, "status" | "ask" | "question">;
+  confirm?: boolean;
+  /** A tarefa do passo em outra máquina espera você. */
+  asking?: boolean;
+}) {
   const { t } = useTranslation();
-  if (step.ask || (step.question && step.status === "running")) return <Status look="waiting" label={t("workflows.step.waiting_human")} />;
+  if (asking || step.ask || (step.question && step.status === "running")) return <Status look="waiting" label={t("workflows.step.waiting_human")} />;
   const answered = confirm && (step.status === "succeeded" || step.status === "failed");
   return <Status look={STEP_LOOK[step.status]} label={t(answered ? `workflows.confirm.${step.status}` : `workflows.step.${step.status}`)} />;
 }

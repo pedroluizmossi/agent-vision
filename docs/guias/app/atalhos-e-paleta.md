@@ -60,4 +60,4 @@ Tarefas, Ajuda, No quadro, Janela Serviços, No terminal), com uma busca por aç
 - A mesma aba desliga todos os atalhos (**Atalhos de teclado**); o `Ctrl+K` continua valendo.
 - O `?` também leva até ela por **Personalizar**, e mostra as teclas da conversa, do arquivo, do terminal e dos serviços.
 
-As teclas mudadas ficam em `av.settings` (`keymap`), no navegador.
+As teclas mudadas valem em [todas as janelas](../../referencia/configuracoes-do-app.md#compartilhado-ou-local), no app instalado e no navegador.

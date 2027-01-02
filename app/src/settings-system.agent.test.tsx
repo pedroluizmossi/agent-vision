@@ -543,7 +543,7 @@ test("a CLI de um serviço opcional que falta aparece como opcional, sem alarme"
 test("o teto da cópia das conversas só aparece em quem recebe máquinas, e 0 é sem limite", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  const system = vi.spyOn(api, "system").mockResolvedValue({ ...systemInfoDefaults, machines_addr: "0.0.0.0:7318", remote_cache_mb: 512 });
+  const system = vi.spyOn(api, "system").mockResolvedValue({ ...systemInfoDefaults, machines_addr: "0.0.0.0:7318", remote_cache_mb: 512, remote_code_mb: 200 });
   const label = "Cópia das conversas de outras máquinas";
   const openDaemon = async () => {
     const opened = await openSystem();
@@ -553,6 +553,7 @@ test("o teto da cópia das conversas só aparece em quem recebe máquinas, e 0 �
   };
   const first = await openDaemon();
   expect(await first.value(label)).toBe("512 MB");
+  expect(await first.value("Maior pacote de commits trocado com outra máquina")).toBe("200 MB");
   cleanup();
   system.mockResolvedValue({ ...systemInfoDefaults, machines_addr: "0.0.0.0:7318", remote_cache_mb: 0 });
   const second = await openDaemon();

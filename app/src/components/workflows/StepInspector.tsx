@@ -6,6 +6,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { AGENT_LABEL, type AgentKind, type ModelLevel } from "@/api";
 import { ModelFields } from "@/components/ModelFields";
 import { STEP_ICON } from "@/components/workflows/WorkflowCanvas";
+import { MachineFields, MachineModelFields, useStepMachine } from "@/components/workflows/MachineFields";
 import { AreaRow, ChoiceRow, CommitRow, TextRow, sameLines, type Choice } from "@/components/workflows/fields";
 import { ToolFields } from "@/components/workflows/ToolFields";
 import { useAgents, usePresets } from "@/lib/daemon";
@@ -13,6 +14,7 @@ import { MODEL_LEVELS } from "@/lib/daemon/model-levels";
 import {
   fieldText, isGraph, moveStep, needsOf, references, removeStep, renameStep, setIn, setNeeds, setStep, setStepInput, stepsBefore, type StepDoc, type WorkflowDoc,
 } from "@/lib/workflow-doc";
+import { stepWrites } from "@/lib/workflow-machine";
 import { PlainButton } from "@/components/PlainButton";
 
 /** Uma mudança no YAML: recebe o texto de agora e devolve o novo. */
@@ -73,7 +75,7 @@ export function StepInspector({ doc, step, onEdit, onSelect, onReveal }: {
         </Button>
       </header>
       <TextRow label={t("workflows.field.name")} value={field("name")} onChange={put("name")} />
-      {step.type === "agent" && <AgentFields step={step} refs={refs} set={set} put={put} />}
+      {step.type === "agent" && <AgentFields doc={doc} step={step} refs={refs} set={set} put={put} />}
       {step.type === "agent" && (
         <ReviewFields step={step} refs={refs} set={set}
           // Campo a campo: gravar o `review` inteiro apagaria os comentários e juntaria o texto de várias linhas numa só.
@@ -149,11 +151,13 @@ const simpleOutput = (step: StepDoc) => {
 type Set = (fields: Record<string, unknown>) => void;
 type Put = (key: string) => (value: string) => void;
 
-/** Um passo de agent: quem faz, com que acesso, em que pasta e o pedido. */
-function AgentFields({ step, refs, set, put }: { step: StepDoc; refs: readonly string[]; set: Set; put: Put }) {
+/** Um passo de agent: em que máquina, quem faz, com que acesso, em que pasta e o pedido. */
+function AgentFields({ doc, step, refs, set, put }: { doc: WorkflowDoc; step: StepDoc; refs: readonly string[]; set: Set; put: Put }) {
   const { t } = useTranslation();
   const agents = useAgents().data ?? [];
   const presets = usePresets().data ?? [];
+  const at = useStepMachine(step);
+  const { offer } = at;
   const field = (key: string) => fieldText(step.fields, key);
   const [level, agent, preset] = [field("level"), field("agent"), field("preset")];
   const kind = cliOf(agent);
@@ -162,21 +166,29 @@ function AgentFields({ step, refs, set, put }: { step: StepDoc; refs: readonly s
     // O nível que sai de cada item do laço só se escreve no YAML; aqui ele ao menos tem nome.
     ...(level?.includes("{{") ? [{ value: who, label: t("workflows.editor.levelByItem") }] : []),
     ...MODEL_LEVELS.map((name: ModelLevel) => ({ value: `level:${name}`, label: t("workflows.who.level", { level: t(`levels.${name}`) }) })),
-    ...(Object.keys(CLI_NAME) as AgentKind[]).map((name) => ({ value: `agent:${CLI_NAME[name]}`, label: AGENT_LABEL[name] })),
-    ...presets.map((p) => ({ value: `preset:${p.name}`, label: t("workflows.who.preset", { name: p.name }) })),
+    ...(offer ? offer.agents.map((a) => a.kind) : (Object.keys(CLI_NAME) as AgentKind[])).map((name) => ({ value: `agent:${CLI_NAME[name]}`, label: AGENT_LABEL[name] })),
+    ...(offer?.presets ?? presets).map((p) => ({ value: `preset:${p.name}`, label: t("workflows.who.preset", { name: p.name }) })),
   ];
-  const permission = ["full", "edit", "unattended"].includes(field("permission") ?? "") ? "full" : field("permission") ?? "read-only";
+  // O que a máquina não tem continua escolhido, com o motivo: quem troca é a pessoa.
+  if (offer && who && !level && !choices.some((c) => c.value === who)) {
+    choices.push({ value: who, label: t("workflows.machine.notThere", { name: kind ? AGENT_LABEL[kind] : agent ?? t("workflows.who.preset", { name: preset }), machine: at.machine?.name }) });
+  }
+  const permission = stepWrites(step.fields) ? "full" : field("permission") ?? "read-only";
   const folder = field("worktree") ?? "auto";
+  const folders = ["auto", "true", "false"].filter((value) => !at.value || value !== "false" || folder === "false");
+  const folderHint = ["true", "false"].includes(folder) ? folder : "auto";
   const json = (step.fields.output as { format?: unknown } | undefined)?.format === "json";
   return (
     <>
+      <MachineFields doc={doc} step={step} at={at} set={set} />
       <ChoiceRow label={t("workflows.field.who")} value={who} choices={choices} placeholder={t("workflows.choose")} hint={level ? t("workflows.field.whoHint") : undefined}
         onChange={(value) => {
           const [key, ...rest] = value.split(":");
           // Nível, CLI e preset são formas diferentes de dizer quem faz: escolher uma tira as outras.
           set({ level: undefined, agent: undefined, preset: undefined, model: undefined, effort: undefined, [key!]: rest.join(":") });
         }} />
-      {kind && (
+      {kind && offer && <MachineModelFields offer={offer} agent={kind} model={field("model") ?? ""} effort={field("effort") ?? ""} set={set} />}
+      {kind && !offer && (
         <div className="grid grid-cols-2 gap-3">
           <ModelFields agent={kind} enabled={agents.find((a) => a.kind === kind)?.available ?? false} model={field("model") ?? null} effort={field("effort") ?? null}
             onModelChange={(model) => set({ model: model ?? undefined, effort: undefined })} onEffortChange={(effort) => set({ effort: effort ?? undefined })} />
@@ -186,8 +198,8 @@ function AgentFields({ step, refs, set, put }: { step: StepDoc; refs: readonly s
         choices={["read-only", "full"].map((value) => ({ value, label: t(`workflows.permission.${value}`) }))}
         hint={t(`workflows.permissionHint.${permission === "full" ? "full" : "read-only"}`)}
         onChange={(value) => set({ permission: value })} />
-      <ChoiceRow label={t("workflows.field.folder")} value={folder} choices={["auto", "true", "false"].map((value) => ({ value, label: t(`workflows.folder.${value}`) }))}
-        hint={t(`workflows.folderHint.${["true", "false"].includes(folder) ? folder : "auto"}`)}
+      <ChoiceRow label={t("workflows.field.folder")} value={folder} choices={folders.map((value) => ({ value, label: t(`workflows.folder.${value}`) }))}
+        hint={t(at.value ? (folder === "false" && permission === "full" ? "workflows.machine.folderNo" : permission === "full" ? "workflows.machine.folder" : "workflows.machine.folderRead") : `workflows.folderHint.${folderHint}`)}
         onChange={(value) => set({ worktree: value === "auto" ? undefined : value === "true" })} />
       <AreaRow label={t("workflows.field.prompt")} rows={9} value={field("prompt") ?? ""} references={refs} onChange={put("prompt")} />
       <div className="grid grid-cols-2 items-start gap-3">

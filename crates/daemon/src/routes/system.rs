@@ -236,7 +236,7 @@ fn editor_source() -> BinarySource {
 /// guardam segredo (`AV_TOKEN`, a chave dos benchmarks, que tem `benchmarks.key_configured`) e as que não
 /// configuram o daemon.
 const PANEL_ENV: &[&str] = &[
-    "AV_ADDR", "AV_MACHINES_ADDR", "AV_REMOTE_CACHE_MB", "AV_DB", "AV_DB_BACKUP", "AV_WORKTREES", "AV_PROJECTS", "AV_CLONE_HOSTS", "AV_SKILLS_DIR", "AV_PLUGINS_DIR",
+    "AV_ADDR", "AV_MACHINES_ADDR", "AV_REMOTE_CACHE_MB", "AV_REMOTE_CODE_MB", "AV_DB", "AV_DB_BACKUP", "AV_WORKTREES", "AV_PROJECTS", "AV_CLONE_HOSTS", "AV_SKILLS_DIR", "AV_PLUGINS_DIR",
     "AV_CLAUDE_BIN", "AV_CODEX_BIN", "AV_OMP_BIN", "AV_AGY_BIN", "AV_GH_BIN", "AV_AZ_BIN",
     "AV_AI_MEMORY_BIN", "AV_BWRAP_BIN", "AV_EDITOR", "AV_SHELL",
     "AV_MAX_DEPTH", "AV_MAX_SUBTASKS", "AV_MAX_TREE_TASKS", "AV_TREE_TASKS_WINDOW_HOURS", "AV_MAX_WATCHES", "AV_MAX_FINDING_WAKES",
@@ -272,6 +272,8 @@ struct SystemInfo {
     machines_addr: Option<String>,
     /// O teto da cópia das conversas de outras máquinas, em MB (`AV_REMOTE_CACHE_MB`); 0: sem limite.
     remote_cache_mb: u64,
+    /// O maior pacote de commits trocado com outra máquina, em MB (`AV_REMOTE_CODE_MB`); 0: sem limite.
+    remote_code_mb: u64,
     pid: u32,
     /// `av` quando sobe por `av daemon`; o binário do app quando foi ele que abriu.
     executable: Option<String>,
@@ -437,6 +439,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         addr: s.system.addr.to_string(),
         machines_addr: s.system.machines_addr.map(|addr| addr.to_string()),
         remote_cache_mb: s.system.remote_cache_mb,
+        remote_code_mb: s.system.remote_code_mb,
         pid: std::process::id(),
         executable: std::env::current_exe().ok().map(|p| p.display().to_string()),
         started_at: s.system.started_at.to_rfc3339(),

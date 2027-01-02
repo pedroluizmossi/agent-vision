@@ -32,6 +32,11 @@ export function DaemonRows({ info, health }: { info: SystemInfo; health?: Daemon
           {info.remote_cache_mb > 0 ? bytes(info.remote_cache_mb * 1_000_000) : t("settings.system.noLimit")}
         </SystemRow>
       )}
+      {info.remote_code_mb != null && (
+        <SystemRow id="remoteCode">
+          {info.remote_code_mb > 0 ? bytes(info.remote_code_mb * 1_000_000) : t("settings.system.noLimit")}
+        </SystemRow>
+      )}
       <SystemRow id="process" mono copy={info.executable}>
         {info.executable ?? "—"} · {t("settings.system.pidValue", { pid: info.pid })}
       </SystemRow>

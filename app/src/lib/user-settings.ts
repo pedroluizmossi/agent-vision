@@ -1,6 +1,7 @@
 import { BROWSER_LINKS, BROWSER_SEARCHES, BROWSER_TABS, type BrowserLinks, type BrowserSearch, type BrowserTabsPlace } from "@/lib/browser-address";
 import { detailWidth, readDetailLayout, subtaskWidth, type DetailLayout } from "./detail-layout";
 import { readKeymap, type Keymap } from "@/lib/keymap";
+import { readPlaces, type StripePlaces } from "@/lib/tool-windows";
 import { isPackageItem, type PackageItemId } from "@/lib/package-id";
 import { isAgentKind, type AgentKind, type Autonomy, type Avatar } from "@/api";
 import { DEFAULT_MAIN_SURFACE_COLOR, MAIN_SURFACES, hexColor, surfaceTone, type MainSurface } from "@/lib/main-surface";
@@ -343,6 +344,8 @@ export type UserSettings = {
   helpBot: boolean;
   /** Faixas com os botões das janelas de ferramentas nas bordas da tela. */
   toolWindowStripes: boolean;
+  /** O lugar dos ícones das faixas (lado, ordem e modo), compartilhado; `null` é "ninguém escolheu". */
+  stripePlaces: StripePlaces | null;
   /** Barra de abas na área central para manter várias telas abertas ao mesmo tempo. */
   workbenchTabs: boolean;
   /** Visual dos grupos na barra de abas. */
@@ -471,6 +474,7 @@ export type UserSettings = {
 };
 
 const KEY = "av.settings";
+export const SETTINGS_STORAGE_KEY = KEY;
 
 export const DEFAULT_SETTINGS: UserSettings = {
   glassTransparency: "theme",
@@ -577,6 +581,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   closeToTray: false,
   helpBot: true,
   toolWindowStripes: true,
+  stripePlaces: null,
   workbenchTabs: true,
   tabGroupStyle: "filled",
   tabGroupLine: "top",
@@ -802,6 +807,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     closeToTray: bool(values.closeToTray, d.closeToTray),
     helpBot: bool(values.helpBot, d.helpBot),
     toolWindowStripes: bool(values.toolWindowStripes, d.toolWindowStripes),
+    stripePlaces: readPlaces(values.stripePlaces),
     workbenchTabs: bool(values.workbenchTabs, d.workbenchTabs),
     tabGroupStyle: oneOf(TAB_GROUP_STYLES, values.tabGroupStyle, d.tabGroupStyle),
     tabGroupLine: oneOf(TAB_GROUP_LINES, values.tabGroupLine, d.tabGroupLine),
@@ -924,9 +930,19 @@ function readCliFaces(value: unknown): Partial<Record<AgentKind, Avatar>> {
 }
 
 /** Gravado junto das preferências: os mascotes delas já são os da loja. */
-const MASCOTS_FROM = "store";
+export const MASCOTS_FROM = "store";
 /** Os padrões de execução moram no daemon (ADR 0065, `lib/run-choice.ts`). */
-const RUN_KEYS = ["agent", "defaultModels", "claudeAccount"] as const;
+export const RUN_KEYS = ["agent", "defaultModels", "claudeAccount"] as const satisfies readonly (keyof UserSettings)[];
+/** Campos que ficam só na cópia local desta origem (ADR 0127). Campo novo fora desta lista é compartilhado. */
+export const LOCAL_KEYS = ["detailsOpen", "planOpen", "detailWidth", "subtaskWidth", "terminalGpu"] as const satisfies readonly (keyof UserSettings)[];
+export type LocalSettingKey = (typeof LOCAL_KEYS)[number];
+export type RunSettingKey = (typeof RUN_KEYS)[number];
+export type SharedSettingKey = Exclude<keyof UserSettings, LocalSettingKey | RunSettingKey>;
+const NOT_SHARED = new Set<string>([...RUN_KEYS, ...LOCAL_KEYS]);
+/** Todos os campos conhecidos que o daemon guarda para todas as janelas; derivado dos padrões para um campo novo nascer compartilhado. */
+export const SHARED_KEYS = (Object.keys(DEFAULT_SETTINGS) as (keyof UserSettings)[]).filter((key): key is SharedSettingKey => !NOT_SHARED.has(key));
+export const isLocalSettingKey = (key: string): key is LocalSettingKey => (LOCAL_KEYS as readonly string[]).includes(key);
+export const isSharedSettingKey = (key: string): key is SharedSettingKey => (SHARED_KEYS as readonly string[]).includes(key);
 
 export function saveUserSettings(settings: UserSettings) {
   const next: Record<string, unknown> = { ...settings, mascotsFrom: MASCOTS_FROM };

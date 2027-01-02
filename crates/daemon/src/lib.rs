@@ -142,6 +142,8 @@ pub struct Config {
     pub machines_addr: Option<SocketAddr>,
     /// Quanto a cópia das conversas de outras máquinas pode ocupar, em MB (`AV_REMOTE_CACHE_MB`, padrão 0, sem limite).
     pub remote_cache_mb: u64,
+    /// O maior pacote de commits trocado com outra máquina, em MB, nos dois lados (`AV_REMOTE_CODE_MB`, padrão 200; 0 é sem limite).
+    pub remote_code_mb: u64,
     #[doc(hidden)]
     pub machines_tuning: machines::Tuning,
     /// As CLIs dos agents. `None`: as do ambiente. Só os testes mudam.
@@ -229,6 +231,7 @@ impl Config {
                 .unwrap_or(benchmarks::DEFAULT_TTL_HOURS),
             machines_addr: machines_addr_from(std::env::var("AV_MACHINES_ADDR").ok().as_deref())?,
             remote_cache_mb: std::env::var("AV_REMOTE_CACHE_MB").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0),
+            remote_code_mb: std::env::var("AV_REMOTE_CODE_MB").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(av_core::remote::DEFAULT_CODE_MB),
             machines_tuning: Default::default(),
             binaries: None,
         })
@@ -263,6 +266,7 @@ impl Config {
             benchmarks_ttl_hours: benchmarks::DEFAULT_TTL_HOURS,
             machines_addr: None,
             remote_cache_mb: 0,
+            remote_code_mb: av_core::remote::DEFAULT_CODE_MB,
             machines_tuning: Default::default(),
             binaries: None,
         }
@@ -701,6 +705,7 @@ struct SystemStatic {
     schedules: bool,
     machines_addr: Option<SocketAddr>,
     remote_cache_mb: u64,
+    remote_code_mb: u64,
     addr: SocketAddr,
     db_path: PathBuf,
     started_at: chrono::DateTime<chrono::Utc>,
@@ -800,6 +805,7 @@ pub(crate) fn router_parts(
             schedules: config.schedules,
             machines_addr: config.machines_addr,
             remote_cache_mb: config.remote_cache_mb,
+            remote_code_mb: config.remote_code_mb,
             addr: config.addr,
             db_path: config.db_path.clone(),
             started_at: chrono::Utc::now(),
@@ -859,6 +865,7 @@ pub(crate) fn router_parts(
         .merge(routes::settings::routes())
         .merge(routes::presets::routes())
         .merge(routes::preferences::routes())
+        .merge(routes::app_settings::routes())
         .merge(routes::avatars::routes())
         .merge(routes::projects::routes())
         .merge(routes::sessions::routes())

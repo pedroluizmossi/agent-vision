@@ -18,6 +18,7 @@ import { isIdle, isSettled, type Task, type TaskEvent } from "@/api";
 import { cx } from "@/lib/cx";
 import { pointerFocusProps } from "@/lib/pointer-focus";
 import { usePromoteChat, useTaskEvents, useTaskTree } from "@/lib/daemon";
+import { useKeptWork } from "@/lib/daemon/workflows";
 import { ActionButton, ActionMenuItem } from "./ActionButton";
 import { agentDir } from "@/lib/agent-folder";
 import { basename } from "@/lib/format";
@@ -58,6 +59,7 @@ import { SubagentPanel } from "./SubagentPanel";
 import { SubagentScope, useSubagents, type SubagentRoute } from "./SubagentScope";
 import { TranscriptLevelMenu } from "./TranscriptLevelMenu";
 import { useBotRequests } from "./BotRequestCards";
+import { KeptWorkNotice } from "./workflows/RemoteStep";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -99,7 +101,9 @@ export function ChatView({ task, compact = false, details, subagent, decorate, f
   const spent = costText(taskParts(task), useCostDisplay());
   const archived = isSettled(task.status) && task.closed_at != null;
   const callInLine = useCallInLine(archived ? null : turnLine);
-  const closed = archived || task.worktree != null && task.worktree.state !== "active";
+  // Um passo feito em outra máquina: esta tarefa só guarda os commits, e a conversa é a de lá.
+  const kept = useKeptWork(task);
+  const closed = archived || kept !== null || task.worktree != null && task.worktree.state !== "active";
   const apps = useMcpAppConversation(task, closed ? null : (text) =>
     update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") })));
   // Rostos de quem entregou resultado (as subtarefas, como os pedidos a bots).
@@ -232,7 +236,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate, f
           <ArrowDownIcon aria-hidden />
         </ScrollAreaScrollToEnd>
       </ScrollArea>
-      {archived ? <ClosedNotice reopen={task} /> : !field ? <p className="text-muted-fg px-3 pt-2 pb-3 text-center text-xs">{t("live.chat.beside")}</p> : <Composer
+      {archived ? <ClosedNotice reopen={task} /> : kept !== null ? kept && <KeptWorkNotice remote={kept} className="m-3" /> : !field ? <p className="text-muted-fg px-3 pt-2 pb-3 text-center text-xs">{t("live.chat.beside")}</p> : <Composer
         task={task}
         compact={!!compact}
         startup={chat.startup}

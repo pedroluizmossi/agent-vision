@@ -1,5 +1,7 @@
 //! O lado da máquina (ADR 0126): o que ela libera, a criação e as ações sem repetição, o corte da revogação e a sincronização, com uma CLI
 //! falsa e um banco em arquivo. Uma segunda conexão simula a queda no meio de uma gravação.
+#[path = "remote_inbox/commits.rs"]
+mod commits;
 mod provider;
 
 use std::collections::HashMap;

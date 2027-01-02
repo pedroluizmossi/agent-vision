@@ -11,7 +11,7 @@
 //! - o passo `tool`: nome `<plugin>__<ferramenta>`, argumentos com nome simples e textos escritos certo;
 //! - a pasta de cada passo ([`super::place`]): quem recebe mais de um trabalho isolado diz onde roda, e dois passos que
 //!   escrevem na mesma pasta ao mesmo tempo ganham um aviso;
-//! - o passo em outra máquina (`machine`, ADR 0127): o texto é literal ou uma entrada inteira, e não leva o que não viaja (`skills`, anexos
+//! - o passo em outra máquina (`machine`, ADR 0128): o texto é literal ou uma entrada inteira, e não leva o que não viaja (`skills`, anexos
 //!   pedidos) nem escreve na pasta do projeto;
 //! - os passos `http` e `command`: `effects` obrigatório, escrita (externa ou de arquivos) só com `permission: full`,
 //!   host da URL literal e declarado em `effects.network`, programa literal, tetos de prazo e de tamanho, e

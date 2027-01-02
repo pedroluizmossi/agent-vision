@@ -98,6 +98,7 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `remote_task_events` | `{id, events}` | Eventos novos na cópia da conversa, já com o id daqui. |
 | `remote_task_partial` | `TaskPartial` | A resposta em andamento, já com o id daqui. Não fica gravada. |
 | `remote_task_deleted` | `id` | A cópia saiu. |
+| `app_settings_changed` | (nenhum) | As [preferências da interface ou a foto de fundo](api-rest.md#preferencias-da-interface) mudaram. O cliente relê `GET /api/app-settings`. Só para o token mestre. |
 | `run_defaults_changed` | (nenhum) | Os [padrões de execução](api-rest.md#padroes-de-execucao) mudaram. O cliente relê `GET /api/run-defaults` e `GET /api/run-choice`. Só para o token mestre. |
 | `subtask_limits_changed` | (nenhum) | Os [limites de subtarefas](configuracoes-do-app.md#limites-de-subtarefas) mudaram. O cliente relê `GET /api/system`. Só para o token mestre. |
 | `sessions_changed` | `[{agent, id, root?}]` | Sessões locais das CLIs que ganharam conteúdo na última passada do indexador. `root` aparece numa sessão filha: é o ancestral da lista onde o uso dela soma (estatísticas e comunicação mudam lá também). Só a quem tem `stats:read`. |

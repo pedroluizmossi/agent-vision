@@ -61,6 +61,8 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
   métodos de uma lista. Regras no `//!`.
 - `machines/remote.rs` + `routes/remote_tasks.rs` (ADR 0126): as tarefas que este central pede às máquinas. **Grava-se antes de enviar, e o aviso da máquina é só
   dica**; a fila e a cópia são do core (`store/remote_tasks.rs`). Rotas só do token mestre.
+- `machines/code.rs` (ADR 0128, com `av_core::git::pack` e `manager/remote_code.rs`): os commits dos passos de workflow, aos pedaços. **O motor diz o que trocar, e o
+  pacote só entra no projeto depois de conferido**: nenhuma branch muda.
 - `plugins/programs.rs`: o programa que um oficial deixa aberto (`process/*`, o Chrome do Navegador). **Só existe dentro da sessão do plugin.**
 
 ## Terminais, serviços e vigias

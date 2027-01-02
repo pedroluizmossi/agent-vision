@@ -13,6 +13,7 @@
 pub(crate) mod delivered;
 pub mod graph;
 pub(crate) mod include;
+pub mod pack;
 mod start;
 pub(crate) mod triage;
 

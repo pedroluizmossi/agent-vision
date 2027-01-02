@@ -78,6 +78,9 @@ export interface Layout {
   stashed: { visible: Record<Anchor, string | null>; floating: string[] } | null;
 }
 
+/** O lugar dos ícones das faixas, o que é compartilhado entre janelas (abrindo ou não). */
+export type StripePlaces = Pick<Layout, "windows" | "homes" | "screens">;
+
 export const LAYOUT_KEY = "av.layout.windows";
 const LEGACY_PANEL_KEY = "av.layout.panel";
 
@@ -90,6 +93,25 @@ const homesOf = (windows: Record<string, ToolWindowState>): Layout["homes"] => {
   const home = (id: PluginHomeId): Spot => ({ anchor: windows[id]!.anchor, order: windows[id]!.order });
   return { plugins: home("plugins"), pluginsLeft: home("pluginsLeft") };
 };
+
+export const placesOf = (layout: Layout): StripePlaces => ({
+  windows: layout.windows,
+  homes: layout.homes,
+  screens: layout.screens,
+});
+
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (isRecord(value)) {
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+/** Igualdade pelo conteúdo, sem depender da ordem das chaves. */
+export function samePlaces(a: StripePlaces, b: StripePlaces): boolean {
+  return canonical(a) === canonical(b);
+}
 
 export function defaultLayout(): Layout {
   const windows: Record<string, ToolWindowState> = {};
@@ -162,6 +184,12 @@ export function readLayout(raw: unknown): Layout {
   return { v: 1, windows, homes, screens, visible, floating, maximized, stashed };
 }
 
+/** O lugar salvo ou vindo do daemon, ou `null` se não tiver nem `windows` para conferir. */
+export function readPlaces(raw: unknown): StripePlaces | null {
+  if (!isRecord(raw) || !isRecord(raw.windows)) return null;
+  return placesOf(readLayout({ ...raw, v: 1 }));
+}
+
 function readJson(key: string): unknown {
   try {
     return JSON.parse(localStorage.getItem(key) ?? "null");
@@ -189,6 +217,8 @@ function load(): Layout {
 let state: Layout | null = null;
 let focusRequest: string | null = null;
 const listeners = new Set<() => void>();
+const placedListeners = new Set<(places: StripePlaces) => void>();
+const arrivedListeners = new Set<(before: Layout) => void>();
 
 const current = (): Layout => (state ??= load());
 
@@ -206,6 +236,12 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
+
+function notifyPlaced(before: Layout, after: Layout) {
+  if (samePlaces(placesOf(before), placesOf(after))) return;
+  const places = placesOf(after);
+  for (const listener of placedListeners) listener(places);
+}
 
 export function useLayout(): Layout {
   return useSyncExternalStore(subscribe, current);
@@ -295,6 +331,59 @@ export const toolWindows = {
     if (isVisible(current(), id)) toolWindows.hide(id);
     else toolWindows.show(id, options);
   },
+  /** Aplica o lugar vindo de outra janela, mantendo abertas as janelas que já estavam abertas. */
+  applyPlaces(places: StripePlaces) {
+    const layout = current();
+    if (samePlaces(placesOf(layout), places)) return;
+    const windows = { ...places.windows };
+    const homes = { ...places.homes };
+    const screens = { ...places.screens };
+    const visible: Record<Anchor, string | null> = { left: null, right: null, bottom: null };
+    const floating: string[] = [];
+    // A janela aberta antes continua aberta onde ela caiu no lugar novo.
+    const open: string[] = [];
+    for (const anchor of ANCHORS) {
+      const id = layout.visible[anchor];
+      if (id && !open.includes(id)) open.push(id);
+    }
+    for (const id of layout.floating) if (!open.includes(id)) open.push(id);
+    const shownIds = open.filter((id) => windows[id]);
+    const docked = shownIds.filter((id) => windows[id]!.mode === "docked");
+    for (const id of shownIds) {
+      if (windows[id]!.mode === "floating" && !floating.includes(id)) floating.push(id);
+    }
+    for (const anchor of ANCHORS) {
+      const preferred = layout.visible[anchor];
+      // Quem já estava aberto neste lado ganha a disputa; sem ele, vale a ordem das posições.
+      const winner = docked.find((id) => id === preferred && windows[id]!.anchor === anchor)
+        ?? docked.find((id) => windows[id]!.anchor === anchor);
+      if (winner) visible[anchor] = winner;
+    }
+    const maximized = layout.maximized
+      && windows[layout.maximized]?.mode === "docked"
+      && Object.values(visible).includes(layout.maximized)
+      ? layout.maximized
+      : null;
+    const next: Layout = { v: 1, windows, homes, screens, visible, floating, maximized, stashed: layout.stashed };
+    const gone = open.filter((id) => !isVisible(next, id));
+    if (gone.length > 0) rescueFocus(gone);
+    set(next);
+    for (const listener of arrivedListeners) listener(layout);
+  },
+  /** Avisa, com o layout de antes, que um lugar de outra janela foi aplicado: as telas de plugin abertas vão junto com os ícones. */
+  onArrived(listener: (before: Layout) => void) {
+    arrivedListeners.add(listener);
+    return () => {
+      arrivedListeners.delete(listener);
+    };
+  },
+  /** Avisa depois de mover, trocar o modo ou restaurar o layout, só se o lugar mudou. */
+  onPlaced(listener: (places: StripePlaces) => void) {
+    placedListeners.add(listener);
+    return () => {
+      placedListeners.delete(listener);
+    };
+  },
   /** Ocupa a área da tela atual (ou volta para a posição dela). */
   setMaximized(id: string, maximized: boolean) {
     const layout = shown(current(), id);
@@ -331,7 +420,9 @@ export const toolWindows = {
       else screens[other] = { anchor, order };
     });
     const next = { ...base, windows, homes, screens };
-    set(visibleBefore ? shown(next, id) : next);
+    const applied = visibleBefore ? shown(next, id) : next;
+    set(applied);
+    notifyPlaced(layout, applied);
   },
   setMode(id: string, mode: Mode) {
     const layout = current();
@@ -339,7 +430,9 @@ export const toolWindows = {
     if (!window || (mode === "floating" && !specOf(id)?.floating)) return;
     const visibleBefore = isVisible(layout, id);
     const next = { ...without(layout, id), windows: { ...layout.windows, [id]: { ...window, mode } } };
-    set(visibleBefore ? shown(next, id) : next);
+    const applied = visibleBefore ? shown(next, id) : next;
+    set(applied);
+    notifyPlaced(layout, applied);
   },
   /** Esconde todas; de novo, traz de volta as que estavam abertas. */
   hideAll() {
@@ -362,7 +455,10 @@ export const toolWindows = {
     }
   },
   reset() {
-    set(defaultLayout());
+    const layout = current();
+    const next = defaultLayout();
+    set(next);
+    notifyPlaced(layout, next);
   },
   /** Quem pediu foco ao abrir (consumido pela janela quando monta). */
   takeFocusRequest(id: string): boolean {

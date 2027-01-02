@@ -71,16 +71,16 @@ pub struct Refusal {
     pub message: String,
 }
 
-type Answer<T> = std::result::Result<T, Refusal>;
+pub(super) type Answer<T> = std::result::Result<T, Refusal>;
 
 /// As ações em andamento, por central e referência: o resumo do corpo e o resultado, quando sair.
 pub(super) type Running = Mutex<HashMap<(Uuid, Uuid), (String, watch::Receiver<Option<Answer<()>>>)>>;
 
-fn refuse(code: &'static str, message: impl Into<String>) -> Refusal {
+pub(super) fn refuse(code: &'static str, message: impl Into<String>) -> Refusal {
     Refusal { code, message: message.into() }
 }
 
-fn invalid(message: impl Into<String>) -> Refusal {
+pub(super) fn invalid(message: impl Into<String>) -> Refusal {
     refuse(code::INVALID, message)
 }
 
@@ -228,9 +228,24 @@ fn outgoing_event(mut event: TaskEvent) -> TaskEvent {
     })
 }
 
+/// A liberação tem a permissão `needs`.
+pub(super) fn permitted(grant: &ProjectGrant, needs: RemotePermission) -> Answer<()> {
+    if grant.permissions.contains(&needs) {
+        return Ok(());
+    }
+    let what = match needs {
+        RemotePermission::Talk => "conversar com a tarefa",
+        RemotePermission::Review => "ver o diff",
+        RemotePermission::Worktree => "mesclar nem descartar",
+        RemotePermission::Publish => "publicar o pull request",
+        RemotePermission::Code => "trocar commits",
+    };
+    Err(refuse(code::DENIED, format!("a máquina não libera {what} neste projeto; mude isso nela com `av machine share`")))
+}
+
 /// Uma ação que pode rodar: a tarefa dela foi pedida por este central, e o projeto a libera.
-struct Admitted {
-    row: InboxRow,
+pub(super) struct Admitted {
+    pub(super) row: InboxRow,
     grant: ProjectGrant,
 }
 
@@ -455,7 +470,7 @@ impl Manager {
         Ok(TaskReply { task_id: task, task: entry.task.map(outgoing), rev: Some(entry.row.rev) })
     }
 
-    fn inbox_grant(&self, central: Uuid, project: Uuid) -> Answer<ProjectGrant> {
+    pub(super) fn inbox_grant(&self, central: Uuid, project: Uuid) -> Answer<ProjectGrant> {
         let grant = self.inner.store.machine_grant(central, project).map_err(ManagerError::from)?;
         grant.ok_or_else(|| refuse(code::DENIED, "a máquina não libera este projeto; libere-o nela com `av machine share`"))
     }
@@ -551,19 +566,12 @@ impl Manager {
     // --------------------------------------------------------------------------------- leitura
 
     /// A tarefa `task` foi pedida por `central`, e o projeto dela está liberado, com a permissão `needs`.
-    fn inbox_admit(&self, central: Uuid, task: Uuid, needs: Option<RemotePermission>) -> Answer<Admitted> {
+    pub(super) fn inbox_admit(&self, central: Uuid, task: Uuid, needs: Option<RemotePermission>) -> Answer<Admitted> {
         let found = self.inner.store.inbox_by_task(central, task).map_err(ManagerError::from)?;
         let row = found.ok_or_else(|| refuse(code::NOT_FOUND, "a tarefa não existe na máquina"))?;
         let grant = self.inbox_grant(central, row.project)?;
-        if let Some(needs) = needs.filter(|needs| !grant.permissions.contains(needs)) {
-            let what = match needs {
-                RemotePermission::Talk => "conversar com a tarefa",
-                RemotePermission::Review => "ver o diff",
-                RemotePermission::Worktree => "mesclar nem descartar",
-                RemotePermission::Publish => "publicar o pull request",
-                RemotePermission::Code => "trocar commits",
-            };
-            return Err(refuse(code::DENIED, format!("a máquina não libera {what} neste projeto; mude isso nela com `av machine share`")));
+        if let Some(needs) = needs {
+            permitted(&grant, needs)?;
         }
         Ok(Admitted { row, grant })
     }

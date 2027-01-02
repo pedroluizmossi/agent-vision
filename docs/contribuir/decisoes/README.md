@@ -165,4 +165,5 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0124](0124-coveiro-triagem-das-worktrees-paradas.md) | O Coveiro diz o que já morreu na revisão, e só a pessoa descarta | 2027-01-01 |
 | [0125](0125-a-maquina-liga-para-o-daemon-central.md) | A outra máquina liga para este daemon, com TLS e um token dela | 2027-01-01 |
 | [0126](0126-tarefas-em-outra-maquina.md) | Tarefas em outra máquina: a máquina é a dona, e o central guarda a fila e uma cópia | 2027-01-01 |
-| [0127](0127-passos-de-workflow-em-outra-maquina.md) | Passos de workflow em outra máquina: o motor fica no central, e os commits vão e voltam pela ligação | 2027-01-02 |
+| [0127](0127-preferencias-no-daemon.md) | As preferências da interface moram no daemon, com uma cópia em cada janela | 2027-01-01 |
+| [0128](0128-passos-de-workflow-em-outra-maquina.md) | Passos de workflow em outra máquina: o motor fica no central, e os commits vão e voltam pela ligação | 2027-01-02 |

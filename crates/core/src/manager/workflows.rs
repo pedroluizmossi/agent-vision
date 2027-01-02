@@ -24,7 +24,7 @@
 //! - **Resposta fora do formato** (JSON inválido, schema, `outputs`) não é falha de cara: o motor diz o problema à mesma
 //!   tarefa e pede a resposta de novo, até `output.corrections` vezes ([`Manager::ask_correction`]). O trabalho do agent
 //!   não se perde por causa do último parágrafo. O formato vai no fim do prompt, que nenhum preset troca.
-//! - **O passo com `machine`** roda em outra máquina (ADR 0127): a linha não tem `task`, e sim `remote`. O que muda nele está em
+//! - **O passo com `machine`** roda em outra máquina (ADR 0128): a linha não tem `task`, e sim `remote`. O que muda nele está em
 //!   `workflows/remote.rs`; acabado o turno, ele volta para o mesmo caminho daqui.
 //! - **A pasta de cada passo** e como o trabalho isolado chega ao seguinte: `workflows/folders.rs`.
 //! - **Confirmação:** a pergunta fica na própria linha do passo (`WorkflowStepRun::ask`) e a execução passa a

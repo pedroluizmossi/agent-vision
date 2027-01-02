@@ -13,6 +13,7 @@ import { PRIMARY } from "@/components/bots/BotsArea";
 import { ReviewFormCard } from "@/components/ReviewFormCard";
 import { UserAttachments } from "@/components/transcript/UserMessage";
 import { ConfirmCard } from "@/components/workflows/ConfirmCard";
+import { RemoteStep, RemoteStepLink, StillThere } from "@/components/workflows/RemoteStep";
 import { RunWorkflowDialog } from "@/components/workflows/RunWorkflowDialog";
 import { StepOutput } from "@/components/workflows/StepOutput";
 import { WorkflowRunStatusBadge, WorkflowStepStatusBadge } from "@/components/workflows/WorkflowStatus";
@@ -20,7 +21,8 @@ import { useNow } from "@/hooks/use-now";
 import { projectName } from "@/lib/bot-links";
 import { costText, useCostDisplay, type CostDisplay } from "@/lib/cost";
 import { cx } from "@/lib/cx";
-import { useBots, useProjects, useSchedules, useTask } from "@/lib/daemon";
+import { remoteAsks } from "@/lib/attention";
+import { useBots, useProjects, useRemoteTask, useSchedules, useTask } from "@/lib/daemon";
 import { useCancelWorkflowRun, useResumeWorkflowRun, useWorkflowRun, useWorkflows } from "@/lib/daemon/workflows";
 import { dateTime, duration, shortId } from "@/lib/format";
 import { compact } from "@/lib/usage-format";
@@ -112,6 +114,7 @@ function Loaded({ detail: { run, steps, usage }, onOpen }: { detail: Detail; onO
         <ConfirmCard key={`${step.step}:${step.round}`} run={run.id} step={step} name={nameOf(step)} doc={doc}
           reviewed={steps.find((other) => other.step === step.ask?.reviews)} reviewedName={step.ask?.reviews === step.step ? nameOf(step) : names.get(step.ask?.reviews ?? "")} />
       ))}
+      {!open && <StillThere steps={steps} nameOf={nameOf} />}
       {owners.map((owner) => <IsolatedWork key={owner} owner={owner} />)}
       {inputs.length > 0 && (
         <dl aria-label={t("workflows.inputs")} className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
@@ -145,7 +148,7 @@ function Loaded({ detail: { run, steps, usage }, onOpen }: { detail: Detail; onO
           <AlertDialogBackdrop />
           <AlertDialogContent className="modal-confirm">
             <AlertDialogTitle className="text-lg font-semibold">{t("workflows.cancelTitle", { name: title })}</AlertDialogTitle>
-            <AlertDialogDescription className="text-muted-fg text-sm">{t("workflows.cancelText")}</AlertDialogDescription>
+            <AlertDialogDescription className="text-muted-fg text-sm">{t("workflows.cancelText")}{steps.some((step) => step.remote && step.status === "running") && <> {t("workflows.remote.cancelText")}</>}</AlertDialogDescription>
             <div className="flex justify-end gap-2">
               <AlertDialogClose>{t("workflows.keepRunning")}</AlertDialogClose>
               <AlertDialogClose value="confirm" className="text-failed" data-agent-confirm={t("workflows.cancelTitle", { name: title })} onClick={() => cancel.mutate(run.id)}>
@@ -172,6 +175,11 @@ function StepRow({ step, name, now, open = false, confirm = false, list, spent }
 }) {
   const { t } = useTranslation();
   const mode = useCostDisplay();
+  const { remote } = step;
+  const there = useRemoteTask(remote?.task).data;
+  const asking = step.status === "running" && !!there && remoteAsks(there);
+  // A pergunta da tarefa remota se responde aqui mesmo; a de quem revisa é numa conversa daqui.
+  const question = step.question !== remote?.task ? step.question : null;
   const [expanded, setExpanded] = useState(open);
   const [autoOpened, setAutoOpened] = useState(open);
   if (open && !autoOpened) {
@@ -193,9 +201,9 @@ function StepRow({ step, name, now, open = false, confirm = false, list, spent }
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="min-w-0 truncate text-sm font-medium" title={step.step}>{name}</span>
-        <WorkflowStepStatusBadge step={step} confirm={confirm} />
+        <WorkflowStepStatusBadge step={step} confirm={confirm} asking={asking} />
         <span className="text-muted-fg text-xs tabular-nums">{notes.join(" · ")}</span>
-        {(step.review?.task || step.task) && (
+        {(step.review?.task || step.task || (remote?.task && there !== null)) && (
           <span className="ms-auto flex gap-3">
             {step.review?.task && (
               <Link to="/tasks/$taskId" params={{ taskId: step.review.task }} search={(s) => validateRootSearch(s)} aria-label={t("workflows.review.openOf", { name })}
@@ -209,13 +217,15 @@ function StepRow({ step, name, now, open = false, confirm = false, list, spent }
                 {t("workflows.openTask")}
               </Link>
             )}
+            {remote && there !== null && <RemoteStepLink remote={remote} label={t("workflows.remote.openOf", { name, machine: remote.machine_name })}>{t("workflows.remote.open")}</RemoteStepLink>}
           </span>
         )}
       </div>
-      {step.question && step.status === "running" && (
+      {remote && <RemoteStep step={step} remote={remote} name={name} there={there} />}
+      {question && step.status === "running" && (
         <p className="text-waiting flex flex-wrap items-center gap-x-2 text-xs">
           {t("workflows.question")}
-          <Link to="/tasks/$taskId" params={{ taskId: step.question }} search={(s) => validateRootSearch(s)} aria-label={t("workflows.questionOf", { name })} className={LINK}>
+          <Link to="/tasks/$taskId" params={{ taskId: question }} search={(s) => validateRootSearch(s)} aria-label={t("workflows.questionOf", { name })} className={LINK}>
             {t("workflows.questionOpen")}
           </Link>
         </p>

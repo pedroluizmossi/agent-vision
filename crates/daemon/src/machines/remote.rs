@@ -3,7 +3,8 @@
 //! # Regras
 //!
 //! - **O que se grava e em que condições é do core** (`av_core::store`, `remote_tasks`). Aqui ficam a ligação, os prazos e os avisos.
-//! - **Três laços por ligação** ([`Machines::follow_tasks`]), que acabam com ela: a fila, um pedido de cada vez; a cópia; e o catálogo, que pode demorar.
+//! - **Quatro laços por ligação** ([`Machines::follow_tasks`]), que acabam com ela: a fila, um pedido de cada vez; a cópia; o catálogo, que pode demorar; e
+//!   os commits dos workflows ([`super::code`]).
 //! - **Aviso é dica** ([`Hints`]): diz o que consultar, nunca vira dado, e uma rajada dele se junta num só. Sem avisos, a consulta
 //!   sai a cada `Tuning::poll`.
 //! - **Quem grava também publica**, no mesmo bloco ([`Machines::record_remote`]): a ligação que cai no meio não deixa uma mudança gravada sem aviso.
@@ -48,7 +49,7 @@ const MAX_PARTIAL: usize = 256 * 1024;
 const CATALOG_EVERY: u32 = 20;
 /// Falhas internas da máquina até uma ação parar de ser repetida: ela segura as seguintes da mesma tarefa.
 const MAX_TRIES: u32 = 5;
-const UNEXPECTED: &str = "a resposta da máquina não é a esperada; atualize o `av` dos dois lados";
+pub(super) const UNEXPECTED: &str = "a resposta da máquina não é a esperada; atualize o `av` dos dois lados";
 
 /// Um pedido à máquina.
 pub(super) struct Ask {
@@ -167,7 +168,7 @@ fn known_code(text: &str) -> &'static str {
         .unwrap_or("machine_refused")
 }
 
-fn reason(error: &RpcError) -> String {
+pub(super) fn reason(error: &RpcError) -> String {
     if error.code == code::UNKNOWN_METHOD {
         return "o `av` da máquina é antigo demais para isto; atualize-o".into();
     }
@@ -311,7 +312,7 @@ impl Machines {
         }
     }
 
-    /// O motor de workflows mexeu nestas tarefas (ADR 0127): conta às telas e acorda a fila de cada máquina. Chamado com a trava de uma execução
+    /// O motor de workflows mexeu nestas tarefas (ADR 0128): conta às telas e acorda a fila de cada máquina. Chamado com a trava de uma execução
     /// na mão, então só lê e avisa.
     pub(super) fn workflow_asked(&self, ids: &[Uuid]) {
         self.announce_remote(&updated(ids.iter().copied()));
@@ -361,7 +362,7 @@ impl Machines {
 
     /// Enquanto a ligação estiver de pé.
     pub(super) async fn follow_tasks(self: &Arc<Self>, session: Session) {
-        tokio::join!(self.send_queue(&session), self.keep_copies(&session), self.keep_catalog(&session));
+        tokio::join!(self.send_queue(&session), self.keep_copies(&session), self.keep_catalog(&session), self.keep_code(&session));
     }
 
     async fn send_queue(self: &Arc<Self>, s: &Session) {

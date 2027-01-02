@@ -78,9 +78,17 @@ comando novo pode atendê-la** (o `only_ui` no `main.rs` e a capacidade por webv
 
 ## Preferências do app
 
+O daemon guarda as preferências, iguais em todas as janelas (ADR 0127), sem conhecer os campos. `av.settings` é a cópia desta janela, para abrir e
+funcionar com ele parado. `src/lib/app-settings.ts` fala com o daemon, e `src/lib/settings-sync.ts` cuida da migração, da fila do que falta
+gravar (`av.settings.pending.<id>`) e da ordem entre os três; `AppShell` só usa a sincronização. **Daemon parado não é erro**: nada de aviso, e
+a mudança espera na fila. A foto de fundo é de `lib/glass-wallpaper.ts`, com cópia no IndexedDB (`av.appearance`).
+
 Para adicionar uma preferência de UI:
 
-1. Campo em `UserSettings` e `DEFAULT_SETTINGS` (`src/lib/user-settings.ts`, com validação na leitura).
+1. Campo em `UserSettings` e `DEFAULT_SETTINGS` (`src/lib/user-settings.ts`, com validação na leitura). Classifique o campo:
+   por padrão ele é **compartilhado**; só entra em `RUN_KEYS` (daemon: `agent`, `defaultModels`,
+   `claudeAccount`) ou em `LOCAL_KEYS` (só no `av.settings` desta origem: `detailsOpen`, `planOpen`, `detailWidth`,
+   `subtaskWidth`, `terminalGpu`). Campo local é gravado relendo `av.settings` e trocando só os campos mudados.
 2. Entrada em `SETTINGS` (`src/lib/settings-registry.ts`: seção, bloco, rótulo e controle; a linha, a busca, a paleta e o restaurar saem dela). A de um agent só leva `agent` e aparece na página dele (`AgentPage.tsx`, ADR 0091), numa `SettingLine` dentro de um `SettingsGroup`.
 3. Textos em `en` e `pt` e teste em `src/settings*.agent.test.tsx` (um arquivo por assunto).
 4. Controle que não cabe numa linha vai em `components/settings/custom.tsx`; bloco com estado no daemon, em `components/settings/panels.tsx`.

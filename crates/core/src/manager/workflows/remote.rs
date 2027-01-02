@@ -1,4 +1,4 @@
-//! Os passos que rodam em outra máquina (ADR 0127), do lado do motor. **O core não conhece a rede**: a ligação com cada máquina pergunta o que
+//! Os passos que rodam em outra máquina (ADR 0128), do lado do motor. **O core não conhece a rede**: a ligação com cada máquina pergunta o que
 //! há para fazer ([`Manager::code_next`]) e conta como foi ([`Manager::code_done`]), como na fila das tarefas remotas.
 //!
 //! - **A linha do passo diz tudo** ([`StepRemote`]): a fase, o commit de partida, o último que voltou e a mensagem que espera resposta. Cada fase
@@ -79,6 +79,8 @@ const META_HOLDER: &str = "workflow-run.remote";
 /// O que separa o erro da execução da lista de passos sem confirmação.
 const UNCONFIRMED: &str = "; falta a outra máquina confirmar o cancelamento de ";
 const NOT_STOPPED: &str = "a máquina ainda não confirmou o cancelamento";
+const NOT_KNOWN: &str = "a máquina ainda não reconheceu esta tarefa de novo";
+const NOT_SHARED: &str = "o projeto não está liberado na máquina agora";
 
 /// Onde e com quem um passo roda na outra máquina, conferido no último catálogo dela.
 struct Target {
@@ -694,13 +696,15 @@ impl Manager {
             RemoteDelivery::Accepted => {}
         }
         if copy.detached {
-            return Ok(wait(Some("a máquina ainda não reconheceu esta tarefa de novo".into())));
+            return Ok(wait(Some(NOT_KNOWN.into())));
         }
         if copy.withheld {
-            return Ok(wait(Some("o projeto não está liberado na máquina agora".into())));
+            return Ok(wait(Some(NOT_SHARED.into())));
         }
         if remote.phase == StepRemotePhase::Receiving {
-            return Ok(Now::Nothing);
+            // Passou o que impedia: gravar a linha é o que acorda a ligação para buscar o trabalho. O motivo de uma troca que não deu fica.
+            let passed = [NOT_KNOWN, NOT_SHARED].contains(&remote.waiting.as_deref().unwrap_or_default());
+            return Ok(if passed { wait(None) } else { Now::Nothing });
         }
         if let Some(message) = remote.message {
             match copy.pending.iter().find(|p| p.id == message) {

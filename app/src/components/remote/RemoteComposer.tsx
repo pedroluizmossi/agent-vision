@@ -5,9 +5,9 @@ import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { XIcon } from "lucide-react";
 import { isIdle, type RemoteTask, type TaskEvent } from "@/api";
-import { answeredByField, optionAnswer, questionsForUser, type AnswerChoice } from "@/lib/asked-question";
+import { answeredByField, optionAnswer, type AnswerChoice } from "@/lib/asked-question";
 import { useRemoteAction } from "@/lib/daemon";
-import { queuedThere, remoteBlock, remoteRunning, taskOf } from "@/lib/remote-tasks";
+import { questionsThere, queuedThere, remoteBlock, remoteRunning, taskOf } from "@/lib/remote-tasks";
 import { useTaskDraft } from "@/lib/task-workspace";
 import { openPermission } from "@/lib/transcript";
 import { AnswerOptions, AnswerQuestion } from "@/components/AnswerQuestion";
@@ -34,10 +34,7 @@ export function RemoteComposer({ remote, events, messages, history, onSent }: { 
   const blocked = remoteBlock(remote, "message");
   const running = !isIdle(task.status);
   const permission = useMemo(() => (remoteRunning(remote) || task.status === "running" ? openPermission(messages) : null), [remote, task.status, messages]);
-  const questions = blocked ? [] : questionsForUser(task);
-  // A resposta que já saiu daqui e espera a máquina não é pedida de novo.
-  const answered = new Set(remote.pending.flatMap(({ action, error }) => (action.type === "answer" && !error ? [action.number] : [])));
-  const open = questions.filter((q) => q.number == null || !answered.has(q.number));
+  const open = blocked ? [] : questionsThere(remote);
   const ending = open.find((q) => q.number == null)?.asked;
   const target = answeredByField(open, choice);
   const why = blocked && t(blocked, { machine: remote.machine_name });

@@ -1,5 +1,6 @@
 // O cache das outras máquinas e das tarefas delas (ADR 0126). As chaves são próprias, com a máquina, e nenhuma lista local as recebe:
 // filas, custos e contagens daqui não contam o que roda lá.
+import { useCallback } from "react";
 import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ApiError, api, isIdle, type ProjectGrant, type RemoteAction, type RemoteSpec, type RemoteTask, type TaskEvent, type TaskPartial } from "@/api";
 import { olderThan, onlyCopy, remoteRunning } from "@/lib/remote-tasks";
@@ -51,6 +52,12 @@ export const remoteTasksQuery = queryOptions({
 });
 
 export const useRemoteTasks = () => useQuery(remoteTasksQuery);
+
+/** Uma tarefa só: as mudanças das outras não redesenham quem a mostra. `null`: não está mais aqui. */
+export function useRemoteTask(id: string | null | undefined) {
+  const select = useCallback((list: RemoteTask[]) => list.find((remote) => remote.id === id) ?? null, [id]);
+  return useQuery({ ...remoteTasksQuery, select, enabled: !!id });
+}
 
 export const remoteTaskIn = (qc: QueryClient, id: string) => qc.getQueryData<RemoteTask[]>(remoteKeys.tasks)?.find((remote) => remote.id === id);
 

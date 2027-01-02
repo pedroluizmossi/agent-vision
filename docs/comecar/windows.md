@@ -91,9 +91,10 @@ mostra se está ligado e com qual executável, e `disable` apaga a tarefa. O res
 - **Token.** O arquivo `token` não tem o modo `0600` do Linux: fica protegido pelas permissões da pasta do
   perfil (`%APPDATA%`), que só o seu usuário e os administradores leem
   ([Token da API](../conceitos/seguranca.md#token-da-api)).
-- **CLIs instaladas pelo npm.** O AV reconhece os atalhos padrão do npm para scripts Node e executáveis,
+- **CLIs instaladas pelo npm.** O AV reconhece os atalhos padrão do npm para scripts Node e Bun e executáveis,
   tanto globais quanto em `node_modules/.bin`. Abre o destino diretamente, inclusive nos terminais com MCP.
-  Se o atalho tiver outro formato, use o executável da CLI para argumentos complexos.
+  O Bun precisa de um `bun.exe` ao lado do atalho ou no PATH. Se o atalho tiver outro formato, use o
+  executável da CLI para argumentos complexos.
 - **Pastas sem diferença de maiúsculas.** `C:\Users\Eu\proj` e `c:\users\eu\proj` são a mesma pasta, e `\`
   e `/` valem iguais, ao casar sessões e tarefas com os projetos.
 - **Plugins de confiança.** Por padrão, o Windows bloqueia a execução. Em **Configurações → Plugins**,

@@ -6,6 +6,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 mod agents;
+mod app_settings;
 mod machine_grants;
 mod projects;
 mod security;

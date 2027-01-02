@@ -12,7 +12,7 @@ import { keys, remoteKeys } from "@/lib/daemon/cache";
 import { cachedTask, taskActivityQuery } from "@/lib/daemon/tasks";
 import { workflowKeys } from "@/lib/daemon/workflows";
 import { money } from "@/lib/format";
-import { taskOf } from "@/lib/remote-tasks";
+import { remoteStep, taskOf } from "@/lib/remote-tasks";
 import {
   askedNow, conversationName, conversationTarget, endingText, noticeSnippet, projectName, questionAside, speaker, type Notice,
 } from "@/lib/notice";
@@ -296,7 +296,9 @@ export function notifyRemote(before: RemoteTask, now: RemoteTask, told: Set<stri
       id: `remote:${now.id}`, aside: `${now.machine_name} · ${now.project_name}`, open: { kind: "remote", machine: now.machine_id, id: now.id }, at: Date.now(), ...notice,
     });
   };
-  if (now.delivery === "rejected" && before.delivery !== "rejected") {
+  // Como nas daqui, o fim de um passo não é notícia: quem avisa é a execução do workflow.
+  const isStep = !!remoteStep(now);
+  if (!isStep && now.delivery === "rejected" && before.delivery !== "rejected") {
     tell(`remote-rejected:${now.id}`, (settings) => endingRule({ status: "failed", parent_id: null }, settings, inView), {
       title: i18next.t("notify.remoteRejected", { name }), text: noticeSnippet(now.error ?? ""), status: "failed", ending: true,
     });
@@ -310,7 +312,7 @@ export function notifyRemote(before: RemoteTask, now: RemoteTask, told: Set<stri
     tell(`remote-question:${now.id}:${fresh.number ?? task.finished_at}`, (settings) => waitingRule(settings, inView), {
       ...waiting, title: i18next.t("notify.question", { name }), text: noticeSnippet(fresh.asked.question),
     });
-  } else if (ended && (task.status === "failed" || !waitsUser(task))) {
+  } else if (!isStep && ended && (task.status === "failed" || !waitsUser(task))) {
     tell(`remote-end:${now.id}:${task.finished_at}`, (settings) => endingRule(task, settings, inView), {
       title: i18next.t(TITLE_KEY[taskEvent(task)!], { name }), text: endingText(task), status: task.status, ending: true,
     });

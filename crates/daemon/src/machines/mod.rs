@@ -1,6 +1,6 @@
 //! Outras máquinas: a ligação entre o daemon **central** (o do usuário, com o app) e as **máquinas**, que rodam o mesmo `av` (ADR 0125).
 //! Um daemon pode ser os dois. As tarefas que o central pede estão em [`remote`]; o que a máquina responde, em [`serve`]; e o contrato, em
-//! [`av_core::remote`] (ADR 0126).
+//! [`av_core::remote`] (ADR 0126). Os commits dos passos de workflow vão e voltam por [`code`] (ADR 0128).
 //!
 //! # Regras
 //!
@@ -23,6 +23,7 @@
 //! - A identidade e a geração (reinício, backup restaurado, pasta copiada) são regra do core, `av_core::machines`.
 
 mod central;
+mod code;
 mod invite;
 mod joined;
 mod protocol;
@@ -69,6 +70,8 @@ pub struct Tuning {
     pub poll: Duration,
     /// `None`: o do sistema.
     pub host: Option<Host>,
+    /// Quem decide as trocas de commits.
+    pub(crate) desk: code::DeskChoice,
 }
 
 impl Default for Tuning {
@@ -81,6 +84,7 @@ impl Default for Tuning {
             retry_secret: Duration::from_secs(5 * 60),
             poll: Duration::from_secs(30),
             host: None,
+            desk: Default::default(),
         }
     }
 }
@@ -100,6 +104,8 @@ pub(crate) struct Machines {
     joined: joined::Joined,
     /// O teto da cópia das conversas, em bytes (`AV_REMOTE_CACHE_MB`).
     cache_limit: Option<u64>,
+    /// As trocas de commits que podem continuar.
+    code: code::Transfers,
     /// Um aviso de tarefa remota de cada vez.
     announcing: std::sync::Mutex<()>,
     stop: CancellationToken,
@@ -111,6 +117,10 @@ pub(crate) struct Machines {
 impl Machines {
     pub(crate) fn new(manager: Manager, vault: Arc<Vault>, config: &crate::Config) -> Arc<Self> {
         let (alive, gone) = tokio::sync::mpsc::channel(1);
+        // Sem banco em arquivo (testes), a pasta temporária do core.
+        let data = config.db_path.parent().filter(|_| !config.db_path.as_os_str().is_empty());
+        let dir = data.map_or_else(|| manager.code_transfers().0, |data| data.join("machine-code"));
+        manager.set_code_transfers(dir, config.remote_code_mb);
         let this = Arc::new(Self {
             manager,
             db: config.db_path.clone(),
@@ -120,6 +130,7 @@ impl Machines {
             central: central::Central::new(config.machines_addr),
             joined: joined::Joined::default(),
             cache_limit: (config.remote_cache_mb > 0).then(|| config.remote_cache_mb.saturating_mul(1024 * 1024)),
+            code: Default::default(),
             announcing: std::sync::Mutex::default(),
             stop: CancellationToken::new(),
             alive: std::sync::Mutex::new(Some(alive)),
@@ -139,6 +150,7 @@ impl Machines {
     pub(crate) async fn start(self: &Arc<Self>) {
         let (db, host) = (self.db.clone(), self.host());
         let found = blocking(&self.manager, move |m| {
+            m.clear_code();
             let found = m.check_machine_identity(&db, &host)?;
             match found {
                 Some((_, Continuity::Copied)) => {
@@ -177,6 +189,7 @@ impl Machines {
         if copied {
             let _ = tokio::time::timeout(STEP, self.secrets.clear()).await;
         }
+        self.sweep_code();
         let this = self.clone();
         self.spawn(async move {
             this.clone().spawn_central();

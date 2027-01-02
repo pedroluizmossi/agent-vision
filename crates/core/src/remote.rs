@@ -77,7 +77,7 @@ pub enum RemotePermission {
     Worktree,
     /// Publicar o pull request, com o login do provedor que está na máquina.
     Publish,
-    /// Trocar commits do projeto com o central, para os passos de um workflow (ADR 0127). Só entram objetos e uma referência própria: nenhuma
+    /// Trocar commits do projeto com o central, para os passos de um workflow (ADR 0128). Só entram objetos e uma referência própria: nenhuma
     /// branch muda.
     Code,
 }
@@ -299,7 +299,7 @@ pub struct RemoteWorkflow {
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct RemoteTask {
-    /// O passo de workflow daqui que a pediu (ADR 0127). Vazio: foi o usuário. A máquina não sabe disso.
+    /// O passo de workflow daqui que a pediu (ADR 0128). Vazio: foi o usuário. A máquina não sabe disso.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub workflow: Option<RemoteWorkflow>,
@@ -445,8 +445,13 @@ pub struct CodeHave {
 pub const MAX_HAVE: usize = 512;
 /// Bytes de um pedaço do pacote, antes do base64.
 pub const CODE_CHUNK: usize = 512 * 1024;
+/// Bytes de cada pedaço que se manda: menos que o teto, para uma rede lenta não segurar o resto da ligação.
+pub const CODE_SLICE: usize = 256 * 1024;
+/// O maior pacote, em MB, sem `AV_REMOTE_CODE_MB`.
+pub const DEFAULT_CODE_MB: u64 = 200;
 
-/// Um pedaço do pacote que leva `tip` ao projeto. Repetir um pedaço não muda nada; o último confere e grava.
+/// Um pedaço do pacote que leva `tip` ao projeto. Repetir um pedaço não muda nada; o último confere e grava. Com `data` vazio e `offset` zero,
+/// abre a transferência ou pergunta onde ela parou. Com `size` zero não há pacote: a máquina já tem `tip`, e o confirma.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CodePutParams {
     pub project_id: Uuid,
@@ -491,6 +496,7 @@ pub struct CodePack {
 pub struct CodeGetParams {
     pub task_id: Uuid,
     pub transfer: Uuid,
+    /// O fim do pacote (`size`) avisa que ele chegou inteiro: a resposta vem vazia, e a máquina o apaga.
     pub offset: u64,
 }
 

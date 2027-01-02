@@ -78,6 +78,8 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `schedules.rs` + `manager/schedules.rs` + `store/schedules.rs` (ADR 0034): agendamentos do app (bot ou tarefa).
   O cálculo das datas é puro, na hora local recebida por parâmetro (teste o horário de verão); o disparo leva
   `client_ref` da hora marcada, para a queda do daemon não abrir duas tarefas.
+- `app_settings.rs` + `manager/app_settings.rs` (ADR 0127): as preferências da interface e a foto de fundo. **O daemon não conhece os campos**: só junta os que
+  vieram e avisa (`AppSettingsChanged`). Regra sobre um campo é do app.
 - `manager/avatars.rs`: avatares de presets e bots. Imagem enviada só PNG, JPEG ou WebP, conferida pelos bytes,
   em `<dados>/avatars`; arte e ícone são do app (`app/src/assets/avatars`, `lib/avatars.ts`).
 - `orchestration.rs`: a tabela `TOOLS` é a fonte única do JSON Schema do MCP e da extensão do Oh My Pi.
@@ -153,7 +155,7 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   pedido da tarefa (isto e o prazo do cache) vai por `adapters::Tuning`, lido uma vez por turno.
 - `machines.rs` + `manager/machines.rs` (ADR 0125): a identidade do daemon entre computadores (reinício, backup restaurado, pasta copiada) e o que o banco guarda da
   ligação. **Sem rede e sem segredo**: só hashes e onde o segredo ficou.
-- `manager/workflows/remote.rs` (ADR 0127): os passos de workflow em outra máquina. A linha do passo guarda a fase, e cada efeito é gravado com ela na mesma transação, com ids
+- `manager/workflows/remote.rs` (ADR 0128): os passos de workflow em outra máquina. A linha do passo guarda a fase, e cada efeito é gravado com ela na mesma transação, com ids
   tirados do `client_ref`. **Quem muda a cópia de uma tarefa remota chama `Manager::remote_changed`**, sem trava na mão. Testes em `tests/workflows_remote.rs`, com a
   máquina de mentira de `tests/fake_machine/`.
 - `store/remote_tasks.rs` + `manager/remote_tasks.rs` (ADR 0126): a fila e a cópia das tarefas pedidas a outras máquinas, **fora de `tasks`**. Tudo o que vem de uma
