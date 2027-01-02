@@ -33,7 +33,7 @@ request só saía dentro da tarefa inteira, com a conversa junto, e os outros do
    chega entre `<data>`.
 8. **Só o usuário roda um comando**, numa conversa parada, e nunca com mais acesso do que ela tem. Parada porque o agent e os passos mexeriam
    na mesma pasta. Pelo mesmo motivo, só um comando roda por vez em cada conversa, e ela não aceita mensagem enquanto um passo com acesso
-   total trabalha. O trecho da conversa que a execução guarda só sai para o token mestre.
+   total trabalha. Parado numa pergunta, o passo não segura a conversa, e aprovar ou refazer espera o agent dela terminar. O trecho da conversa que a execução guarda só sai para o token mestre.
 9. **O comando fica na conversa sem abrir turno**, e o fim da execução volta ao agent pela espera da
    [0107](0107-ci-e-workflow-tambem-acordam.md). A resposta de um plugin vai com a mensagem seguinte do usuário, como os avisos da
    [0105](0105-avisos-ao-agent-junto-da-mensagem.md).

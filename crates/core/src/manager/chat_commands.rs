@@ -5,7 +5,8 @@
 //!   no comando mexe na mesma pasta que o agent dela.
 //! - **Nunca com mais acesso do que a conversa tem** ([`WorkflowOrigin::Chat`]).
 //! - **Um comando por vez em cada conversa** ([`Manager::check_no_command`]), e nenhuma mensagem abre um turno enquanto um passo com
-//!   acesso total trabalha ([`Manager::command_writing`]): os dois gravariam na mesma pasta. O passo seguinte espera o turno acabar.
+//!   acesso total trabalha ([`Manager::command_writing`]): os dois gravariam na mesma pasta. O passo seguinte espera o turno acabar, e a
+//!   resposta da pessoa a um passo também ([`Manager::check_conversation_rests`]).
 //! - **A execução trabalha onde a conversa trabalha**: numa isolada, na worktree dela ([`WorkflowRequest::base`]).
 //! - **O registro na conversa vem antes de a execução abrir** ([`EventKind::ChatCommand`]): o log é do `Runner` com um turno aberto.
 //!   O id da execução sai do `seq` dele.
@@ -25,7 +26,7 @@ use crate::model::{Autonomy, BusMessage, EventKind, Task, TaskEvent, WorktreeSta
 use crate::store::off_runtime;
 use crate::turn_notes::NotedCommand;
 use crate::workflows::interp::{Context, Ref};
-use crate::workflows::{self, CommandSpec, Input, StepKind, Workflow, WorkflowRunStatus, WorkflowStepStatus};
+use crate::workflows::{self, CommandSpec, Input, StepKind, Workflow, WorkflowRun, WorkflowRunStatus, WorkflowStepStatus};
 
 /// Respostas de plugin que esperam a próxima mensagem do usuário.
 const MAX_PENDING: usize = 5;
@@ -171,11 +172,19 @@ impl Manager {
         }
     }
 
-    /// O nome do comando que está mudando a pasta da conversa agora. Um passo só de leitura não conta.
+    /// O nome do comando que está mudando a pasta da conversa agora. Um passo só de leitura não conta, nem um parado esperando a
+    /// pessoa. O Assistente também abre execuções, mas não trabalha na pasta delas.
     pub(super) fn command_writing(&self, id: Uuid) -> Result<Option<String>> {
+        if !self.get_task(id)?.spec.chat_kind.is_panel() {
+            return Ok(None);
+        }
         for run in off_runtime(|| self.inner.store.open_runs_of(id))? {
             let steps = off_runtime(|| self.inner.store.workflow_steps(run.id))?;
-            for step in steps.iter().filter(|step| step.status == WorkflowStepStatus::Running) {
+            for step in steps.iter().filter(|step| step.status == WorkflowStepStatus::Running && step.ask.is_none()) {
+                // A pergunta do agent do passo fica na linha até o turno da resposta acabar.
+                if step.question.is_some_and(|task| self.get_task(task).is_ok_and(|task| task.status.is_idle())) {
+                    continue;
+                }
                 let writes = match step.task {
                     Some(task) => self.get_task(task).is_ok_and(|task| task.spec.autonomy == Autonomy::Full),
                     None => is_command_step(&run.source, &step.step),
@@ -194,6 +203,17 @@ impl Manager {
             None => Ok(()),
             Some(name) => Err(ManagerError::Conflict(format!("`{name}` está mudando os arquivos desta conversa: espere o passo acabar ou cancele a execução"))),
         }
+    }
+
+    /// O contrário de [`Manager::check_not_writing`]: com o agent da conversa trabalhando, a pessoa não faz o comando `run` seguir.
+    pub(super) fn check_conversation_rests(&self, run: &WorkflowRun) -> Result<()> {
+        let Some(id) = run.base.or(run.origin_id) else { return Ok(()) };
+        // Num agendamento ou num bot, o id não é de uma tarefa.
+        let Some(task) = off_runtime(|| self.inner.store.get_task(id))? else { return Ok(()) };
+        if task.spec.chat_kind.is_panel() && (!task.status.is_idle() || self.engaged(id)) {
+            return Err(ManagerError::Conflict("o agent da conversa está trabalhando na mesma pasta: espere ele terminar para o comando seguir".into()));
+        }
+        Ok(())
     }
 
     /// Um comando do app que trabalha sobre o diff não gasta um agent sem nenhum.

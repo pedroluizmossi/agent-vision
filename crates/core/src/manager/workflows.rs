@@ -2286,6 +2286,9 @@ impl Manager {
             .find(|r| r.step == step && r.status == WorkflowStepStatus::Running && r.ask.is_some())
             .cloned()
             .ok_or_else(|| ManagerError::Conflict("esta confirmação já foi respondida".into()))?;
+        if !matches!(answer, ConfirmAnswer::Reject(_)) {
+            self.check_conversation_rests(&detail.run)?;
+        }
         let active = match self.active(&detail.run) {
             Ok(active) => active,
             Err(reason) => return self.finish_run_locked(run_id, WorkflowRunStatus::Failed, &reason),

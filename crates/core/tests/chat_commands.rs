@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use av_core::chat_commands::{ChatCommand, ChatCommandSource, CommandText};
+use av_core::manager::{ConfirmAnswer, WorkflowOrigin, WorkflowRequest};
 use av_core::workflows::{WorkflowRun, WorkflowRunStatus};
 use av_core::{AgentKind, Autonomy, EventKind, Manager, ManagerError, Store, Task, TaskSpec, TaskStatus};
 use serde_json::json;
@@ -280,6 +281,46 @@ async fn so_um_comando_por_vez_e_nenhuma_mensagem_com_um_passo_gravando() {
         s.mgr.send_message(chat.id, "e agora".into()).unwrap();
         std::fs::write(s.dir.path().join("liberar"), "").unwrap();
         s.finished(reading).await;
+        s.until("a conversa parar", || s.mgr.get_task(chat.id).unwrap().status.is_idle()).await;
+    }
+}
+
+/// O Assistente abre a execução em nome da pessoa e não trabalha na pasta dela: a conversa com ele continua.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_workflow_pedido_pelo_assistente_nao_segura_a_conversa_com_ele() {
+    let s = Scene::new();
+    s.workflow("lento", "steps:\n  - {id: um, agent: claude, permission: full, prompt: ESPERE}\n");
+    let spec: TaskSpec = serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": s.folder(), "chat": true, "chat_kind": "help" })).unwrap();
+    let chat = s.mgr.submit(spec).unwrap();
+    s.turn(chat.id, 1).await;
+    let origin = WorkflowOrigin::Assistant(chat.id, Autonomy::Full);
+    let run = s.mgr.run_workflow(WorkflowRequest::new(s.project, "lento", HashMap::new(), origin)).unwrap().id;
+    s.until("o passo rodar", || s.mgr.workflow_run(run).unwrap().steps.iter().any(|r| r.task.is_some())).await;
+    s.mgr.send_message(chat.id, "e agora".into()).unwrap();
+    std::fs::write(s.dir.path().join("liberar"), "").unwrap();
+    s.finished(run).await;
+}
+
+/// O passo revisado que pergunta à pessoa segue aberto, mas ninguém mexe na pasta.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pergunta_de_um_passo_nao_segura_a_conversa_e_a_resposta_espera_o_agent() {
+    let s = Scene::new();
+    s.workflow("revisado", "command: revisado\nsteps:\n  - {id: um, agent: claude, permission: full, prompt: faz, review: {agent: claude, prompt: confere}}\n");
+    for isolated in [true, false] {
+        let _ = std::fs::remove_file(s.dir.path().join("liberar"));
+        let chat = s.chat("oi", isolated, "full").await;
+        s.mgr.run_chat_command(chat.id, "av:revisado", "", None).unwrap();
+        let run = s.logged(chat.id)[0];
+        // A CLI falsa revisa sem dizer se aprova.
+        s.until("a pergunta", || s.mgr.workflow_run(run).unwrap().run.status == WorkflowRunStatus::WaitingHuman).await;
+        s.mgr.send_message(chat.id, "ESPERE e muda outra coisa".into()).unwrap();
+        s.until("o agent trabalhar", || s.mgr.get_task(chat.id).unwrap().status == TaskStatus::Running).await;
+        let why = s.mgr.answer_workflow(run, "um", ConfirmAnswer::Redo("de novo".into())).unwrap_err();
+        assert!(matches!(&why, ManagerError::Conflict(text) if text.contains("o agent da conversa está trabalhando")), "{why}");
+        std::fs::write(s.dir.path().join("liberar"), "").unwrap();
+        s.until("a conversa parar", || s.mgr.get_task(chat.id).unwrap().status.is_idle()).await;
+        s.mgr.answer_workflow(run, "um", ConfirmAnswer::Approve(None)).unwrap();
+        assert_eq!(s.finished(run).await.status, WorkflowRunStatus::Succeeded);
         s.until("a conversa parar", || s.mgr.get_task(chat.id).unwrap().status.is_idle()).await;
     }
 }

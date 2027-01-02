@@ -250,7 +250,8 @@ vazia`:
 - **Com que acesso:** até o da conversa. O `/av:fix` e o `/av:optimize` pedem **Total**. Se ela é **Somente leitura**, o comando é recusado, a não ser
   que você escolha **Total** para essa mensagem.
 - **Quando:** com o agent parado, numa conversa que já começou, um comando por vez. Enquanto um passo com acesso total trabalha, a conversa não
-  aceita mensagem: os dois mexeriam nos mesmos arquivos. Só você roda um comando: um agent não consegue.
+  aceita mensagem: os dois mexeriam nos mesmos arquivos. Com o comando parado esperando você, ela aceita, e a sua resposta a ele espera o
+  agent terminar. Só você roda um comando: um agent não consegue.
 - **Anexos** não vão com o comando.
 
 Para mudar o que um deles faz, ou criar o seu, dê a um workflow o [campo `command`](../../referencia/workflows.md#comando-da-conversa). Os plugins
