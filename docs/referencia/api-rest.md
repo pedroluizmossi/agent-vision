@@ -59,9 +59,9 @@ Arquivo: `crates/daemon/src/routes/tokens.rs`. Só o token mestre alcança estas
 
 A tabela fica em `crates/daemon/src/scopes.rs` (`ROUTES`), que vale para tokens com escopo e para
 plugins. **Negar por padrão:** rota que não está aqui é só do token mestre. Fora de qualquer escopo ficam
-tudo o que abre shell, lê ou grava o conteúdo de arquivos (terminais, `/file`, `/base`, `/review`, `/patch`,
-`/changes` do projeto, os arquivos da tarefa), serviços, abrir no editor, configurações do daemon, tokens,
-sistema (incluindo desligar o daemon) e versões e modelos das CLIs. A exceção no conteúdo é a pesquisa, com `files:search` e `files:replace`. `GET /api/health` responde a qualquer identidade (o detalhe é só do
+tudo o que abre shell, lê ou grava o conteúdo de arquivos (terminais, `/file`, `/base`,
+`/changes` do projeto, os arquivos da tarefa), cadastrar serviços e ver a configuração e o log deles, abrir no editor, configurações do daemon, tokens,
+sistema (incluindo desligar o daemon) e versões e modelos das CLIs. As exceções no conteúdo são a pesquisa, com `files:search` e `files:replace`, e o diff de uma tarefa, com `changes:read`. `GET /api/health` responde a qualquer identidade (o detalhe é só do
 mestre).
 
 | Escopo | O que alcança | Rotas |
@@ -82,8 +82,12 @@ mestre).
 | `events:read` | Seguir as mudanças | `GET /api/changes`, `GET /api/ws` (WebSocket do barramento), `GET /api/jobs` e `/api/jobs/{id}` (só os jobs dos escopos que o token tem) |
 | `work_items:read` | Ler work items | `GET /api/projects/{id}/integrations`, `/work-items`, `/work-items/{item}`, `/work-items/{item}/states`, `/work-item-columns`, `GET /api/work-watch` e o aviso `work_watch_changed` do WebSocket |
 | `work_items:write` | Comentar na origem e mudar o estado | `POST /api/tasks/{id}/source/comment`, `/api/projects/{id}/work-items/{item}/state`, `POST /api/work-watch/seen` |
-| `workflows:read` | Ler os workflows e as execuções | `GET /api/workflows`, `/api/workflows/{name}`, `/api/workflow-templates`, `/api/workflow-runs`, `/api/workflow-runs/{id}`, `POST /api/workflow-check` e os avisos `workflows_changed` e `workflow_run_changed` do WebSocket |
+| `workflows:read` | Ler os workflows e as execuções | `GET /api/workflows`, `/api/workflows/{name}`, `/api/workflow-templates`, `/api/workflow-runs`, `/api/workflow-runs/{id}`, `POST /api/workflow-check` e os avisos `workflows_changed` e `workflow_run_changed` do WebSocket. O trecho de conversa que um comando leva não vai nas entradas |
 | `workflows:run` | Rodar workflows (executa código: cada passo roda com o acesso que o workflow pede) | `POST /api/workflows/{name}/run`, `/api/workflow-runs/{id}/cancel`, `/resume` |
+| `changes:read` | O diff do que uma tarefa mudou, com o conteúdo das linhas | `GET /api/tasks/{id}/patch`, `/api/tasks/{id}/review` |
+| `pulls:read` | Pull requests e CI, pelo login do usuário no serviço | `GET /api/tasks/{id}/pull`, `/api/projects/{id}/pulls`, `/api/projects/{id}/pulls/{number}` |
+| `services:read` | Os serviços e o estado deles, [sem a configuração](#serviços-com-um-token-com-escopo) | `GET /api/services`, `/api/services/{id}`, `/api/projects/{id}/services`, `/api/tasks/{id}/services` |
+| `services:control` | Subir, parar e reiniciar serviços já cadastrados (executa código: o comando é o do cadastro) | `POST /api/services/{id}/start`, `/stop`, `/restart`, e os mesmos em `/api/tasks/{id}/services/{service}` |
 | `stats:read` | Uso, estatísticas e sessões locais | `GET /api/stats/*`, `/api/limits`, `/api/sessions`, `/api/sessions/search`, `/stats`, `/active`, `/api/sessions/{agent}/{id}` (e `/stats`, `/comms`, `/info`), `/api/comms/tree`, `/api/comms/pending` |
 
 ## Feed de mudanças
@@ -301,6 +305,8 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | GET | `/api/tasks/{id}/patch` | O diff inteiro da worktree (ou do merge) em formato unificado, como anexo `.patch`. |
 | POST | `/api/tasks/{id}/worktree/merge` | Mescla na branch de partida (`worktree.target`) ou, sem ela, na atual do projeto, e remove a worktree (409 em conflito). Se a pasta ou a branch não puder sair agora, a tarefa volta mesclada, com `worktree.cleanup_pending: true`, e o daemon tenta de novo. O descarte faz o mesmo. |
 | POST | `/api/tasks/{id}/worktree/discard` | Apaga a worktree e a branch da tarefa. |
+| GET | `/api/tasks/{id}/review-checks` | O que os plugins com [`review_checks`](provedores.md#conferência-das-mudanças) acharam no diff: `{checks: [{provider, label, summary?, findings, error?}]}`, vazio sem nenhum. `?refresh=true` pergunta de novo. Só do token mestre. |
+| GET | `/api/tasks/{id}/pull` | `{pull}`: o pull request da tarefa, como o daemon o viu por último, sem consultar o serviço. `null` sem nenhum. |
 | POST | `/api/tasks/{id}/pull` | Abre o [pull request](../conceitos/worktrees.md#abrir-um-pull-request) com o que a worktree mudou ou, se ele já existe, publica um commit novo nele, com o [texto padrão](../conceitos/worktrees.md#o-texto-do-pull-request). Corpo opcional `{rebuild?, title?, body?}`: `title` (até 200 caracteres) vai no PR e no commit, e `body` (até 60.000) é a descrição, vazia para nenhuma. Num PR já aberto, sem os dois o texto do serviço fica como está; com eles, é trocado se ninguém o editou lá, senão 409 sem publicar nada. Devolve a tarefa, com `pull: {url, number, owner, repo, branch, commit, base?, linked?, state, checks?, published_at, checked_at?}`. 400 sem worktree aberta, sem mudança ou sem um provedor de `pulls` para o repositório; 409 se já existe um PR candidato sem vínculo, se o commit de partida não está no serviço ou se o PR já foi encerrado; 409 com `code: "publish_warn"` se a branch tem commits que não saíram daqui ou se a worktree passou a partir de outro commit desde a última publicação, e com `rebuild: true` ela é refeita a partir do commit de partida, sem esses commits. Só com o token mestre. |
 | GET | `/api/tasks/{id}/pull/text` | O título e a descrição para revisar: `{number, title, body, template, suggested}`. Sem PR, os que sairiam agora, com `template: true` se a descrição traz o modelo do repositório. Com o PR aberto, os que estão no serviço e, em `suggested`, a descrição que a tarefa daria agora. Não grava. 400 se o provedor não edita o texto. Só com o token mestre. |
 | PUT | `/api/tasks/{id}/pull/text` | Troca o texto do PR aberto, sem publicar commits: `{title?, body?, seen: {title, body}}`, com o texto lido em `seen`. O que não vem fica como está. Devolve a tarefa. 409 se o texto do serviço já não é `seen`, se o PR foi encerrado ou com um turno em andamento. Só com o token mestre. |
@@ -354,9 +360,13 @@ Arquivo: `crates/daemon/src/routes/projects.rs` (mais arquivos, editor, integra�
 | DELETE | `/api/projects/{id}` | Remove o projeto da lista (e apaga os serviços dele). Com `?files=true`, só do token mestre, apaga também a pasta que o agent-vision clonou; 409 se nela houver trabalho que o remoto não tem, uma tarefa em andamento ou worktrees abertas. |
 | POST | `/api/projects/{id}/pause` | `{paused}`: pausado, as tarefas novas do usuário no projeto esperam na fila; as que rodam seguem. |
 | PUT | `/api/projects/{id}/check` | `{check, command?}`: a suíte que confere as entregas do projeto (`cargo`, `python`, `go`, `node` ou `custom`, com o comando em `command`; `null` desliga). Só o token mestre, porque a suíte executa código do projeto. Ver [Verificação da entrega](../guias/app/backlog.md#verificação-da-entrega). |
-| POST | `/api/projects/{id}/context` | Só o token mestre. `{refs: [{kind: "task", id} \| {kind: "git"} \| {kind: "project_file", projectId, path}], task_id?}` → `{items: [{text}]}` na ordem dos `refs` (1 a 5, sem repetir). `task`: título, estado, pedido e resposta final de uma tarefa ou chat do mesmo projeto, nunca a de destino. `git`: branch, último commit e caminhos alterados, sem conteúdo, da pasta da tarefa de destino (a worktree, se isolada) ou do projeto. `project_file`: arquivo de texto relativo à raiz do projeto de origem, sem links nem projetos aninhados. A origem e o destino devem compartilhar um espaço diretamente a cada leitura. Cada texto passa pelo filtro de segredos e fica em até 3000 caracteres. Um pedido inválido falha por inteiro (`400` para escopo de projeto ou limites, `404` para IDs ausentes, `422` para formato inválido). |
+| POST | `/api/projects/{id}/context` | Só o token mestre. `{refs: [{kind: "task", id} \| {kind: "git"} \| {kind: "project_file", projectId, path} \| {kind: "work_item", provider, id} \| {kind: "pull", number} \| {kind: "plugin_item", provider, id}], task_id?}` → `{items: [{text}]}` na ordem dos `refs` (1 a 5, sem repetir). `task`: título, estado, pedido e resposta final de uma tarefa ou chat do mesmo projeto, nunca a de destino. `git`: branch, último commit e caminhos alterados, sem conteúdo, da pasta da tarefa de destino (a worktree, se isolada) ou do projeto. `project_file`: arquivo de texto relativo à raiz do projeto de origem, sem links nem projetos aninhados. A origem e o destino devem compartilhar um espaço diretamente a cada leitura. `work_item`, `pull` e `plugin_item` são lidos no serviço, pelo login do usuário. Cada texto passa pelo filtro de segredos e fica em até 3000 caracteres (8000 nos três lidos num serviço). Um pedido inválido falha por inteiro (`400` para escopo de projeto ou limites, `404` para IDs ausentes, `422` para formato inválido). |
+| GET | `/api/projects/{id}/commands?agent=` | `{commands: [{name, skill, description?}]}`: os comandos de barra que a CLI `agent` disse ter neste projeto, na conversa mais recente que os trouxe, entre as dez últimas. Vazio sem nenhuma. Só do token mestre. |
+| GET | `/api/projects/{id}/context-items?provider=&q=` | `{items: [{id, title, detail?}]}`: o que o plugin `provider` oferece ao `@` ([`context_items`](provedores.md#itens-para-o-)). 400 se ele não atende o projeto. Só do token mestre. |
 | GET | `/api/projects/{id}/git` | Branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório). |
 | GET | `/api/projects/{id}/branches` | As branches de onde uma worktree pode partir, da que mudou por último para a mais antiga (até 300): `[{name, remote, time}]` (`null` fora de um repositório). Sem as `av/` e sem a remota que já tem uma local. |
+| GET | `/api/projects/{id}/pulls` | `{pulls}`: os pull requests do repositório do projeto, pelo [provedor](provedores.md#pull-requests) dele, os mexidos por último primeiro (até 30), sem os checks. `?state=merged` traz os mesclados. 400 se nenhum plugin ligado atende o repositório. |
+| GET | `/api/projects/{id}/pulls/{number}` | `{pull}`: um deles, com `checks`, `standing` e `size` quando o serviço diz. |
 | GET | `/api/projects/{id}/changes` | Diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/api/tasks/{id}/review` (`null` fora de um repositório). |
 | GET | `/api/projects/{id}/commits?limit=` | Commits recentes da branch atual (`limit` padrão 30), cada um com a tarefa que o mesclou (`task`), ou `null` fora do git. |
 | GET | `/api/projects/{id}/commits/{commit}` | Um commit, pelo hash inteiro: `{id, parents, message, author, email, time, files: [{path, status}], truncated}`. Os arquivos são os que mudaram desde o primeiro pai, dentro da pasta do projeto e sem o texto; `status` pode ser também `renamed`. |
@@ -566,6 +576,12 @@ Arquivo: `crates/daemon/src/routes/services.rs`. Uso em [Serviços](../guias/ser
 
 O consumo de memória e CPU dos serviços fica fora destas rotas: ver `GET /api/usage` em
 [Consumo de memória e CPU](consumo-de-recursos.md).
+
+### Serviços com um token com escopo
+
+Um token com escopo ou um plugin recebe só `id`, `project_id`, `name`, `task_id` (na execução de uma tarefa), `status`, `exit_code`, `port` e
+`started_at`. Se o serviço não abre pela configuração, a resposta é `422` sem o motivo, que pode citar variáveis e pastas. Criar, mudar, apagar,
+preparar e ver o log são só do token mestre.
 
 ### Formato de um serviço
 
@@ -858,6 +874,7 @@ responder uma confirmação são só do token mestre. O plugin roda com o teto d
 | GET | `/api/workflow-runs/{id}` | `{run, steps, usage?}`: a execução, com o YAML que rodou, cada passo e o que cada um gastou (custo, equivalente em API e tokens). Uma tarefa apagada sai da conta. |
 | POST | `/api/workflow-runs/{id}/cancel` | Cancela. `409` se já acabou. |
 | POST | `/api/workflow-runs/{id}/resume` | Uma execução nova, que aproveita os passos que terminaram bem (`201`). |
+| GET | `/api/chat-commands` | Os [comandos do agent-vision](../guias/app/chat.md#comandos-do-agent-vision): `[{name, title, description?, text, hint?, source, access, problem?}]`. Com `?task=`, só os que o projeto da conversa alcança. Para rodar um, mande `/<name> texto` a `POST /api/tasks/{id}/messages`: a resposta é a conversa, com um evento `chat_command`. Os dois só com o token mestre. |
 | POST | `/api/workflow-runs/{id}/answer` | `{step, decision, comment?, edited?}`, com `decision` `approve`, `redo` ou `reject`. `edited`, só ao aprovar, é a resposta em JSON do passo revisado como a pessoa a deixou; `400` se ela não passa no `schema` ou na ordem do laço. `409` se já foi respondida. |
 
 ## Jobs

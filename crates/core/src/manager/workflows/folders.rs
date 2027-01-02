@@ -17,6 +17,9 @@
 //!   worktree, no projeto da pessoa.
 //! - **Refazer** um passo com worktree própria continua nela, com o que a versão anterior deixou. A tentativa nova do
 //!   `retry` e a retomada de um passo que falhou começam uma limpa.
+//! - **A execução que trabalha na worktree de uma conversa** (`WorkflowRun::base`, ADR 0125) a usa onde usaria a pasta do projeto
+//!   ([`Manager::on_base`]). Ela não conta como trabalho isolado de um passo: o seguinte volta a ela, e ela nunca é encerrada no
+//!   fim. A worktree nova de um passo nasce com o que está nela.
 //! - **No fim sobra uma revisão por trabalho:** a execução que termina sem falhas encerra as worktrees cujo trabalho já
 //!   está inteiro na de outro passo ([`Manager::close_absorbed`]) e anota qual ([`META_ABSORBED`]). Com um passo que falhou, nada
 //!   é encerrado: a retomada usa todas. Com só um item de laço que falhou, encerra, e a retomada parte da que absorveu.
@@ -64,9 +67,32 @@ impl Folder {
     }
 }
 
-/// As donas das worktrees em que o passo `j` deixou trabalho.
-fn left<'a>(active: &Active, rows: &'a HashMap<String, WorkflowStepRun>, j: usize) -> &'a [Uuid] {
-    rows.get(&active.workflow.steps[j].id).map_or(&[], |row| row.worktrees.as_slice())
+/// A worktree da conversa em que a execução trabalha.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::manager) struct Base {
+    owner: Uuid,
+    pub(in crate::manager) worktree: TaskWorktree,
+}
+
+impl Active {
+    pub(super) fn worktree(&self) -> Option<&TaskWorktree> {
+        self.base.as_ref().map(|base| &base.worktree)
+    }
+
+    /// A pasta em que a execução trabalha: a worktree da conversa ou a do projeto.
+    pub(super) fn dir(&self) -> &str {
+        self.base.as_ref().map_or(&self.project.path, |base| &base.worktree.dir)
+    }
+
+    fn is_base(&self, owner: &Uuid) -> bool {
+        self.base.as_ref().is_some_and(|base| base.owner == *owner)
+    }
+}
+
+/// As donas das worktrees em que o passo `j` deixou trabalho, sem a da conversa: para os passos, ela é a pasta do projeto.
+fn left(active: &Active, rows: &HashMap<String, WorkflowStepRun>, j: usize) -> Vec<Uuid> {
+    let row = rows.get(&active.workflow.steps[j].id);
+    row.map(|row| row.worktrees.iter().filter(|owner| !active.is_base(owner)).copied().collect()).unwrap_or_default()
 }
 
 /// O trabalho isolado que chega a cada passo, pelo que os outros deixaram de fato nesta execução. Só um passo de agent é
@@ -157,7 +183,7 @@ impl Manager {
         let all = owners(active, rows, from, false);
         let carry = owners(active, rows, from, true);
         // A worktree que o próprio passo abriu na rodada anterior; se ela não existe mais, começa outra.
-        if let Some(owner) = row.worktrees.iter().copied().find(|owner| !all.contains(owner))
+        if let Some(owner) = row.worktrees.iter().copied().find(|owner| !all.contains(owner) && !active.is_base(owner))
             && let Ok(Some(wt)) = self.worktree_left(owner)
             && wt.state == WorktreeState::Active
         {
@@ -179,6 +205,32 @@ impl Manager {
             self.worktree_left(*owner)?;
         }
         Ok(Folder::New { carry })
+    }
+
+    /// A worktree da conversa `owner`, para a execução trabalhar nela. `Err`: ela foi encerrada.
+    pub(in crate::manager) fn run_base(&self, owner: Option<Uuid>) -> std::result::Result<Option<Base>, String> {
+        let Some(owner) = owner else { return Ok(None) };
+        match self.worktree_left(owner)? {
+            Some(wt) if wt.state == WorktreeState::Active => Ok(Some(Base { owner, worktree: wt })),
+            _ => Err("a worktree da conversa que pediu a execução foi encerrada".into()),
+        }
+    }
+
+    /// Troca a pasta do projeto pela worktree da conversa, numa execução que trabalha nela.
+    pub(super) fn on_base(&self, active: &Active, folder: Folder) -> std::result::Result<Folder, String> {
+        let owner = active.base.as_ref().map(|base| base.owner);
+        // Ela pode ter sido mesclada entre dois passos: nunca cai na pasta do projeto no lugar dela.
+        let Some(Base { owner, worktree }) = self.run_base(owner)? else { return Ok(folder) };
+        Ok(match folder {
+            Folder::Project => Folder::Open { owner, dir: worktree.dir, carry: Vec::new() },
+            Folder::New { mut carry } => {
+                if !carry.contains(&owner) {
+                    carry.insert(0, owner);
+                }
+                Folder::New { carry }
+            }
+            open => open,
+        })
     }
 
     /// A pasta com o trabalho de `from` junto. Só uma worktree nova recebe: numa pasta compartilhada ele já está lá.
@@ -303,7 +355,7 @@ impl Manager {
         };
         Ok(match open {
             Some((dir, owner)) => (dir, Some(owner)),
-            None => (active.project.path.clone(), None),
+            None => (active.dir().to_owned(), None),
         })
     }
 

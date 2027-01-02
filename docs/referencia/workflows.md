@@ -44,10 +44,34 @@ steps:
 | `version` | `3` (o `2` também é aceito) |
 | `name` | minúsculas, dígitos e hífen, até 64 |
 | `title`, `description` | o que a biblioteca mostra |
+| `command` | o [comando da conversa](#comando-da-conversa) que o roda |
 | `inputs` | o que perguntar ao rodar: `id`, `prompt`, `type` (`string`, `text`, `path`, `choice` com `choices`, `bool`), `required` e `default` |
 | `limits.max_duration` | prazo da execução, como `90m`; o tempo esperando você não conta |
 | `limits.max_parallel` | passos ao mesmo tempo, de 1 a 4 (padrão 2) |
 | `steps` | os passos |
+
+## Comando da conversa
+
+Com `command`, o workflow também roda de uma [conversa](../guias/app/chat.md#comandos-do-agent-vision), por `/av:<nome>`.
+
+```yaml
+command: { name: traduzir, input: pedido, conversation: contexto }
+inputs:
+  - { id: pedido, prompt: O que traduzir, type: text, required: true }
+  - { id: contexto, type: text }
+```
+
+| Campo | O que é |
+| --- | --- |
+| `name` | minúsculas, dígitos e hífen, até 32. Só com ele, `command: traduzir` basta |
+| `input` | a entrada que recebe o texto escrito depois do comando. Sem ela, o comando não aceita texto. Uma entrada obrigatória sem `default` torna o texto obrigatório |
+| `conversation` | a entrada que recebe as últimas mensagens da conversa (até 12, com 12.000 caracteres ao todo), já entre `<data>` e `</data>` |
+
+As outras entradas obrigatórias precisam de `default`. O nome de um comando que vem com o app toma o lugar dele. Dois workflows com o mesmo
+nome de comando não rodam por ele até um mudar.
+
+Rodando de uma conversa com worktree, onde esta página diz a pasta do projeto vale a worktree da conversa: os passos sem `worktree`, os com
+`worktree: false`, `project.dir` e `git.diff`. Um passo com `worktree: true` abre uma cópia que parte dela.
 
 ## Campos de todo passo
 
@@ -153,7 +177,7 @@ Entre `{{ }}`, num texto do passo:
 | `steps.<id>.json.<campo>` | um campo da resposta em JSON |
 | `steps.<id>.outputs.<nome>` | uma saída com tipo; num `reduce`, também `result`; num laço, só `result`, a lista com o resultado de cada item |
 | `item`, `item.<campo>`, `item_index` | o item da vez, num passo com `for_each` (no `when` não: ele é avaliado uma vez, antes do laço) |
-| `git.diff`, `git.diff_stat` | as mudanças sem commit do projeto |
+| `git.diff`, `git.diff_stat` | as mudanças sem commit do projeto; rodando de uma conversa com worktree, tudo o que mudou desde que ela partiu, com os commits |
 | `project.dir`, `run.id` | a pasta do projeto e a execução |
 
 A resposta de um passo entra no pedido do seguinte como dado, entre `<data>` e `</data>`. Os filtros são `basename`,

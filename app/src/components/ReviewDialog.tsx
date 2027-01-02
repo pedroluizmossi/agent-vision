@@ -31,6 +31,7 @@ import { isStartUnknown, keys, useDiscardWorktree, useMergeWorktree, useTaskRevi
 import { taskDraftScope, useDraftState } from "@/lib/drafts";
 import { FilePatch, type PatchComments } from "./FilePatch";
 import { reviewMessage, type ReviewComment } from "@/lib/review-comments";
+import { ReviewChecks } from "@/components/ReviewChecks";
 import { PlainButton } from "@/components/PlainButton";
 
 const NO_COMMENTS: ReviewComment[] = [];
@@ -155,6 +156,7 @@ export function ReviewDialog({
         )}
         {review.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("review.loading")}</p>}
         {review.isError && <p role="alert" className="text-failed text-sm">{review.error.message}</p>}
+        <ReviewChecks taskId={task.id} enabled={open && !!data && data.files.length > 0} />
         {data && (
           <>
             <div className="flex flex-wrap items-center gap-2">

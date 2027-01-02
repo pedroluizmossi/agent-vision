@@ -1,15 +1,16 @@
 // O menu de comandos de barra do campo da conversa: abre com a `/` no campo vazio ou pelo botão, e o escolhido vai
-// para o começo da mensagem, e fica entre os recentes desta CLI. A lista é a que a CLI informou (`lib/slash-commands.ts`).
+// para o começo da mensagem, e fica entre os recentes desta CLI. A lista junta a que a CLI informou (`lib/slash-commands.ts`) e os do
+// agent-vision (`lib/chat-commands.ts`), que valem com qualquer CLI.
 import { useCallback, useMemo, useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Command, CommandEmpty, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command";
 import { Popover, PopoverContent, PopoverTitle } from "@ui-sdk/react/popover";
-import type { AgentKind, CommandDetail } from "@/api";
-import { groupCommands, recentCommands, rememberCommand, typedSlash, withCommand } from "@/lib/slash-commands";
+import type { AgentKind } from "@/api";
+import { type MenuCommand, groupCommands, recentCommands, rememberCommand, typedSlash, withCommand } from "@/lib/slash-commands";
 
 function SlashCommandPicker({ agent, commands, open, onOpenChange, onPick, anchor, finalFocus }: {
   agent: AgentKind;
-  commands: readonly CommandDetail[];
+  commands: readonly MenuCommand[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onPick: (command: string) => void;
@@ -30,9 +31,10 @@ function SlashCommandPicker({ agent, commands, open, onOpenChange, onPick, ancho
   // Lidos ao abrir: a ordem não muda com o menu na tela.
   const recent = useMemo(() => (open ? recentCommands(agent) : []), [agent, open]);
   const groups = useMemo(() => {
-    const { recent: used, commands: own, skills } = groupCommands(commands, recent, query, (c) => c.description ?? known(c.name) ?? "");
+    const { recent: used, own: ours, commands: own, skills } = groupCommands(commands, recent, query, (c) => c.description ?? known(c.name) ?? "");
     return [
       { id: "recent", label: t("composer.commandsRecent"), items: used },
+      { id: "ours", label: t("composer.commandsOurs"), items: ours },
       { id: "commands", label: t("composer.commandsOwn"), items: own },
       { id: "skills", label: t("composer.commandsSkills"), items: skills },
     ].filter((group) => group.items.length > 0);
@@ -69,7 +71,7 @@ function SlashCommandPicker({ agent, commands, open, onOpenChange, onPick, ancho
  */
 export function useSlashCommands(
   agent: AgentKind,
-  commands: readonly CommandDetail[],
+  commands: readonly MenuCommand[],
   text: string,
   setText: (text: string) => void,
   outer: Ref<HTMLTextAreaElement> | undefined,

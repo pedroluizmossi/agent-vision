@@ -115,6 +115,27 @@ pub enum EventKind {
         attempt: u32,
         max: u32,
     },
+    /// Um comando do agent-vision que o usuário rodou na conversa (ADR 0125). Não foi à CLI e não abre turno.
+    ChatCommand {
+        /// O nome inteiro, sem a barra: `av:fix`.
+        command: String,
+        /// O que o usuário escreveu depois dele.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        #[ts(optional, as = "Option<String>")]
+        text: String,
+        title: String,
+        /// A execução de workflow que ele abriu.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        run: Option<Uuid>,
+        /// A resposta do plugin que o atendeu, ou por que ele falhou.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        output: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(optional, as = "Option<bool>")]
+        failed: bool,
+    },
     /// A conversa passou para o terminal (`open`) ou voltou ao app: o que fica entre os dois veio de lá
     /// (ADR 0019).
     Terminal {

@@ -19,6 +19,7 @@ import { embeddedQuery, tauri } from "@/lib/tauri";
 import { watchPresence } from "@/lib/presence";
 import { applyWorkWatch, changeText } from "@/lib/work-watch";
 import { SERVICES_KEY, SERVICE_PREFS_KEY, invalidateServiceSuggestions } from "@/lib/services";
+import { CHAT_COMMANDS_KEY } from "@/lib/chat-commands";
 import { WORKFLOWS_KEY } from "@/lib/workflows";
 import { upsertLimits } from "@/lib/limits";
 import type { AgentLimits } from "@/api";
@@ -413,6 +414,7 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "plugins_changed") {
           void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
           void qc.invalidateQueries({ queryKey: PLUGIN_USAGE_KEY });
+          void qc.invalidateQueries({ queryKey: CHAT_COMMANDS_KEY });
           void qc.invalidateQueries({ queryKey: keys.problems });
           invalidateProviders(qc);
         }

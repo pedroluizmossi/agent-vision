@@ -116,9 +116,9 @@ export function ContextPicker({
                 </CommandItem>)}
               </CommandGroup>
             )}
-            {groups.map(({ id, label, items }) => (
+            {groups.map(({ id, label, name, items }) => (
               <CommandGroup key={id}>
-                <CommandGroupLabel>{t(label)}</CommandGroupLabel>
+                <CommandGroupLabel>{name ?? t(label)}</CommandGroupLabel>
                 {items.map(({ value, choice }) => {
                   if (choice.kind === "bot") {
                     const { bot } = choice;
@@ -137,6 +137,7 @@ export function ContextPicker({
                       <CommandItem key={value} value={value} label={option.label}>
                         <Icon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
                         <span className="min-w-0 truncate text-sm">{option.label}</span>
+                        {option.detail && <span className="text-muted-fg ms-auto max-w-[35%] shrink-0 truncate text-xs">{option.detail}</span>}
                       </CommandItem>
                     );
                   }
@@ -154,6 +155,7 @@ export function ContextPicker({
             ))}
           </CommandList>
         </Command>
+        {!sourceId && local.loading && groups.length > 0 && <p role="status" className="av-shimmer text-muted-fg px-2 pb-1 text-xs">{t("context.searching")}</p>}
         {truncated && <p className="text-muted-fg text-xs">{t("delegate.filesTruncated")}</p>}
       </PopoverContent>
     </Popover>

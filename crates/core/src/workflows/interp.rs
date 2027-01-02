@@ -449,6 +449,8 @@ pub struct Context {
     pub item: Option<(usize, serde_json::Value)>,
     /// Teto do texto do git ([`MAX_GIT_BYTES`] em [`Context::new`]).
     pub git_max_bytes: usize,
+    /// A worktree da conversa em que a execução trabalha: o diff dela conta desde onde ela partiu, com o que já foi para um commit.
+    pub worktree: Option<crate::model::TaskWorktree>,
     git: OnceCell<Result<GitFacts, String>>,
 }
 
@@ -530,7 +532,10 @@ impl Context {
     }
 
     fn git(&self) -> Result<&GitFacts, String> {
-        self.git.get_or_init(|| git_facts(&self.project_dir, self.git_max_bytes)).as_ref().map_err(Clone::clone)
+        self.git.get_or_init(|| {
+            let from = self.worktree.as_ref().map(crate::git::start_point).transpose().map_err(|e| e.to_string())?;
+            git_facts(&self.project_dir, from, self.git_max_bytes)
+        }).as_ref().map_err(Clone::clone)
     }
 }
 
@@ -556,13 +561,16 @@ pub fn text_of(cur: &serde_json::Value) -> String {
     }
 }
 
-/// O diff do repositório da pasta (índice, pasta e arquivos novos, contra o HEAD) e o resumo por arquivo, cada um
+/// O diff do repositório da pasta (índice, pasta e arquivos novos, contra `from` ou o HEAD) e o resumo por arquivo, cada um
 /// com teto de `max` bytes.
-fn git_facts(dir: &Path, max: usize) -> Result<GitFacts, String> {
+fn git_facts(dir: &Path, from: Option<git2::Oid>, max: usize) -> Result<GitFacts, String> {
     let fail = |e: git2::Error| format!("não deu para ler o git do projeto: {}", e.message());
     let repo = Repository::discover(dir).map_err(|_| "a pasta do projeto não está num repositório git".to_owned())?;
     crate::git::include::hide_included(&repo).map_err(fail)?;
-    let tree = repo.head().and_then(|h| h.peel_to_tree()).ok();
+    let tree = match from {
+        Some(commit) => Some(repo.find_commit(commit).and_then(|c| c.tree()).map_err(fail)?),
+        None => repo.head().and_then(|h| h.peel_to_tree()).ok(),
+    };
     let mut options = crate::git::diff_options();
     options.include_untracked(true).recurse_untracked_dirs(true).show_untracked_content(true);
     let diff = repo.diff_tree_to_workdir_with_index(tree.as_ref(), Some(&mut options)).map_err(fail)?;

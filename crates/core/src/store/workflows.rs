@@ -151,6 +151,17 @@ impl Store {
         rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
     }
 
+    /// As execuções abertas que a conversa pediu ou que trabalham na worktree dela.
+    pub fn open_runs_of(&self, conversation: Uuid) -> anyhow::Result<Vec<WorkflowRun>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT data FROM workflow_runs WHERE status IN ('running', 'waiting_human')
+               AND (json_extract(data, '$.origin_id') = ?1 OR json_extract(data, '$.base') = ?1)",
+        )?;
+        let rows = stmt.query_map([conversation.to_string()], |r| r.get::<_, String>(0))?;
+        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+    }
+
     /// Grava o passo; o mesmo (execução, passo) gravado de novo substitui a linha.
     pub fn save_workflow_step(&self, step: &WorkflowStepRun) -> anyhow::Result<()> {
         self.conn().execute(

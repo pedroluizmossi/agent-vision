@@ -511,6 +511,9 @@ impl Manager {
         if !task.status.is_idle() || self.engaged(id) {
             return Err(ManagerError::Busy(id));
         }
+        if matches!(origin, TurnOrigin::User) {
+            self.check_not_writing(id)?;
+        }
         let work = self.work_for_execution(id)?;
         let _work_claim = work.map(|work| self.inner.claims.lock(work));
         self.ensure_work_resumable(id)?;

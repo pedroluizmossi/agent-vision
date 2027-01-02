@@ -1,0 +1,59 @@
+version: 3
+name: av-review
+title: Revisar as mudanças
+description: Dois modelos revisam o que mudou sem ver um ao outro, e um terceiro confere e junta os problemas.
+command: { name: review, input: foco }
+inputs:
+  - { id: foco, prompt: O que olhar com mais atenção, type: text, default: "" }
+limits: { max_duration: 60m, max_parallel: 2 }
+steps:
+  - id: primeira
+    name: Primeira revisão
+    level: standard
+    permission: read-only
+    timeout: 20m
+    needs: []
+    prompt: |
+      Revise as mudanças deste projeto. Você só lê: não edite arquivos.
+      Aponte só problema real, do mais grave ao mais leve, cada um com `arquivo:linha`, quando ele aparece e a correção. Sem
+      problema, diga isso.
+
+      O que olhar com mais atenção (pode estar vazio):
+      {{ inputs.foco }}
+
+      As mudanças (numa worktree, tudo desde que ela partiu; fora dela, o que está sem commit):
+      {{ git.diff }}
+  - id: segunda
+    name: Segunda revisão
+    level: strong
+    permission: read-only
+    timeout: 20m
+    needs: []
+    prompt: |
+      Revise as mudanças deste projeto. Você só lê: não edite arquivos.
+      Aponte só problema real, do mais grave ao mais leve, cada um com `arquivo:linha`, quando ele aparece e a correção. Sem
+      problema, diga isso.
+
+      O que olhar com mais atenção (pode estar vazio):
+      {{ inputs.foco }}
+
+      As mudanças (numa worktree, tudo desde que ela partiu; fora dela, o que está sem commit):
+      {{ git.diff }}
+  - id: juntar
+    name: Conferir e juntar
+    level: strong
+    permission: read-only
+    timeout: 20m
+    needs: [primeira, segunda]
+    prompt: |
+      Junte as duas revisões abaixo numa lista só. Você só lê. Confira cada problema no código antes de aceitá-lo: tire o que não
+      se confirma e diga qual das duas está certa onde elas discordam.
+
+      Responda com os problemas confirmados, do mais grave ao mais leve, cada um com `arquivo:linha`, quando ele aparece e a
+      correção. Depois, numa linha, o que foi descartado e por quê.
+
+      Primeira:
+      {{ steps.primeira.output }}
+
+      Segunda:
+      {{ steps.segunda.output }}

@@ -20,3 +20,10 @@ test("Enter mantém o arquivo à frente de uma pasta que só combina por letras 
     expect(contextGroups(scope, query)[0].items[0].choice).toEqual({ kind: "path", path: "app/src/api.ts" });
   }
 });
+
+test("com algo achado num serviço, os arquivos deixam espaço para ele; sem nada, a lista é a de sempre", () => {
+  const files = Array.from({ length: 30 }, (_, i) => `src/login${i}.ts`);
+  const issue = { ref: { kind: "work_item" as const, provider: "github", id: "12" }, label: "#12 Login" };
+  const count = (options?: (typeof issue)[]) => contextGroups({ files, folders: [], options }, "login").find(group => group.id === "files")!.items.length;
+  expect([count([issue]), count([]), count()]).toEqual([5, 30, 30]);
+});

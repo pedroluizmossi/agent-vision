@@ -5,6 +5,7 @@ import { api, type Bot } from "@/api";
 import { useProjectFileIndex, useProjects } from "@/lib/daemon";
 import { projectFolders } from "@/lib/context/folders";
 import { taskOptions } from "@/lib/context/task-options";
+import { useRemoteContext } from "@/hooks/use-remote-context";
 import { contextGroups, type ContextOption } from "@/lib/context/registry";
 
 export function useContextSources(projectId: string | undefined, open: boolean, query: string, bots?: Bot[], conversation?: { taskId?: string }) {
@@ -20,6 +21,7 @@ export function useContextSources(projectId: string | undefined, open: boolean, 
     staleTime: 15_000,
   });
   const projects = useProjects();
+  const remote = useRemoteContext(projectId, enabled, query);
   const current = conversation?.taskId;
   const groups = useMemo(() => {
     if (!open) return [];
@@ -31,13 +33,15 @@ export function useContextSources(projectId: string | undefined, open: boolean, 
       if (("git " + label).toLowerCase().includes(query.trim().toLowerCase())) {
         options.unshift({ ref: { kind: "git" }, label });
       }
+      options.push(...remote.options);
     }
     return contextGroups({ files: files ?? [], folders, bots, options }, query);
-  }, [open, enabled, projectId, current, query, tasks.data, projects.data, files, folders, bots, t]);
+  }, [open, enabled, projectId, current, query, tasks.data, projects.data, files, folders, bots, remote.options, t]);
 
   return {
     groups,
     truncated: index.data?.truncated,
-    empty: projectId && index.isPending ? t("delegate.filesLoading") : index.isError ? t("delegate.filesError") : t("delegate.noReferences"),
+    loading: remote.loading,
+    empty: projectId && (index.isPending || remote.loading) ? t("delegate.filesLoading") : index.isError ? t("delegate.filesError") : t("delegate.noReferences"),
   };
 }

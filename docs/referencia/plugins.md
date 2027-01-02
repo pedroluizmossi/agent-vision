@@ -84,6 +84,7 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 | `contributes.work_items` | não | `{ label = "Jira" }`: o plugin é uma fonte de work items ([`work_items/*`](#fonte-de-work-items)), com o id dele como id da fonte e `label` (1 a 40 caracteres, sem controle) como nome na tela. Sobe sob demanda. É a forma curta de `[provides]`. |
 | `contributes.triggers` | não | Os eventos que o plugin avisa e que podem [disparar um bot](#triggersfire): `[[contributes.triggers]]` com `id` (`^[a-z][a-z0-9_-]{0,63}$`), `label` e `description` opcional. Até 20. |
 | `contributes.connections` | não | [Conexões MCP](../guias/conexoes.md) sugeridas: `[[contributes.connections]]` com `label`, `name`, `transport` e `credential` opcional, no formato de `POST /api/connections`. O diálogo de conexão nova começa preenchido, e nada é criado sem o usuário salvar. Até 10. Num plugin de fora, só `transport = { kind = "http", url = "…" }` e credencial em variável ou no cofre: um comando rodaria fora do sandbox. |
+| `contributes.chat_commands` | não | [Comandos da conversa](#chatcommand) que só o usuário roda: `[[contributes.chat_commands]]`. Até 20. |
 | `provides` | não | O [provedor](provedores.md) que o plugin é: as capacidades que atende (itens, pull requests, CI...) e as regras de endereço. |
 | `rate_limit` | não | Em que cabeçalhos da resposta o serviço informa o limite de uso ([abaixo](#limite-de-uso-do-serviço)). |
 | `secrets` | não | [Os segredos](#segredos) que o usuário preenche para o plugin: `[[secrets]]`. Até 8. |
@@ -134,6 +135,10 @@ Os mesmos dos tokens com escopo; a tabela de rotas de cada um está na
 | `work_items:write` | Comentar e mudar work items. |
 | `workflows:read` | Ler os workflows e as execuções. |
 | `workflows:run` | Rodar, cancelar e retomar workflows. **Pode executar código**, com a autonomia até `max_autonomy`: workflow que pede mais é recusado. Gravar um workflow e responder uma confirmação ficam de fora. |
+| `changes:read` | Ler o diff do que uma tarefa mudou, com o conteúdo das linhas. |
+| `pulls:read` | Ler os pull requests dos projetos e das tarefas, com o CI, pelo login do usuário no serviço. |
+| `services:read` | Ver os serviços cadastrados e o estado deles, sem o comando, as variáveis e o log. |
+| `services:control` | Subir, parar e reiniciar os serviços já cadastrados. **Executa código**: o comando é o do cadastro. |
 | `stats:read` | Ler uso, custo e estatísticas. |
 
 ### Esquema das configurações
@@ -333,6 +338,36 @@ Só vale no primeiro nível dos argumentos: até 4 imagens por chamada, de até 
 fora da pasta, um link ou outro tipo de arquivo volta como erro ao agent, sem chegar ao plugin. Numa chamada sem tarefa, como a de um passo de
 workflow, `images` não vem. Com imagens, a linha passa de 1 MiB (decisão
 [0084](../contribuir/decisoes/0084-imagem-da-tarefa-para-um-plugin.md)).
+
+#### `chat/command`
+
+O usuário rodou na conversa um comando de `[[contributes.chat_commands]]`, como `/jira:sync`.
+
+```toml
+[[contributes.chat_commands]]
+id = "sync"
+label = "Sincronizar"
+description = "Traz os itens novos do quadro."
+text = "optional"
+hint = "Qual quadro"
+```
+
+```json
+{"jsonrpc":"2.0","id":8,"method":"chat/command","params":{"id":"sync","text":"só os meus","task_id":"0193…","project_id":"0193…","autonomy":"full"}}
+{"jsonrpc":"2.0","id":8,"result":{"text":"3 itens novos."}}
+```
+
+| Campo | Regra |
+| --- | --- |
+| `id` | `^[a-z0-9][a-z0-9-]{0,31}$`. Na conversa, o nome é `/<id do plugin>:<id>`. |
+| `label`, `description`, `hint` | O nome, o que ele faz e o que escrever depois dele. |
+| `text` | `optional` (o padrão), `required` ou `none`: o texto depois do comando. |
+| `workflow` | Roda este workflow da biblioteca do usuário, e o plugin não recebe `chat/command`. Pede o escopo `workflows:run`, e vale o menor acesso entre o da conversa e `max_autonomy`. |
+| `input`, `conversation` | Com `workflow`: as entradas que recebem o texto e o [fim da conversa](workflows.md#comando-da-conversa). |
+
+O prazo é de **120 s**. `text` aparece na conversa sem formatação, com até 8.000 caracteres, e vai ao agent, como dado, com a mensagem seguinte do
+usuário. `autonomy` é o acesso que a conversa tem: respeite-o. `project_id` é nulo fora de um projeto. Os três SDKs recebem o pedido no método genérico
+`extension`. Um plugin preso a certos projetos só oferece os comandos neles, e o id `av` não pode ter comandos.
 
 #### `resources/read`
 

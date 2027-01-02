@@ -15,6 +15,10 @@
 //! para a lixeira (ADR 0095). O conteúdo só sai e só muda por uma pesquisa, com escopos próprios: `files:search` devolve as linhas
 //! encontradas, e `files:replace` troca o texto delas (ADR 0097). Abrir ou gravar um arquivo inteiro continua só do mestre.
 //!
+//! Três escopos da ADR 0125 abrem parte do que era só do mestre: `changes:read` dá o diff de uma tarefa (só o que ela mudou),
+//! `services:*` mostra e opera os serviços já cadastrados, **sem comando, ambiente nem log** (`routes/services.rs`), e `pulls:read` lê os
+//! pull requests com o login do usuário. Cadastrar um serviço e publicar um pull request continuam só do mestre.
+//!
 //! Rota nova precisa de uma linha em [`ROUTES`] (ou fica só do mestre); um teste de `lib.rs` confere
 //! que toda linha da tabela é uma rota de verdade e que o resto responde `403` a um token com todos
 //! os escopos.
@@ -34,6 +38,7 @@ pub const ALL: &[(&str, &str)] = &[
     ("tasks:write", "Criar tarefas (executa código: o agent roda com a autonomia pedida), mandar mensagem, cancelar, reenviar, começar já, anotar e gravar meta"),
     ("tasks:delete", "Apagar tarefas e limpar as antigas"),
     ("worktrees:write", "Mesclar e descartar a worktree de uma tarefa"),
+    ("changes:read", "Ler o diff do que uma tarefa mudou, com o conteúdo das linhas"),
     ("projects:read", "Ler os projetos cadastrados, o estado do git e os commits"),
     ("projects:write", "Cadastrar, mudar, pausar e remover projetos"),
     ("projects:clone", "Clonar projetos dos servidores de AV_CLONE_HOSTS com o login do git da máquina e buscar as novidades deles"),
@@ -48,6 +53,9 @@ pub const ALL: &[(&str, &str)] = &[
     ("work_items:write", "Comentar na issue ou work item de origem de uma tarefa e mudar o estado de um item"),
     ("workflows:read", "Ler os workflows, os modelos e as execuções, e conferir o texto de um workflow"),
     ("workflows:run", "Rodar, cancelar e retomar workflows (executa código: cada passo roda com o acesso que o workflow pede)"),
+    ("pulls:read", "Ler os pull requests dos projetos e das tarefas, com o CI, pelo login do usuário no serviço"),
+    ("services:read", "Ver os serviços cadastrados e o estado deles, sem o comando, as variáveis e o log"),
+    ("services:control", "Subir, parar e reiniciar os serviços já cadastrados (executa código: o comando é o do cadastro)"),
     ("stats:read", "Ler uso, estatísticas, limites das contas e as sessões locais das CLIs"),
 ];
 
@@ -186,6 +194,25 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("POST", "/api/workflows/{name}/run", "workflows:run"),
     ("POST", "/api/workflow-runs/{id}/cancel", "workflows:run"),
     ("POST", "/api/workflow-runs/{id}/resume", "workflows:run"),
+    // changes:read
+    ("GET", "/api/tasks/{id}/patch", "changes:read"),
+    ("GET", "/api/tasks/{id}/review", "changes:read"),
+    // pulls:read
+    ("GET", "/api/tasks/{id}/pull", "pulls:read"),
+    ("GET", "/api/projects/{id}/pulls", "pulls:read"),
+    ("GET", "/api/projects/{id}/pulls/{number}", "pulls:read"),
+    // services:read
+    ("GET", "/api/services", "services:read"),
+    ("GET", "/api/services/{id}", "services:read"),
+    ("GET", "/api/projects/{id}/services", "services:read"),
+    ("GET", "/api/tasks/{id}/services", "services:read"),
+    // services:control
+    ("POST", "/api/services/{id}/start", "services:control"),
+    ("POST", "/api/services/{id}/stop", "services:control"),
+    ("POST", "/api/services/{id}/restart", "services:control"),
+    ("POST", "/api/tasks/{id}/services/{service}/start", "services:control"),
+    ("POST", "/api/tasks/{id}/services/{service}/stop", "services:control"),
+    ("POST", "/api/tasks/{id}/services/{service}/restart", "services:control"),
     // stats:read
     ("GET", "/api/projects/{id}/deliveries", "tasks:read"),
     ("GET", "/api/stats/usage", "stats:read"),

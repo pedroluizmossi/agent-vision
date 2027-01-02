@@ -47,7 +47,7 @@ pub use run::{
     WorkflowStepStatus, WorkflowStepUsage,
 };
 pub use spec::*;
-pub use validate::{Graph, MAX_INPUTS, MAX_STEPS, check_inputs, validate};
+pub use validate::{Graph, MAX_COMMAND_NAME, MAX_INPUTS, MAX_STEPS, check_inputs, validate};
 
 /// Lê e valida. `Ok` traz o workflow e os avisos e dicas; `Err`, todos os problemas, com ao menos um erro.
 pub fn load(src: &str) -> Result<(Workflow, Vec<Diagnostic>), Vec<Diagnostic>> {

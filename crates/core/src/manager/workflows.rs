@@ -167,12 +167,14 @@ pub(super) struct Active {
     /// Onde cada passo trabalha.
     places: Vec<Place>,
     pub(super) project: Project,
+    /// A worktree da conversa em que a execução trabalha, no lugar da pasta do projeto.
+    base: Option<folders::Base>,
 }
 
 impl Active {
-    fn new(workflow: Workflow, graph: Graph, project: Project) -> Self {
+    fn new(workflow: Workflow, graph: Graph, project: Project, base: Option<folders::Base>) -> Self {
         let places = workflows::place::places(&workflow, &graph);
-        Active { workflow, graph, places, project }
+        Active { workflow, graph, places, project, base }
     }
 
     /// O prazo da execução (`limits.max_duration`), sem o tempo parado esperando uma pessoa; `None` enquanto ela espera.
@@ -201,6 +203,8 @@ pub enum WorkflowOrigin {
     Bot(Uuid, Autonomy),
     /// Uma conversa do assistente, em nome da pessoa (ADR 0111): o nível dela, ou o clique, já decidiu, até o acesso que o pedido mostrou.
     Assistant(Uuid, Autonomy),
+    /// Um comando que a pessoa escreveu numa conversa (ADR 0125), até o acesso que a conversa tem.
+    Chat(Uuid, Autonomy),
 }
 
 impl WorkflowOrigin {
@@ -208,7 +212,7 @@ impl WorkflowOrigin {
     fn recorded(self) -> workflows::WorkflowRunOrigin {
         match self {
             // Sem origem própria: a versão anterior não leria a lista de execuções com um valor que ela não conhece.
-            WorkflowOrigin::User | WorkflowOrigin::Assistant(..) => workflows::WorkflowRunOrigin::User,
+            WorkflowOrigin::User | WorkflowOrigin::Assistant(..) | WorkflowOrigin::Chat(..) => workflows::WorkflowRunOrigin::User,
             WorkflowOrigin::Task(_) => workflows::WorkflowRunOrigin::Task,
             WorkflowOrigin::Terminal(_) => workflows::WorkflowRunOrigin::Terminal,
             WorkflowOrigin::Plugin(_) => workflows::WorkflowRunOrigin::Plugin,
@@ -217,10 +221,10 @@ impl WorkflowOrigin {
         }
     }
 
-    /// O agendamento, o bot ou a conversa do assistente que pediu.
+    /// O agendamento, o bot ou a conversa que pediu.
     fn asker(self) -> Option<Uuid> {
         match self {
-            WorkflowOrigin::Schedule(id) | WorkflowOrigin::Bot(id, _) | WorkflowOrigin::Assistant(id, _) => Some(id),
+            WorkflowOrigin::Schedule(id) | WorkflowOrigin::Bot(id, _) | WorkflowOrigin::Assistant(id, _) | WorkflowOrigin::Chat(id, _) => Some(id),
             _ => None,
         }
     }
@@ -239,12 +243,26 @@ pub struct WorkflowRequest {
     /// O pedido que não pode abrir duas execuções (a hora marcada de um agendamento, o evento de um bot): repetido, devolve a
     /// que já existe.
     pub client_ref: Option<String>,
+    /// O texto do workflow, quando ele não está na biblioteca (um comando que vem com o app).
+    pub source: Option<String>,
+    /// A tarefa em cuja worktree a execução trabalha ([`WorkflowRun::base`]).
+    pub base: Option<Uuid>,
+    /// A entrada com o fim da conversa ([`WorkflowRun::conversation_input`]).
+    pub conversation: Option<String>,
 }
 
 impl WorkflowRequest {
     pub fn new(project: Uuid, name: impl Into<String>, inputs: HashMap<String, String>, origin: WorkflowOrigin) -> Self {
-        WorkflowRequest { project, name: name.into(), inputs, origin, attachments: Vec::new(), client_ref: None }
+        WorkflowRequest { project, name: name.into(), inputs, origin, attachments: Vec::new(), client_ref: None, source: None, base: None, conversation: None }
     }
+}
+
+/// Um pedido que passou por [`Manager::checked_run`].
+struct Checked {
+    file: WorkflowFile,
+    workflow: Workflow,
+    inputs: HashMap<String, String>,
+    project: Project,
 }
 
 /// O id da execução de um pedido com `client_ref`: o mesmo pedido dá sempre no mesmo.
@@ -756,12 +774,28 @@ impl Manager {
             origin,
             attachments: self.copy_first_attachments(id)?,
             client_ref: None,
+            // Uma execução nova roda o texto guardado na anterior.
+            source: None,
+            base: previous.run.base,
+            conversation: previous.run.conversation_input.clone(),
         };
+        // A retomada volta à worktree da conversa: a mesma vez de um comando.
+        let _turn = request.base.map(|id| self.command_turn(id));
+        if let Some(id) = request.base {
+            self.check_no_command(id)?;
+        }
         self.start_run(request, Some(&previous))
     }
 
-    /// As conferências e o começo de uma execução; com `previous`, a retomada dela.
-    fn start_run(&self, request: WorkflowRequest, previous: Option<&WorkflowRunDetail>) -> Result<WorkflowRun> {
+    /// As conferências de [`Manager::run_workflow`], sem abrir nada. Devolve como a pessoa conhece o workflow.
+    pub(super) fn check_run(&self, request: &WorkflowRequest) -> Result<String> {
+        let checked = self.checked_run(request, None)?;
+        self.run_base(request.base).map_err(ManagerError::Conflict)?;
+        Ok(checked.workflow.title.filter(|t| !t.trim().is_empty()).unwrap_or(checked.file.name))
+    }
+
+    /// O workflow, as entradas e o acesso de um pedido, conferidos; com `previous`, os da retomada dela.
+    fn checked_run(&self, request: &WorkflowRequest, previous: Option<&WorkflowRunDetail>) -> Result<Checked> {
         let ceiling = match request.origin {
             WorkflowOrigin::User | WorkflowOrigin::Schedule(_) => None,
             WorkflowOrigin::Task(task) => {
@@ -773,19 +807,18 @@ impl Manager {
                 Some(self.get_task(task)?.spec.autonomy)
             }
             WorkflowOrigin::Terminal(ceiling) => Some(ceiling),
-            WorkflowOrigin::Plugin(ceiling) | WorkflowOrigin::Bot(_, ceiling) | WorkflowOrigin::Assistant(_, ceiling) => Some(ceiling),
+            WorkflowOrigin::Plugin(ceiling) | WorkflowOrigin::Bot(_, ceiling) | WorkflowOrigin::Assistant(_, ceiling) | WorkflowOrigin::Chat(_, ceiling) => {
+                Some(ceiling)
+            }
         };
-        let id = request.client_ref.as_deref().map(run_id_of);
-        if let Some(id) = id
-            && let Some(run) = off_runtime(|| self.inner.store.workflow_run(id))?
-        {
-            return Ok(run);
-        }
         let project = self.project(request.project)?;
         // A retomada roda a definição da execução anterior; uma execução nova, a que está guardada agora.
         let file = match previous {
             Some(previous) => WorkflowFile { name: request.name.clone(), source: previous.run.source.clone() },
-            None => self.workflow_file(&request.name)?,
+            None => match &request.source {
+                Some(source) => WorkflowFile { name: request.name.clone(), source: source.clone() },
+                None => self.workflow_file(&request.name)?,
+            },
         };
         let (workflow, _) = workflows::load(&file.source)
             .map_err(|ds| invalid(format!("o workflow {} tem erros: {}", request.name, problems(&ds))))?;
@@ -812,6 +845,13 @@ impl Manager {
             if matches!(request.origin, WorkflowOrigin::Assistant(..)) {
                 return Err(ManagerError::Conflict("o workflow passou a pedir mais acesso desde o pedido: peça de novo".into()));
             }
+            if matches!(request.origin, WorkflowOrigin::Chat(..)) {
+                return Err(invalid(format!(
+                    "o comando pede autonomia {}, e esta conversa tem {}: mude o acesso da conversa para rodá-lo",
+                    autonomy_name(wanted),
+                    autonomy_name(ceiling)
+                )));
+            }
             if matches!(request.origin, WorkflowOrigin::Bot(..)) {
                 return Err(invalid(format!(
                     "o workflow pede autonomia {}, acima da que o bot tem sozinho ({}): ela vem do agent, dos vínculos e do projeto dele",
@@ -825,10 +865,25 @@ impl Manager {
                 autonomy_name(ceiling)
             )));
         }
+        Ok(Checked { file, workflow, inputs, project })
+    }
+
+    /// As conferências e o começo de uma execução; com `previous`, a retomada dela.
+    fn start_run(&self, request: WorkflowRequest, previous: Option<&WorkflowRunDetail>) -> Result<WorkflowRun> {
+        let id = request.client_ref.as_deref().map(run_id_of);
+        if let Some(id) = id
+            && let Some(run) = off_runtime(|| self.inner.store.workflow_run(id))?
+        {
+            return Ok(run);
+        }
+        let Checked { file, workflow, inputs, project } = self.checked_run(&request, previous)?;
         let mut run = WorkflowRun::new(&workflow.name, &file.source, project.id, inputs.into_iter().collect());
         run.resumed_from = previous.map(|p| p.run.id);
         run.origin = Some(request.origin.recorded());
         run.origin_id = request.origin.asker();
+        run.base = request.base;
+        run.conversation_input = request.conversation.clone();
+        let base = self.run_base(run.base).map_err(ManagerError::Conflict)?;
         run.id = id.unwrap_or(run.id);
         self.check_pending_attachments(&request.attachments)?;
         run.attachments = self.claim_pending_attachments(run.id, &request.attachments)?;
@@ -850,7 +905,7 @@ impl Manager {
             Ok(())
         })?;
         let deadline = run.deadline(workflow.limits.max_duration_secs);
-        self.inner.workflows.active.lock().unwrap().insert(run.id, Arc::new(Active::new(workflow, graph, project)));
+        self.inner.workflows.active.lock().unwrap().insert(run.id, Arc::new(Active::new(workflow, graph, project, base)));
         if let Some(deadline) = deadline {
             self.arm_deadline(run.id, deadline);
         }
@@ -887,7 +942,7 @@ impl Manager {
         Ok(off_runtime(|| self.inner.store.workflow_runs(filter))?)
     }
 
-    /// As execuções do filtro com o andamento dos passos de cada uma, sem o YAML (a lista do app).
+    /// As execuções do filtro com o andamento dos passos de cada uma, sem o YAML nem o trecho da conversa (a lista do app).
     pub fn workflow_run_items(&self, filter: &WorkflowRunFilter) -> Result<Vec<workflows::WorkflowRunItem>> {
         let store = &self.inner.store;
         let runs = off_runtime(|| store.workflow_runs(filter))?;
@@ -898,7 +953,7 @@ impl Manager {
             .map(|mut run| {
                 let progress = progress.remove(&run.id).unwrap_or_default();
                 run.source.clear();
-                workflows::WorkflowRunItem { run, progress }
+                workflows::WorkflowRunItem { run: run.without_conversation(), progress }
             })
             .collect())
     }
@@ -1755,7 +1810,8 @@ impl Manager {
         let agent = step.agent().expect("só um passo de agent abre tarefa");
         let i = active.workflow.step_index(&step.id).expect("o passo é do workflow");
         let rows = self.rows(run.id)?;
-        let folder = match self.step_folder(active, &rows, i, &row).and_then(|folder| self.with_work_of(folder, from)) {
+        let placed = self.step_folder(active, &rows, i, &row).and_then(|folder| self.with_work_of(folder, from));
+        let folder = match placed.and_then(|folder| self.on_base(active, folder)) {
             Ok(folder) => folder,
             Err(e) => return self.done(active, run.id, row, Outcome::Failed(e)),
         };
@@ -2011,7 +2067,8 @@ impl Manager {
     /// De onde a interpolação tira os valores: entradas e saídas dos passos acabados (os que falharam ficam com a
     /// falha e, com `defaults`, as saídas fixas).
     fn context(&self, active: &Active, run: &WorkflowRun, rows: &HashMap<String, WorkflowStepRun>) -> Context {
-        let mut ctx = Context::new(run.id.to_string(), &active.project.path);
+        let mut ctx = Context::new(run.id.to_string(), active.dir());
+        ctx.worktree = active.worktree().cloned();
         ctx.inputs = run.inputs.clone().into_iter().collect();
         let bools = active.workflow.inputs.iter().filter(|i| i.kind == workflows::InputKind::Bool);
         ctx.bools = bools.map(|i| i.id.clone()).collect();
@@ -2165,7 +2222,7 @@ impl Manager {
         let project = self.project(run.project).map_err(|e| format!("o projeto da execução não existe mais: {e}"))?;
         let (workflow, _) = workflows::load(&run.source).map_err(|ds| format!("o workflow tem erros: {}", problems(&ds)))?;
         let graph = Graph::build(&workflow);
-        let active = Arc::new(Active::new(workflow, graph, project));
+        let active = Arc::new(Active::new(workflow, graph, project, self.run_base(run.base)?));
         self.inner.workflows.active.lock().unwrap().insert(run.id, active.clone());
         Ok(active)
     }
@@ -2229,6 +2286,9 @@ impl Manager {
             .find(|r| r.step == step && r.status == WorkflowStepStatus::Running && r.ask.is_some())
             .cloned()
             .ok_or_else(|| ManagerError::Conflict("esta confirmação já foi respondida".into()))?;
+        if !matches!(answer, ConfirmAnswer::Reject(_)) {
+            self.check_conversation_rests(&detail.run)?;
+        }
         let active = match self.active(&detail.run) {
             Ok(active) => active,
             Err(reason) => return self.finish_run_locked(run_id, WorkflowRunStatus::Failed, &reason),

@@ -103,6 +103,11 @@ No terminal, `av workflow run revisar alvo=main -w` roda e acompanha, e `av work
 
 Se um passo pedir a sua aprovação, a execução espera no **Aguardando você**. A execução diz quem a abriu.
 
+## Rodar de uma conversa
+
+Com `command:` no YAML, o workflow vira um [comando da conversa](chat.md#comandos-do-agent-vision), como `/av:traduzir`. Ele recebe o que você escrever
+depois do comando e, se pedir, o fim da conversa. Veja o [campo `command`](../../referencia/workflows.md#comando-da-conversa).
+
 ## Usar um plugin num passo
 
 Acrescente um passo **Ferramenta de plugin** e escolha a ferramenta. O editor mostra um campo para cada argumento que ela

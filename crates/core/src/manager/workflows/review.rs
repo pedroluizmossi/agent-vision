@@ -343,6 +343,11 @@ impl Manager {
         let place = self.get_task(id).ok().and_then(|task| Some((task.meta.get(META_RUN)?.parse::<Uuid>().ok()?, task.meta.get(META_STEP)?.clone())));
         let Some((run, key)) = place.filter(|_| text != super::super::RESUME_MESSAGE) else { return sent() };
         let _claim = self.inner.claims.lock(run);
+        if let Ok(detail) = self.workflow_run(run)
+            && !detail.run.status.is_finished()
+        {
+            self.check_conversation_rests(&detail.run)?;
+        }
         let done = sent()?;
         let kept = (|| -> Result<()> {
             let detail = self.workflow_run(run)?.run;

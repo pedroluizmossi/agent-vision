@@ -70,10 +70,19 @@ pub struct WorkflowRun {
     /// Quem pediu a execução; `None` nas gravadas antes deste campo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<WorkflowRunOrigin>,
-    /// O agendamento ou o bot que pediu, nas origens `schedule` e `bot`; na `user`, a conversa do assistente que pediu em nome da pessoa.
+    /// O agendamento ou o bot que pediu, nas origens `schedule` e `bot`; na `user`, a conversa de onde a pessoa pediu: a do
+    /// assistente ou a de um comando (ADR 0125).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub origin_id: Option<Uuid>,
+    /// A tarefa em cuja worktree a execução trabalha, no lugar da pasta do projeto: a conversa isolada que a pediu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base: Option<Uuid>,
+    /// A entrada que leva o fim da conversa de onde o comando veio. Só quem lê a conversa a vê ([`WorkflowRun::without_conversation`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub conversation_input: Option<String>,
     /// Os arquivos do pedido, na pasta de anexos da execução. Vão com o pedido de cada passo de agent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<crate::model::Attachment>>")]
@@ -100,6 +109,14 @@ pub enum WorkflowRunOrigin {
 }
 
 impl WorkflowRun {
+    /// A execução sem o trecho da conversa: quem lê workflows não passa a ler conversas.
+    pub fn without_conversation(mut self) -> Self {
+        if let Some(input) = &self.conversation_input {
+            self.inputs.remove(input);
+        }
+        self
+    }
+
     /// Uma execução nova, `running`, do YAML `source`.
     pub fn new(workflow: impl Into<String>, source: &str, project: Uuid, inputs: BTreeMap<String, String>) -> Self {
         WorkflowRun {
@@ -120,6 +137,8 @@ impl WorkflowRun {
             resumed_from: None,
             origin: None,
             origin_id: None,
+            base: None,
+            conversation_input: None,
             attachments: Vec::new(),
         }
     }

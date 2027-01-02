@@ -163,5 +163,7 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0122](0122-instalador-do-windows-em-uma-tela.md) | O instalador do Windows tem uma tela só, por cima do modelo do Tauri | 2027-01-01 |
 | [0123](0123-perfil-de-linguagem.md) | O perfil de linguagem responde por tudo o que depende da linguagem do projeto | 2027-01-01 |
 | [0124](0124-coveiro-triagem-das-worktrees-paradas.md) | O Coveiro diz o que já morreu na revisão, e só a pessoa descarta | 2027-01-01 |
+| [0125](0125-comandos-da-conversa-e-o-que-falta-expor.md) | Comandos da conversa, e o que faltava expor aos plugins (proposta) | 2027-01-01 |
 | [0127](0127-preferencias-no-daemon.md) | As preferências da interface moram no daemon, com uma cópia em cada janela | 2027-01-01 |
+| [0128](0128-o-arroba-cita-issues-prs-e-itens-de-plugin.md) | O `@` cita issues, pull requests e itens de plugins (proposta) | 2027-01-02 |
 | [0128](0128-tema-com-codigo-terminal-e-estilo.md) | O tema pode trazer as cores do código e do terminal, e sugerir um estilo | 2027-01-02 |

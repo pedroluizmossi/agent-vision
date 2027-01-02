@@ -1636,6 +1636,25 @@ impl Hosts {
         Ok(reply)
     }
 
+    /// Os plugins ligados e aprovados.
+    pub(crate) async fn approved(&self) -> Vec<ApprovedPlugin> {
+        let (registry, manager) = (self.registry.clone(), self.manager.clone());
+        tokio::task::spawn_blocking(move || registry.approved(&manager)).await.ok().and_then(Result::ok).unwrap_or_default()
+    }
+
+    /// Pede ao plugin que atenda um comando da conversa (`chat/command`). Quem chama já conferiu o projeto e a conversa.
+    pub(crate) async fn chat_command(self: &Arc<Self>, id: &str, command: &str, params: Value) -> Result<String, String> {
+        let host = self.demand_host(id, Demand::Extension).await?;
+        if !host.plugin.lock().unwrap().manifest.contributes.chat_commands.iter().any(|c| c.id == command && c.workflow.is_none()) {
+            return Err("o plugin não oferece mais este comando".into());
+        }
+        let _call = host.begin_call();
+        let peer = self.ensure_running(&host).await?;
+        let reply = peer.request("chat/command", params, crate::tool_sources::CALL_TIMEOUT).await.map_err(|e| action_error(&host.log, command, &e))?;
+        let text: String = reply["text"].as_str().unwrap_or_default().chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
+        Ok(text.trim().to_owned())
+    }
+
     /// `tools/call` no plugin.
     pub(crate) async fn call_tool(self: &Arc<Self>, id: &str, tool: &str, arguments: &Value, context: &Value) -> Result<Value, CallError> {
         let host = self.tools_host(id).await?;
