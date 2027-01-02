@@ -208,21 +208,24 @@ fn pacote_incompleto_e_recusado_pelo_que_falta() {
     assert!(why(two.carry(&two.tip, &[&middle], None)).contains("incompleto"));
     two.clean(&two.tip);
 
-    // Só o commit, e só ele com a árvore de cima: falta um arquivo.
+    // Só os commits, eles com a árvore de cima, e com todas as árvores: falta um arquivo.
     let tip = two.a.find_commit(Oid::from_str(&two.tip).unwrap()).unwrap();
     let middle = tip.parent(0).unwrap();
-    for with_tree in [false, true] {
+    for depth in 0..3 {
         let mut builder = two.a.packbuilder().unwrap();
         for commit in [&tip, &middle] {
             builder.insert_object(commit.id(), None).unwrap();
-            if with_tree {
+            if depth > 0 {
                 builder.insert_object(commit.tree_id(), None).unwrap();
+            }
+            for entry in commit.tree().unwrap().iter().filter(|entry| depth > 1 && entry.kind() == Some(ObjectType::Tree)) {
+                builder.insert_object(entry.id(), None).unwrap();
             }
         }
         let mut data = Vec::new();
         builder.foreach(|piece| { data.extend_from_slice(piece); true }).unwrap();
         let pack = announced(&two.pack(&two.tip, &[]), &data);
-        assert!(why(receive(&two.b(), &two.temporary(), &data, &pack, None)).contains("falta o objeto"), "{with_tree}");
+        assert!(why(receive(&two.b(), &two.temporary(), &data, &pack, None)).contains("falta o objeto"), "{depth}");
         two.clean(&two.tip);
     }
 }

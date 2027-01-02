@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::Instant;
 
 use av_core::manager::{CodeJob, CodeKey, CodeOutcome};
 use av_core::store::RemoteSource;
@@ -15,7 +16,7 @@ use crate::machines::code::{Desk, DeskChoice};
 /// Diz as trocas que o teste pôs e guarda como cada uma acabou.
 struct Motor {
     jobs: Mutex<Vec<CodeJob>>,
-    ends: Mutex<Vec<(CodeKey, CodeOutcome)>>,
+    ends: Mutex<Vec<(CodeKey, CodeOutcome, Instant)>>,
     bus: broadcast::Sender<BusMessage>,
 }
 
@@ -28,7 +29,7 @@ impl Desk for Motor {
         if !matches!(outcome, CodeOutcome::Later(_)) {
             self.jobs.lock().unwrap().retain(|job| job.key() != key);
         }
-        self.ends.lock().unwrap().push((key.clone(), outcome));
+        self.ends.lock().unwrap().push((key.clone(), outcome, Instant::now()));
         // Como o motor de verdade: gravar também avisa.
         self.change();
         Ok(())
@@ -53,7 +54,7 @@ impl Motor {
 
     /// Como a troca acabou até agora, do primeiro ao último.
     fn ends(&self, key: &CodeKey) -> Vec<CodeOutcome> {
-        self.ends.lock().unwrap().iter().filter(|(of, _)| of == key).map(|(_, end)| end.clone()).collect()
+        self.ends.lock().unwrap().iter().filter(|(of, ..)| of == key).map(|(_, end, _)| end.clone()).collect()
     }
 
     async fn until(&self, key: &CodeKey, what: &str, ok: impl Fn(&CodeOutcome) -> bool) -> CodeOutcome {
@@ -64,6 +65,12 @@ impl Motor {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("esperava {what}: {:?}", self.ends(key));
+    }
+
+    /// O tempo entre as tentativas de uma troca.
+    fn gaps(&self, key: &CodeKey) -> Vec<Duration> {
+        let at: Vec<Instant> = self.ends.lock().unwrap().iter().filter(|(of, ..)| of == key).map(|(.., at)| *at).collect();
+        at.windows(2).map(|w| w[1] - w[0]).collect()
     }
 
     async fn end(&self, key: &CodeKey) -> CodeOutcome {
@@ -239,6 +246,12 @@ async fn a_ligacao_cai_no_meio_e_a_troca_continua_de_onde_parou() {
     // O passo ainda trabalha: a troca espera, e vai sozinha quando ele acabar.
     let back = c.receive(task, &tip);
     c.motor.until(&back, "a espera", |end| matches!(end, CodeOutcome::Later(why) if why.contains("trabalhando"))).await;
+    while c.motor.gaps(&back).len() < 2 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // O fim de uma tentativa avisa o laço, e mesmo assim ela espera, cada vez mais.
+    let gaps = c.motor.gaps(&back);
+    assert!(gaps[0] >= Duration::from_millis(50) && gaps[1] >= Duration::from_millis(100), "{gaps:?}");
     let worktree = c.machine.call("GET", &format!("/api/tasks/{task}"), json!({})).await.1["worktree"]["path"].as_str().unwrap().to_owned();
     std::fs::write(Path::new(&worktree).join("resultado.bin"), noise(SIZE as usize)).unwrap();
     up.stall_after(SIZE);

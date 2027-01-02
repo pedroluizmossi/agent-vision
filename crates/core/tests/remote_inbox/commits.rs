@@ -215,6 +215,10 @@ async fn so_a_tarefa_parada_com_worktree_e_liberada_entrega() {
     assert_eq!(refused(&sides, sides.ask(plain, &m.commits)), code::INVALID);
 
     let (one, two) = (m.review().await.id, m.review().await.id);
+    // Parada à espera de uma subtarefa: ainda vai mudar.
+    m.sql(&format!("UPDATE tasks SET status = 'waiting', data = json_set(data, '$.status', 'waiting') WHERE id = '{two}'"));
+    assert_eq!(refused(&sides, sides.ask(two, &m.commits)), code::BUSY);
+    m.sql(&format!("UPDATE tasks SET status = 'review', data = json_set(data, '$.status', 'review') WHERE id = '{two}'"));
     let pack = sides.ask(one, &m.commits).unwrap();
     assert_eq!(refused(&sides, sides.get(two, pack.transfer, 0)), code::BUSY, "o pacote é de outra tarefa");
     let other = m.mgr.inbox_code_get(Uuid::new_v4(), &CodeGetParams { task_id: one, transfer: pack.transfer, offset: 0 });
