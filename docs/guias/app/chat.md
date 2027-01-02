@@ -121,7 +121,7 @@ Além de [arquivos e pastas](delegar.md) e [bots](bots.md), em projetos cadastra
 - **Tarefas** e **Conversas** para citar o pedido e o resultado de outro trabalho do mesmo projeto.
   O menu busca por título, texto do pedido (todas as palavras, sem diferenciar acentos) ou início do ID entre os 100 trabalhos principais mais recentes do projeto.
   A própria conversa fica de fora.
-- **Issues e work items** das fontes do projeto: o título, o estado, a descrição e os cinco últimos comentários. Digite o número para achar também um item fechado.
+- **Issues e work items** das fontes do projeto: o título, o estado, a descrição e os cinco últimos comentários. Digite `#` e o número para achar também um item fechado.
 - **Pull requests** do repositório do projeto: a branch, o CI com os checks que falharam, o que falta para o merge e a descrição. O número acha também um já fechado.
 - **Itens de plugins**, num grupo com o nome de cada plugin que [os oferece](../../referencia/provedores.md#itens-para-o-).
 
