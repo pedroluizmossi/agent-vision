@@ -276,6 +276,16 @@ pub struct ContextTask {
     pub last_at: DateTime<Utc>,
 }
 
+/// De quais turnos a leitura de uma tarefa traz a composição, que é o grosso da resposta.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextParts {
+    #[default]
+    All,
+    /// Só do último turno devolvido.
+    Last,
+}
+
 /// Resposta de `GET /api/stats/context`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]

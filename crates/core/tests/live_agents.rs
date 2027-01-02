@@ -491,7 +491,7 @@ async fn o_contexto_do_turno_tem_a_composicao_na_cli_que_a_informa() {
         let s = Cli::new(agent);
         let id = s.submit("oi");
         s.settled(id, 1).await;
-        let rows = || s.mgr.context_history(&Default::default(), None, Some(id)).unwrap().turns;
+        let rows = || s.mgr.context_history(&Default::default(), None, Some(id), Default::default()).unwrap().turns;
         // A composição entra na linha depois do fim do turno.
         s.wait(|_| rows().first().is_some_and(|row| row.context.groups.is_some() == parts.is_some())).await;
         let row = rows().remove(0).context;
