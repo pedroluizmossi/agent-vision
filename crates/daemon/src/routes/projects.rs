@@ -34,6 +34,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{id}", put(update_project).delete(delete_project))
         .route("/api/projects/{id}/context", post(project_context))
         .route("/api/projects/{id}/context-items", get(context_items))
+        .route("/api/projects/{id}/commands", get(known_commands))
         .route("/api/projects/{id}/git", get(project_git))
         .route("/api/projects/{id}/branches", get(project_branches))
         .route("/api/projects/{id}/pulls", get(project_pulls))
@@ -400,6 +401,16 @@ async fn project_context(
     let fetched = crate::project_context::fetch(&s, id, &body).await?;
     let items = blocking(&s.manager, move |m| crate::project_context::resolve(m, id, &body, &fetched)).await?;
     Ok(Json(json!({ "items": items })).into_response())
+}
+
+#[derive(Deserialize)]
+struct CommandsQuery {
+    agent: av_core::AgentKind,
+}
+
+/// Os comandos de barra que a CLI disse ter neste projeto, para o campo de um chat que ainda não abriu.
+async fn known_commands(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<CommandsQuery>) -> Response {
+    respond(blocking(&s.manager, move |m| m.known_commands(id, q.agent)).await.map(|commands| json!({ "commands": commands })))
 }
 
 #[derive(Deserialize)]

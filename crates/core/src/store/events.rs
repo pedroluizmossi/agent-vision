@@ -235,6 +235,31 @@ impl Store {
         )
     }
 
+    /// Os comandos que a CLI disse ter na conversa: a última lista de nomes e a última de descrições, que podem vir em eventos diferentes.
+    pub fn said_commands(&self, task_id: Uuid) -> anyhow::Result<(Vec<String>, Vec<crate::model::CommandDetail>)> {
+        let conn = self.read();
+        let last = |field: &str| -> anyhow::Result<Option<EventKind>> {
+            let event: Option<TaskEvent> = json_row(
+                &conn,
+                &format!(
+                    "SELECT data FROM events WHERE task_id = ?1 AND json_extract(data, '$.type') = 'session_started'
+                       AND json_array_length(data, '$.{field}') > 0 ORDER BY seq DESC LIMIT 1"
+                ),
+                params![task_id.to_string()],
+            )?;
+            Ok(event.map(|event| event.kind))
+        };
+        let names = match last("commands")? {
+            Some(EventKind::SessionStarted { commands, .. }) => commands,
+            _ => Vec::new(),
+        };
+        let details = match last("command_details")? {
+            Some(EventKind::SessionStarted { command_details, .. }) => command_details,
+            _ => Vec::new(),
+        };
+        Ok((names, details))
+    }
+
     /// O último evento da tarefa com esta tag `type` do [`crate::model::EventKind`] (`terminal`,
     /// `session_started`...), sem ler os outros.
     pub fn last_event_of_type(&self, task_id: Uuid, kind: &str) -> anyhow::Result<Option<TaskEvent>> {

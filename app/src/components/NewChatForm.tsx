@@ -22,6 +22,7 @@ import { useRunAccount, useRunChoice } from "@/lib/run-choice";
 import { useUserSettings } from "@/lib/settings-context";
 import { NO_OPTIONS } from "@/lib/task-chat";
 import { useContextDraft } from "./ContextChips";
+import { forNewChat, useKnownCommands } from "@/lib/chat-commands";
 import { LineAccount } from "./AccountPicker";
 import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
 import { SendButton, TurnOptionsButton, useAttachmentDraft, useHistoryKeys, useOpeningBot } from "./ComposerParts";
@@ -195,6 +196,10 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   useEffect(() => {
     if (suggested) setPicked(suggested);
   }, [suggested, setPicked]);
+  // Os comandos da CLI, pelo que ela disse neste projeto. Os do agent-vision pedem uma conversa que já começou.
+  const withCommands = withBots && !own;
+  const known = useKnownCommands(project?.id, agent, withCommands && (engaged || prominent)).data;
+  const commands = useMemo(() => withCommands ? forNewChat(known ?? []) : [], [known, withCommands]);
   const agentOk = agents.some((a) => a.kind === agent);
   const [opening, setOpening] = useDraftState(scope, "opening", false);
   const canSend = (!presetId || !!preset) && (assistant || !!folder) && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !startRecipe.isPending && !opening && !sending && !draft.uploading;
@@ -337,6 +342,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
         agent={agent}
         projectId={project?.id}
         bots={withBots ? bot.bots : undefined}
+        commands={commands}
         context={context}
         draft={draft}
         text={prompt}
