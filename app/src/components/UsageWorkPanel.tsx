@@ -7,15 +7,16 @@ import type { PlannedWorkKind, UsageHistoryScope } from "@/api";
 import { useProjects } from "@/lib/daemon";
 import { money } from "@/lib/format";
 import { WORK_KINDS, useWorkIndex } from "@/lib/planned-work";
+import type { Origin } from "@/lib/origin";
 import { useUsageHistorySummary } from "@/lib/usage-history";
 import { WORK_KIND_ICON, WorkLink } from "./WorkTrail";
 
 const TOP = 8;
 
-export function UsageWorkPanel({ source, days }: { source: UsageHistoryScope["source"]; days: number }) {
+export function UsageWorkPanel({ source, days, origin }: { source: UsageHistoryScope["source"]; days: number; origin?: Origin }) {
   const { t } = useTranslation();
   const [kind, setKind] = useState<PlannedWorkKind>("feature");
-  const { query } = useUsageHistorySummary(source, days);
+  const { query } = useUsageHistorySummary(source, days, origin);
   const index = useWorkIndex(true);
   const projects = useProjects().data ?? [];
   const all = query.data?.work ?? [];

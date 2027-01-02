@@ -1,4 +1,5 @@
 // Os turnos de uma tarefa no bloco Contexto: o gráfico, o turno escolhido com a composição dele e a tabela.
+import type { Origin } from "@/lib/origin";
 import { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArchiveIcon } from "lucide-react";
@@ -15,9 +16,9 @@ import { Disclosure } from "./Disclosure";
 /** Com mais turnos que isto, os pontos do fim se encostam: só os soltos e o escolhido ganham um. */
 const DOTS = 120;
 
-export function UsageContextDetail({ task, title, from }: { task: ContextTask; title: string; from: string }) {
+export function UsageContextDetail({ task, title, from, origin }: { task: ContextTask; title: string; from: string; origin?: Origin }) {
   const { t } = useTranslation();
-  const query = useContextTurns(task.task_id, from);
+  const query = useContextTurns(task.task_id, from, origin);
   // Pelo número do turno, para a escolha não andar quando chega outro. Sem escolha, vale o último.
   const [picked, setPicked] = useState<number | null>(null);
   const turns = query.data?.turns;

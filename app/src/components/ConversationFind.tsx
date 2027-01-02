@@ -1,3 +1,4 @@
+import type { Origin } from "@/lib/origin";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDownIcon, ChevronUpIcon, SearchIcon, XIcon } from "lucide-react";
@@ -40,7 +41,7 @@ export function useFindHighlight(root: HTMLElement | null, query: string, found:
   }, [root, query, key, current]);
 }
 
-export function ConversationFind({ query, onQuery, at, total, onStep, onClose, focus }: {
+export function ConversationFind({ query, onQuery, at, total, onStep, onClose, focus, origin }: {
   query: string;
   onQuery: (query: string) => void;
   /** Posição da mensagem atual entre as encontradas, a partir de 0. */
@@ -50,6 +51,8 @@ export function ConversationFind({ query, onQuery, at, total, onStep, onClose, f
   onClose: () => void;
   /** Muda a cada pedido de busca: o campo volta a ter o foco. */
   focus: number;
+  /** O filtro do índice, que também recorta a busca. */
+  origin?: Origin;
 }) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
@@ -72,6 +75,7 @@ export function ConversationFind({ query, onQuery, at, total, onStep, onClose, f
         }}
         className="h-7 min-w-0 flex-1 border-0 bg-transparent px-1 text-sm shadow-none outline-none focus-visible:outline-none"
       />
+      {origin && <span className="text-muted-fg max-w-24 truncate text-xs" title={`${t("origin.label")}: ${t(`origin.${origin}`)}`}>{t(`origin.${origin}`)}</span>}
       <span role="status" className="text-muted-fg shrink-0 text-xs tabular-nums">
         {asked && (total > 0 ? <>
           <span aria-hidden>{t("conversationNav.findCount", { at: at + 1, total })}</span>

@@ -1,6 +1,7 @@
 import type { UIMessage } from "@tanstack/ai";
-import { agentNotes, agentToolCall } from "./agent-messages";
-import { messageText, metadataOf } from "./transcript";
+import { agentToolCall } from "./agent-messages";
+import { readMessage } from "./message";
+import { metadataOf } from "./transcript";
 
 export type SubagentStatus = "running" | "completed" | "failed" | "stopped";
 
@@ -94,8 +95,8 @@ export function conversationSubagents(
 
   for (const message of messages) {
     if (message.role === "user") {
-      for (const note of agentNotes(messageText(message)) ?? []) {
-        if (note.kind === "message" && note.report) reports.set(note.from, position);
+      for (const note of readMessage(message).notes) {
+        if (note.report) reports.set(note.from, position);
       }
     }
     const parents = metadataOf(message)?.parents;

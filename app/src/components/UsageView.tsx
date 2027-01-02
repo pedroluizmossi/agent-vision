@@ -57,7 +57,10 @@ import { UsageChart } from "./UsageChart";
 import { UsageAttemptsPanel } from "./UsageAttemptsPanel";
 import { UsageContextPanel } from "./UsageContextPanel";
 import { UsageHistoryActions } from "./UsageHistoryActions";
+import { UsageOriginPanel } from "./UsageOriginPanel";
 import { UsageWorkPanel } from "./UsageWorkPanel";
+import { OriginSelect } from "./OriginSelect";
+import { type Origin, readOrigin } from "@/lib/origin";
 import { useUserSettings } from "@/lib/settings-context";
 import { UsageLimitsPanel } from "./UsageLimits";
 import { UsageTable } from "./UsageTable";
@@ -68,6 +71,8 @@ type UsagePrefs = {
   group: UsageGroup;
   metric: UsageMetric;
   source: UsageSource;
+  /** Quem pediu; ausente, todos. */
+  origin?: Origin;
   csvSeparator?: CsvSeparator;
 };
 const DEFAULT_PREFS: UsagePrefs = { period: 30, group: "project", metric: "cost", source: "tasks" };
@@ -80,6 +85,7 @@ function validPrefs(value: Partial<UsagePrefs>): UsagePrefs {
     group: USAGE_GROUPS.includes(value.group as UsageGroup) ? value.group! : DEFAULT_PREFS.group,
     metric: USAGE_METRICS.includes(value.metric as UsageMetric) ? value.metric! : DEFAULT_PREFS.metric,
     source: USAGE_SOURCES.includes(value.source as UsageSource) ? value.source! : DEFAULT_PREFS.source,
+    origin: readOrigin(value.origin),
     csvSeparator: CSV_SEPARATORS.includes(value.csvSeparator as CsvSeparator) ? value.csvSeparator : undefined,
   };
 }
@@ -93,13 +99,13 @@ export function UsageView() {
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [focus, setFocus] = useState<number | null>(null);
   const set = (patch: Partial<UsagePrefs>) => {
-    if (patch.group !== undefined || patch.source !== undefined || patch.period !== undefined || patch.metric !== undefined) {
+    if ("origin" in patch || patch.group !== undefined || patch.source !== undefined || patch.period !== undefined || patch.metric !== undefined) {
       setHidden(new Set());
     }
     setSaved({ ...prefs, ...patch });
   };
   // Um ano de uma vez: o período, o anterior (para comparar) e o calendário saem da mesma consulta.
-  const usage = useUsage(USAGE_FETCH_DAYS, prefs.source);
+  const usage = useUsage(USAGE_FETCH_DAYS, prefs.source, prefs.origin);
   const scan = useScanSessions();
   // Nas sessões, a contagem é de sessões ativas no dia; com as duas origens, soma tudo.
   const countLabel = t(`usage.count.${prefs.source}`);
@@ -162,6 +168,7 @@ export function UsageView() {
           <Segmented label={t("usage.source")} value={prefs.source}
             options={USAGE_SOURCES.map((s) => [s, t(`usage.source.${s}`)])}
             onChange={(v) => set({ source: v as UsageSource })} />
+          <OriginSelect value={prefs.origin} onChange={(origin) => set({ origin })} />
           {(prefs.source === "sessions" || prefs.source === "all") && (
             <Button onClick={() => scan.start.mutate(undefined)} disabled={scan.running}>
               <RefreshCwIcon aria-hidden className={cx(scan.running && "animate-spin")} /> {t("usage.scanSessions")}
@@ -262,29 +269,33 @@ export function UsageView() {
       {all.length > 0 && (
         <div className={cx("grid items-start gap-6", global && "xl:grid-cols-[minmax(0,1fr)_auto]")}>
           <UsageCalendar days={calendar} format={metricText} dayLabel={dayLabel} />
-          {global && <HourHeatmap days={prefs.period} source={prefs.source} />}
+          {global && !prefs.origin && <HourHeatmap days={prefs.period} source={prefs.source} />}
         </div>
       )}
 
-      {/* O contexto é medido por turno de tarefa: as sessões locais não têm. */}
-      {prefs.source !== "sessions" && <UsageContextPanel days={prefs.period} project={scope.param} />}
+      {/* O contexto é medido por turno de tarefa: as sessões locais não têm. Ele, as horas, as ferramentas e as tarefas mais caras
+          não separam quem pediu: com o filtro, sairiam números de outro recorte. */}
+      {prefs.origin && <p className="text-muted-fg text-xs">{t("usage.origin.hidden")}</p>}
+      {prefs.source !== "sessions" && <UsageContextPanel days={prefs.period} project={scope.param} origin={prefs.origin} />}
 
       {/* Os relatórios abaixo e a limpeza do histórico abrangem todos os projetos. */}
       {global && <>
-          <div className="grid items-start gap-6 xl:grid-cols-2">
+          <UsageOriginPanel source={prefs.source} days={prefs.period} origin={prefs.origin} onPick={(origin) => set({ origin })} />
+
+          {!prefs.origin && <div className="grid items-start gap-6 xl:grid-cols-2">
             <CostliestTasks days={prefs.period} source={prefs.source} />
             <ToolUsagePanel days={prefs.period} source={prefs.source} />
-          </div>
+          </div>}
 
         {/* O planejamento só recebe gasto das tarefas; as sessões locais não têm item. */}
         {settings.workInUsage && prefs.source !== "sessions" && (
-          <UsageWorkPanel source={prefs.source} days={prefs.period} />
+          <UsageWorkPanel source={prefs.source} days={prefs.period} origin={prefs.origin} />
         )}
 
         {/* Cobertura, entregas e exportar/limpar o histórico: detalhe e manutenção, no fim da página. */}
         {/* As tentativas são só das tarefas; as sessões locais não têm tentativa. */}
-        {prefs.source !== "sessions" && <UsageAttemptsPanel source={prefs.source} days={prefs.period} />}
-        {<UsageHistoryActions source={prefs.source} days={prefs.period} />}
+        {prefs.source !== "sessions" && <UsageAttemptsPanel source={prefs.source} days={prefs.period} origin={prefs.origin} />}
+        {<UsageHistoryActions source={prefs.source} days={prefs.period} origin={prefs.origin} />}
       </>}
     </section>
   );

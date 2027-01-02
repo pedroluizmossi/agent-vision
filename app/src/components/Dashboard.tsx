@@ -1,3 +1,4 @@
+import { taskRequest } from "@/lib/task-name";
 import { panelsAsText } from "@/lib/agent-panel-text";
 import { TaskByIdMenu } from "@/components/menus/TaskMenu";
 import { useMemo, useState, type ReactNode } from "react";
@@ -286,7 +287,7 @@ export function Dashboard() {
         </div>
         <FlipList>{recent.slice(0, ROWS).map((task) => (
           <li key={task.id} data-flip-id={task.id} className="border-line flex items-center gap-3 border-b py-1.5">
-            <TaskByIdMenu id={task.id}><Link to={conversationRoute(task)} params={{ taskId: task.id }} search={(s) => s} title={task.title || task.prompt} className="min-w-0 flex-1 truncate text-sm no-underline hover:underline">{homeTitle(task)}</Link></TaskByIdMenu>
+            <TaskByIdMenu id={task.id}><Link to={conversationRoute(task)} params={{ taskId: task.id }} search={(s) => s} title={task.title || taskRequest(task)} className="min-w-0 flex-1 truncate text-sm no-underline hover:underline">{homeTitle(task)}</Link></TaskByIdMenu>
             <StatusBadge status={task.status} />
             <span className="text-muted-fg text-xs tabular-nums">{costText(taskParts(task), costMode) ?? "—"}</span>
           </li>
@@ -585,7 +586,7 @@ function QuickDelegate({ projects, offline, draft: { prompt, setPrompt, clear },
       });
       setLastProject(project.id);
       clear(prompt);
-      toast.success(t("delegate.submitted"), { description: task.prompt.slice(0, 80) });
+      toast.success(t("delegate.submitted"), { description: taskRequest(task).slice(0, 80) });
       void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : t("home.quick.error"));
@@ -847,7 +848,7 @@ function TaskRow({
           to={conversationRoute(task)}
           params={{ taskId: task.id }}
           search={(s) => s}
-          title={task.title || task.prompt}
+          title={task.title || taskRequest(task)}
           aria-label={t("home.open", { title })}
           className={cx("block truncate text-sm font-medium no-underline after:absolute after:inset-0", task.role && "capitalize")}
         >

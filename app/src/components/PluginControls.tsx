@@ -1,3 +1,4 @@
+import { taskName } from "@/lib/task-name";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
@@ -68,7 +69,7 @@ function Reference({ field, busy }: { field: PluginInput; busy: boolean }) {
   const projects = useProjects();
   const choices = field.kind === "project"
     ? (projects.data ?? []).map((p) => ({ value: p.id, label: p.name }))
-    : (tasks.data ?? []).map((task) => ({ value: task.id, label: task.id.slice(0, 8) + " · " + (task.title || task.prompt).slice(0, 80) }));
+    : (tasks.data ?? []).map((task) => ({ value: task.id, label: task.id.slice(0, 8) + " · " + taskName(task).slice(0, 80) }));
   if (field.value && !choices.some((o) => o.value === field.value)) choices.push({ value: field.value, label: field.value });
   if (!field.required) choices.unshift({ value: "", label: t("plugins.noLink") });
   return <div className="grid gap-1">

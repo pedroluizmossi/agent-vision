@@ -79,7 +79,7 @@ export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, ap
     undefined,
     { text: question, setText: setQuestion },
   );
-  const history = useMemo(() => exchanges.map(({ question }) => question).reverse(), [exchanges]);
+  const history = useMemo(() => exchanges.map(({ question }) => ({ text: question })).reverse(), [exchanges]);
   const historyKeys = useHistoryKeys(history, question, setQuestion);
   const mention = useFileMention(project?.id, question, historyKeys.onChange);
   const canSend = (!!question.trim() || attachments.ready.length > 0) && !!project && !requestPending && !pending && !restart && !attachments.uploading &&

@@ -183,17 +183,19 @@ describe("userHistory", () => {
       ev({ type: "user_message", text: "b" }),
       ev({ type: "user_message", text: "a" }),
     ]);
-    expect(userHistory(messages)).toEqual(["a", "b"]);
+    expect(userHistory(messages)).toEqual([{ text: "a", parts: [] }, { text: "b", parts: [] }]);
   });
 
-  test("só o que o usuário escreveu, sem a tela atual, o começo da resposta e o que o daemon mandou", () => {
+  test("só o que o usuário escreveu, com o que foi junto, sem o que o agent-vision mandou", () => {
     seq = 0;
+    const screen = { type: "screen", kind: "screen", label: "Início", target: "/", line: "[Tela atual: Início (/)]" };
     const messages = eventsToMessages(task, [
-      ev({ type: "user_message", text: "manda\n\n[Tela atual: Início (/)]" }),
-      ev({ type: "user_message", text: 'Resposta à pergunta #1 ("Pode?"): A) Sim' }),
-      ev({ type: "user_message", text: "[agent-vision] O usuário aprovou: Delegar X.\n\nResultado:\n{}" }),
+      ev({ type: "user_message", text: "manda", parts: [screen] }),
+      ev({ type: "user_message", text: "Sim", origin: "user", parts: [{ type: "answer", number: 1, question: "Pode?" }] }),
+      ev({ type: "user_message", text: "[agent-vision] O usuário aprovou: Delegar X.", origin: "system", parts: [{ type: "notice", kind: "approved", subject: "Delegar X" }] }),
+      ev({ type: "user_message", text: "de outro agent", origin: "agent" }),
     ]);
-    expect(userHistory(messages)).toEqual(["Sim", "manda"]);
+    expect(userHistory(messages)).toEqual([{ text: "Sim", parts: [] }, { text: "manda", parts: [] }]);
   });
 });
 
@@ -239,7 +241,7 @@ describe("sessão viva: pedidos de permissão, turno da CLI e avisos", () => {
     expect(metadataOf(messages[1])?.notices).toEqual([expect.objectContaining({ text: "este turno rodou sem sessão viva", at: 0 })]);
     expect(metadataOf(messages[2])?.cliTurn).toEqual({ summary: "o servidor parou" });
     expect(messages.map((m) => metadataOf(m)?.turn?.number)).toEqual([undefined, 1, 2]);
-    expect(userHistory(messages)).toEqual(["suba o servidor"]);
+    expect(userHistory(messages)).toEqual([{ text: "suba o servidor", parts: [] }]);
   });
 });
 
@@ -256,7 +258,7 @@ describe("entrega de subtarefas", () => {
     expect(metadataOf(messages[2])?.deliveries).toHaveLength(2);
     expect(messages.map((m) => metadataOf(m)?.turn?.number)).toEqual([undefined, 1, 2]);
     expect(messageText(messages[2])).toBe("recebi");
-    expect(userHistory(messages)).toEqual(["delegue"]);
+    expect(userHistory(messages)).toEqual([{ text: "delegue", parts: [] }]);
   });
 
   test("o achado que chega no meio do trabalho vai com quem o mandou", () => {
@@ -319,5 +321,5 @@ test("a mensagem do assistente guarda quem a escreveu e não volta pelo ↑ do c
   const author = { kind: "assistant", task: "chat", name: "Assistente", approved: true };
   const messages = eventsToMessages(task, [ev({ type: "user_message", text: "liste" }), ev({ type: "message", text: "Pronto." }), ev({ type: "user_message", text: "mescle", author })]);
   expect(messages.filter((m) => m.role === "user").map((m) => metadataOf(m)?.author?.name)).toEqual([undefined, "Assistente"]);
-  expect(userHistory(messages)).toEqual(["liste"]);
+  expect(userHistory(messages)).toEqual([{ text: "liste", parts: [] }]);
 });

@@ -1,6 +1,8 @@
 import { isSettled, type AgentKind, type Project, type Task, type TaskEvent, type TaskFilter } from "@/api";
 import { toolSummary } from "@/lib/format";
 import { isListed, WITH_CHATS } from "@/lib/chats";
+import { citedNames } from "@/lib/message";
+import { type Origin, originOf } from "@/lib/origin";
 import { projectOf } from "@/lib/projects";
 
 /** Grupos da visão Execuções, um por estado da tarefa, na ordem da tela. */
@@ -19,6 +21,8 @@ export interface BoardFilter {
   q?: string;
   /** Só tarefas com esta etiqueta. */
   label?: string;
+  /** Quem pediu a tarefa. */
+  origin?: Origin;
   period: Period;
   /** Só as tarefas principais: as subtarefas ficam resumidas na linha da mãe. */
   roots?: boolean;
@@ -48,6 +52,7 @@ export function toTaskFilter(filter: BoardFilter, now = Date.now()): TaskFilter 
     q: filter.q?.trim() || undefined,
     since: periodStart(filter.period, now),
     label: filter.label || undefined,
+    origin: filter.origin,
     roots: filter.roots || undefined,
     ...(filter.chats ? WITH_CHATS : {}),
   };
@@ -63,7 +68,8 @@ export function matchesBoard(task: Task, filter: BoardFilter, projects: Project[
     if (filter.project === "none" ? project : project?.id !== filter.project) return false;
   }
   const q = filter.q?.trim().toLowerCase();
-  if (q && !`${task.prompt} ${task.role ?? ""} ${task.title ?? ""}`.toLowerCase().includes(q)) return false;
+  if (q && !`${task.prompt} ${citedNames(task.parts)} ${task.role ?? ""} ${task.title ?? ""}`.toLowerCase().includes(q)) return false;
+  if (filter.origin && originOf(task.origin) !== filter.origin) return false;
   if (filter.label && !task.labels?.includes(filter.label)) return false;
   const since = periodStart(filter.period, now);
   if (since && isSettled(task.status) && task.status !== "review") {

@@ -29,6 +29,8 @@ import { defaultEffort, useEffortText, type EffortInUse } from "@/lib/effort";
 import { insertReference, typedMention } from "@/lib/file-match";
 import { dropImageMark, insertImageMarks, stripImageMarks } from "@/lib/image-marks";
 import { botMention, insertBotMention } from "@/lib/bot-mention";
+import type { MessagePart } from "@/bindings/core";
+import type { PastPrompt } from "@/lib/message";
 import { groupByProvider, modelDetail } from "@/lib/model-groups";
 import { visibleModels } from "@/lib/model-visibility";
 import { resolveModel } from "@/lib/model-variants";
@@ -335,8 +337,14 @@ export function AddMenu({ draft, trigger, disabled, onReference, onCommands }: {
  * mais novo para o mais velho. Devolve o `onKeyDown` do campo, o `onChange` que sai do histórico ao
  * editar e o `reset` para depois do envio. As imagens do pedido não voltam, nem os marcadores delas.
  */
-export function useHistoryKeys(entries: string[], text: string, setText: (text: string) => void) {
-  const history = useMemo(() => entries.map(stripImageMarks).filter(Boolean), [entries]);
+export function useHistoryKeys(entries: PastPrompt[], text: string, setText: (text: string) => void, recall?: (parts: MessagePart[]) => void) {
+  const history = useMemo(() => entries.map((entry) => ({ ...entry, text: stripImageMarks(entry.text) })).filter((entry) => entry.text), [entries]);
+  /** Põe no campo o pedido da posição `to`, com o que foi com ele; em -1, o campo volta a ficar vazio. */
+  const go = (to: number) => {
+    setAt(to);
+    setText(history[to]?.text ?? "");
+    recall?.(history[to]?.parts ?? []);
+  };
   // Posição no histórico (-1: o texto digitado).
   const [at, setAt] = useState(-1);
   return {
@@ -344,24 +352,22 @@ export function useHistoryKeys(entries: string[], text: string, setText: (text: 
       if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
       // Com modificador é seleção ou atalho, não o histórico.
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-      const browsing = at >= 0 && text === history[at];
+      const browsing = at >= 0 && text === history[at]?.text;
       if (!browsing && text !== "") return;
       // Fora do histórico (outro chat no mesmo campo, texto limpo por fora), a posição guardada não vale mais.
       const next = browsing ? at + 1 : 0;
       if (e.key === "ArrowUp" && e.currentTarget.selectionStart === 0 && next < history.length) {
         e.preventDefault();
-        setAt(next);
-        setText(history[next]);
+        go(next);
         // Como o ↑ só sai do começo, o ↓ só sai do fim: no meio de um pedido de várias linhas, ele desce uma.
       } else if (e.key === "ArrowDown" && browsing && e.currentTarget.selectionStart === text.length) {
         e.preventDefault();
-        setAt(at - 1);
-        setText(at - 1 >= 0 ? history[at - 1] : "");
+        go(at - 1);
       }
     },
     onChange: (value: string) => {
       setText(value);
-      if (at >= 0 && value !== history[at]) setAt(-1);
+      if (at >= 0 && value !== history[at]?.text) setAt(-1);
     },
     reset: () => setAt(-1),
   };
@@ -846,12 +852,12 @@ export function useOpeningBot(text: string, enabled = true) {
       : text.trim(),
     hint: asked ? <p className="text-muted-fg text-xs">{t("bots.mention.opens", { bot: asked.bot.name })}</p> : null,
     /** Pede ao bot citado como subtarefa de `task`. A conversa já abriu: a falha vira aviso, e ela segue. */
-    ask: async (task: Task) => {
+    ask: async (task: Task, parts: MessagePart[] = []) => {
       if (!asked) return;
       try {
         await runBot.mutateAsync({
           botId: asked.bot.id,
-          input: { prompt: asked.prompt, source: "manual", parent_id: task.id, context: false, client_ref: `ask-${task.id}` },
+          input: { prompt: asked.prompt, ...(parts.length && { parts }), source: "manual", parent_id: task.id, context: false, client_ref: `ask-${task.id}` },
         });
       } catch (e) {
         toast.error(t("bots.mention.askFailed", { bot: asked.bot.name }), { description: (e as Error).message });

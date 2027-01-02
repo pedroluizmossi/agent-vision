@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
+import { createAgent } from "@ui-sdk/react/agent";
 import { api, type AgentInfo, type Task, type TaskEvent } from "@/api";
 import { indexRoom, overList } from "@/components/ConversationIndex";
 import { createAppRouter } from "@/router";
@@ -486,4 +487,27 @@ test("o mouse abre a lista depois de um instante e Esc a fecha", async () => {
   expect(row.getAttribute("title")).toBeNull();
   fireEvent.keyDown(row, { key: "Escape" });
   await waitFor(() => expect(within(nav).queryByRole("button", { name: /abre o PR/ })).toBeNull());
+});
+
+test("com mais de um autor, o índice filtra por quem pediu", async () => {
+  const { client } = open();
+  vi.mocked(api.events).mockResolvedValue(events.map((event) => (event.type === "user_message" ? { ...event, origin: event.seq === 4 ? "automation" : "user" } : event)));
+  const nav = await openIndex();
+  expect(nav.getByRole("button", { name: /pedido 3/ })).toBeTruthy();
+  const result = await createAgent().act({ steps: [{ ref: "Quem pediu", action: "setValue", args: ["Automações"] }] });
+  expect(result.ok, result.error?.message).toBe(true);
+  await waitFor(() => expect(nav.queryByRole("button", { name: /pedido 3/ })).toBeNull());
+  expect(nav.getByRole("button", { name: /pedido 2/ })).toBeTruthy();
+
+  // A busca conta só o que a lista mostra, e diz por quê.
+  fireEvent.keyDown(document.body, { key: "f", code: "KeyF", ctrlKey: true });
+  const bar = within(await screen.findByRole("search", { name: "Buscar na conversa" }));
+  fireEvent.change(bar.getByRole("textbox", { name: "Buscar na conversa" }), { target: { value: "resposta" } });
+  await waitFor(() => expect(bar.getByText("Mensagem 1 de 1")).toBeTruthy());
+  expect(bar.getByTitle("Quem pediu: Automações")).toBeTruthy();
+
+  // O pedido da automação saiu da conversa: o filtro fica, com a lista vazia.
+  act(() => client.setQueryData(keys.events(chat.id), (old: TaskEvent[]) => [...old, { type: "rewound", to: 4, files: [], task_id: chat.id, seq: 99, ts: at(9) } as unknown as TaskEvent]));
+  expect(await nav.findByText("Nada de quem você escolheu nesta conversa")).toBeTruthy();
+  expect(nav.getByRole("combobox", { name: "Quem pediu" }).textContent).toContain("Automações");
 });

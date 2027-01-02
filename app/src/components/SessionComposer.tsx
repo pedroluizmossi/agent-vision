@@ -6,7 +6,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { AGENT_LABEL, api, type AgentKind, type Autonomy, type Project } from "@/api";
 import { conversationRoute } from "@/lib/chats";
 import { useAgents, useContinueSession, usePrefetchModels } from "@/lib/daemon";
-import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
+import { clearDraft, sessionDraftScope, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
 import { useSessionElsewhere, type LocalSession } from "@/lib/sessions";
 import { useUserSettings } from "@/lib/settings-context";
 import { NO_OPTIONS } from "@/lib/task-chat";
@@ -30,7 +30,7 @@ export function SessionComposer({ session, project, messages }: {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const settings = useUserSettings();
-  const scope = `session:${session.agent}:${session.id}`;
+  const scope = sessionDraftScope(session.agent, session.id);
   const { text, setText, forget } = useSessionDraft(session.agent, session.id);
   const [chosen, setChosen] = useDraftState<AgentKind | null>(scope, "agent", null);
   const [chosenAutonomy, setAutonomy] = useDraftState<Autonomy | null>(scope, "autonomy", null);
@@ -44,13 +44,13 @@ export function SessionComposer({ session, project, messages }: {
   const agentOk = agents.includes(agent);
   const autonomy = chosenAutonomy ?? project?.defaults?.autonomy ?? settings.autonomy;
   const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, scope, { text, setText });
-  const context = useContextDraft(project?.id, undefined, scope);
+  const context = useContextDraft({ projectId: project?.id, scope });
   useDropEmptyDraft(scope, text !== "" || draft.pending.length > 0 || context.hasItems);
   const history = useMemo(() => userHistory(messages), [messages]);
-  const keys = useHistoryKeys(history, text, setText);
+  const keys = useHistoryKeys(history, text, setText, context.recall);
   const mention = useFileMention(project?.id, text, setText, undefined, undefined, context);
   const elsewhere = useSessionElsewhere(session);
-  const canSend = agentOk && text.trim() !== "" && !context.busy && !sending && !draft.uploading;
+  const canSend = agentOk && (text.trim() !== "" || context.hasItems) && !context.over && !context.busy && !sending && !draft.uploading;
 
   // Dois envios antes de a tela redesenhar abririam duas conversas na mesma sessão.
   const inFlight = useRef(false);
@@ -60,11 +60,13 @@ export function SessionComposer({ session, project, messages }: {
     setError(null);
     setSending(true);
     try {
+      const parts = await context.resolve();
       const task = await start.mutateAsync({
         agent: session.agent,
         sessionId: session.id,
         to: agent,
-        prompt: context.hasItems ? await context.resolve(text.trim()) : text.trim(),
+        prompt: text.trim(),
+        ...(parts.length && { parts }),
         autonomy,
         chat: true,
         ...(options.model ? { model: options.model } : {}),

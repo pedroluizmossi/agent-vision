@@ -27,11 +27,9 @@ import { useScrollToEnd } from "@/hooks/use-scroll-to-end";
 import { useCallInLine, useTurnLine } from "@/hooks/use-turn-line";
 import { CallInStatusLine } from "@/lib/turn-status";
 import { conversationRoute } from "@/lib/chats";
-import { toldScreen } from "@/lib/own-text";
-import { splitScreen } from "@/lib/screen-line";
 import { useTaskChat } from "@/lib/task-chat";
-import { messageText } from "@/lib/transcript";
-import { taskName } from "@/lib/task-name";
+import type { ScreenContext } from "@/lib/screen-context";
+import { taskName, taskRequest } from "@/lib/task-name";
 import { TaskFileLinks } from "@/components/FileLinks";
 import { useTaskWorkspaceUpdate } from "@/lib/task-workspace";
 import { McpAppConversation, useMcpAppConversation } from "@/lib/mcp-apps";
@@ -42,6 +40,7 @@ import { PluginChat, PluginChatBanner, PluginChatHeader, MessageActions, Message
 import { SelectionActions } from "./SelectionActions";
 import { LiveTranscript } from "./Transcript";
 import { RewindScope } from "./RewindMessage";
+import { TaskParts } from "./TaskParts";
 import { taskRoots } from "./ChangedFiles";
 import { runDir } from "@/lib/run-command";
 import { ConversationHeader } from "./ConversationHeader";
@@ -67,11 +66,11 @@ const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-
  * cartão já diz: o agent, o nome e o link; sem custo, espera ou "Cancelar tudo" para mostrar, a barra some. O rascunho é o
  * mesmo da tela da tarefa.
  */
-export function ChatView({ task, compact = false, details, subagent, decorate, field = true }: {
+export function ChatView({ task, compact = false, details, subagent, screen, field = true }: {
   task: Task;
   compact?: boolean | "card";
-  /** O que acompanha a mensagem, como a tela em que o usuário está. `told`: a última que o agent recebeu. Não vale para um comando nem para a resposta a uma pergunta. */
-  decorate?: (text: string, told: string | null) => string;
+  /** A tela em que o usuário está, que acompanha a mensagem. */
+  screen?: ScreenContext | null;
   /** O subagente aberto na URL, na tela de chat. */
   subagent?: SubagentRoute;
   /** Na tela de chat: o painel de detalhes ao lado, com o botão que o abre e fecha no cabeçalho. */
@@ -121,7 +120,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate, f
         lead={!inCard && <span className="flex items-center gap-1.5"><TaskFace task={task} metadata showName size="sm" status={task.status} /><TaskCli task={task} /></span>}
         title={!compact && (
           <span className="text-fg flex min-w-0 items-center gap-0.5">
-            <TaskMenu task={task}><span className="truncate font-medium" title={splitScreen(task.prompt).text}>{taskName(task)}</span></TaskMenu>
+            <TaskMenu task={task}><span className="truncate font-medium" title={taskRequest(task)}>{taskName(task)}</span></TaskMenu>
             <RenameTaskButton task={task} />
           </span>
         )}
@@ -207,6 +206,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate, f
           <ScrollAreaContent className={cx("mx-auto flex max-w-4xl flex-col gap-4 py-3", compact ? "px-3" : "px-4")}>
             <HandoffNote task={task} />
             <MessageDraft cwd={task.cwd} update={closed ? undefined : update}>
+              <TaskParts task={task} update={closed ? undefined : update}>
               <RewindScope task={closed ? undefined : task} update={update}>
               <MessageActions key={task.id} task={compact ? undefined : task.id}>
                 <TaskFileLinks task={task}>
@@ -218,6 +218,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate, f
                 </TaskFileLinks>
               </MessageActions>
               </RewindScope>
+              </TaskParts>
             </MessageDraft>
             {!compact && <><HeldDelivery task={task} /><Watches task={task} /><ResumeInterrupted task={task} /><FailureHint task={task} /></>}
           </ScrollAreaContent>
@@ -240,12 +241,9 @@ export function ChatView({ task, compact = false, details, subagent, decorate, f
         history={chat.history}
         lastRequest={chat.lastRequest}
         closed={closed}
-        onSend={(...args) => {
+        onSend={(text, attachments, options, extra) => {
           scrollToEnd();
-          const [text, attachments, options, question, resend] = args;
-          return chat.send(text, attachments, options, question, resend, decorate && ((own) => decorate(own, toldScreen([
-            ...chat.messages.filter((m) => m.role === "user").map(messageText), ...(task.queue ?? []).map((item) => item.text),
-          ]))));
+          return chat.send(text, attachments, options, { ...extra, screen });
         }}
         messages={chat.messages}
         continuing={bots.continuing}

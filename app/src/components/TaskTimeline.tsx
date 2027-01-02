@@ -1,3 +1,4 @@
+import { taskRequest } from "@/lib/task-name";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -120,8 +121,8 @@ export function TaskTimeline({ task, events }: { task: Task; events: TaskEvent[]
 
   // Montar custa o histórico inteiro: só quando chega evento. O relógio mexe apenas no que está em andamento.
   const base = useMemo(() => {
-    const timeline = buildTimeline(events, { origin: started, running, now: started ?? Date.now(), prompt: task.prompt });
-    return { timeline, turns: buildTurns(events, timeline, { running, prompt: task.prompt }) };
+    const timeline = buildTimeline(events, { origin: started, running, now: started ?? Date.now(), prompt: taskRequest(task) });
+    return { timeline, turns: buildTurns(events, timeline, { running, prompt: taskRequest(task) }) };
   }, [events, started, running, task.prompt]);
   const { origin } = base.timeline;
   const { steps, total } = useMemo(() => (running ? timelineAt(base.timeline, now) : base.timeline), [base, running, now]);

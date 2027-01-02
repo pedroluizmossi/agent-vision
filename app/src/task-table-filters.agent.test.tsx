@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
+import { createAgent } from "@ui-sdk/react/agent";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
@@ -88,4 +89,18 @@ test("abre com os filtros do link e ignora valores inválidos", async () => {
   await waitFor(() => expect(table.getAllByRole("link").map((l) => l.textContent)).toEqual(["claude falhou"]));
   const statuses = within(screen.getByRole("group", { name: "Filtrar por estado" }));
   expect(statuses.getByRole("button", { name: "Falhou" }).getAttribute("aria-pressed")).toBe("true");
+});
+
+test("Quem pediu recorta a lista, e a tarefa sem origem fica em Não se sabe", async () => {
+  const router = setup();
+  vi.mocked(api.tasks).mockResolvedValue([t("aaaaaaaa-1", "meu", { origin: "user" }), t("bbbbbbbb-1", "do agendamento", { origin: "automation" }), t("cccccccc-1", "antiga", {})]);
+  const table = within(await screen.findByRole("table", { name: "Todas as tarefas" }));
+  const visible = () => table.getAllByRole("link").map((l) => l.textContent);
+  await waitFor(() => expect(visible()).toHaveLength(3));
+  for (const [label, origin, left] of [["Automações", "automation", "do agendamento"], ["Não se sabe", "unknown", "antiga"]] as const) {
+    const act = await createAgent().act({ steps: [{ ref: "Quem pediu", action: "setValue", args: [label] }] });
+    expect(act.ok, act.error?.message).toBe(true);
+    await waitFor(() => expect(visible()).toEqual([left]));
+    expect(router.state.location.search).toMatchObject({ origin });
+  }
 });

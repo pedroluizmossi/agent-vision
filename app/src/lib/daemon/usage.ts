@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, type UsageSource } from "@/api";
+import type { Origin } from "@/lib/origin";
 import { awaitsComposition } from "@/lib/usage-context";
 import { keys } from "./cache";
 
@@ -25,20 +26,20 @@ export function useCostliestTasks(days: number, limit: number, enabled = true) {
 }
 
 /** As tarefas cujo contexto mais cresce. `from`: o começo do período; `project`: o recorte da barra de projetos. */
-export function useContextTasks(from: string, project: string | undefined, limit: number, enabled: boolean) {
+export function useContextTasks(from: string, project: string | undefined, limit: number, enabled: boolean, origin?: Origin) {
   return useQuery({
-    queryKey: ["usage-context", "tasks", from, project ?? null, limit],
-    queryFn: () => api.contextHistory({ from, project, limit }),
+    queryKey: ["usage-context", "tasks", from, project ?? null, limit, origin],
+    queryFn: () => api.contextHistory({ from, project, limit, origin }),
     placeholderData: (previous) => previous,
     enabled,
   });
 }
 
 /** O contexto de cada turno de uma tarefa no período. */
-export function useContextTurns(task: string, from: string) {
+export function useContextTurns(task: string, from: string, origin?: Origin) {
   return useQuery({
-    queryKey: ["usage-context", "turns", task, from],
-    queryFn: () => api.contextHistory({ from, task }),
+    queryKey: ["usage-context", "turns", task, from, origin],
+    queryFn: () => api.contextHistory({ from, task, origin }),
   });
 }
 
@@ -58,10 +59,10 @@ export function useConversationContext(task: string, enabled: boolean, informs: 
   });
 }
 
-export function useUsage(days: number, source: UsageSource = "tasks") {
+export function useUsage(days: number, source: UsageSource = "tasks", origin?: Origin) {
   return useQuery({
-    queryKey: keys.usage(days, source),
-    queryFn: () => (source === "tasks" ? api.usage(days) : api.usage(days, source)),
+    queryKey: keys.usage(days, source, origin),
+    queryFn: () => api.usage(days, source, origin),
     placeholderData: (previous) => previous,
   });
 }

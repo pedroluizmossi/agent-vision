@@ -4,7 +4,8 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { BotIcon, FileCheckIcon, LockIcon, MoonIcon, SendIcon, WrenchIcon } from "lucide-react";
 import { Avatar, AvatarFallback } from "@ui-sdk/react/avatar";
-import type { AgentNote, AgentToolCall } from "@/lib/agent-messages";
+import type { AgentToolCall } from "@/lib/agent-messages";
+import type { PartOf } from "@/lib/message";
 import { subagentsOf } from "@/lib/cli-subagents";
 import { openedNames, openedSessions } from "@/lib/subagents";
 import { SubagentButton, useSubagentScope } from "@/components/SubagentScope";
@@ -41,15 +42,15 @@ export function AgentAvatar({ name }: { name: string }) {
 }
 
 /** Mensagem de outro agent recebida nesta conversa, ou o aviso de que um teammate ficou ocioso. */
-export function AgentNoteView({ note, agentLink }: { note: AgentNote; agentLink?: AgentLink }) {
+export function AgentNoteView({ note, agentLink }: { note: PartOf<"agent_note">; agentLink?: AgentLink }) {
   const { t } = useTranslation();
-  if (note.kind === "idle") {
+  if (note.idle) {
     return (
-      <p className="text-muted-fg flex items-center gap-2 text-xs" title={note.summary ?? undefined}>
+      <p className="text-muted-fg flex items-center gap-2 text-xs" title={note.body || undefined}>
         <MoonIcon aria-hidden className="size-3.5 shrink-0" />
         <span>
           <AgentName name={note.from} agentLink={agentLink} /> {t("transcript.agent.idle")}
-          {note.summary && <span className="opacity-80"> · {note.summary}</span>}
+          {note.body && <span className="opacity-80"> · {note.body}</span>}
         </span>
       </p>
     );

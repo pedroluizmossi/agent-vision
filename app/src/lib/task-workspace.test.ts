@@ -10,7 +10,7 @@ import {
   type Workspace,
 } from "./task-workspace";
 
-const base: Workspace = { filesOpen: true, message: "", tab: "changed", files: [], active: null };
+const base: Workspace = { filesOpen: true, message: "", parts: [], tab: "changed", files: [], active: null };
 const item = (touched: number, extra: Partial<Workspace> = {}): StoredWorkspace => ({ ...base, ...extra, touched });
 
 afterEach(() => {

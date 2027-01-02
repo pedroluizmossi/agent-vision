@@ -11,7 +11,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import type { WorkflowRun, WorkflowRunDetail as Detail, WorkflowStepRun } from "@/api";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { ReviewFormCard } from "@/components/ReviewFormCard";
-import { UserAttachments } from "@/components/transcript/UserMessage";
+import { UserAttachments } from "@/components/transcript/UserAttachments";
 import { ConfirmCard } from "@/components/workflows/ConfirmCard";
 import { RunWorkflowDialog } from "@/components/workflows/RunWorkflowDialog";
 import { StepOutput } from "@/components/workflows/StepOutput";

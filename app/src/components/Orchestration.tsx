@@ -1,3 +1,4 @@
+import { taskName } from "@/lib/task-name";
 import { useEffect, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -411,7 +412,7 @@ export function Orchestration() {
                   className="bg-surface border-line hover:border-primary flex flex-col gap-1.5 rounded-xl border p-3 no-underline transition-colors"
                 >
                   <strong className="text-fg line-clamp-2 text-xs leading-snug font-semibold">
-                    {chat.title || chat.prompt.split("\n")[0]}
+                    {taskName(chat)}
                   </strong>
                   <div className="flex items-center justify-between gap-2 text-[11px]">
                     <span className={phase === "preparing" ? "text-running" : "text-waiting"}>{t(`orch.phase.${phase}`)}</span>

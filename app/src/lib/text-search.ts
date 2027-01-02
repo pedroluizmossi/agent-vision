@@ -1,5 +1,6 @@
 import type { Task } from "@/api";
 import { normalizedPrompt, normalizePrompt } from "@/lib/duplicate-prompt";
+import { citedNames } from "@/lib/message";
 
 /**
  * A busca das listas que já estão no app: todas as palavras, em qualquer ordem, sem diferenciar maiúsculas nem acentos, como na
@@ -22,6 +23,7 @@ export function taskMatcher(query: string): (task: Task, ...texts: string[]) => 
   return (task, ...texts) => {
     if (task.id.startsWith(id)) return true;
     const text = normalizePrompt(texts.join("\n"));
-    return words.every((word) => text.includes(word) || normalizedPrompt(task).includes(word));
+    const cited = normalizePrompt(citedNames(task.parts));
+    return words.every((word) => text.includes(word) || normalizedPrompt(task).includes(word) || cited.includes(word));
   };
 }

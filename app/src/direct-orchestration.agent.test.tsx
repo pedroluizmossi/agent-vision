@@ -92,8 +92,10 @@ test("planejar abre uma orquestração só, no projeto, sem o assistente", async
   const sent = submit.mock.calls[0]![0];
   expect(sent).toMatchObject({ cwd: project.path, chat: true, isolated: true, meta: { "orchestration.role": "direct" } });
   expect(sent.meta).not.toHaveProperty("assistant.role");
-  expect(sent.prompt).toMatch(/^Integrar a loja[\s\S]+plan_propose/);
-  expect(sent.prompt).not.toContain("task_delegate");
+  // As regras vão à parte do que foi escrito.
+  expect(sent.prompt).toBe("Integrar a loja");
+  expect(sent.parts).toMatchObject([{ type: "plan", text: expect.stringContaining("plan_propose") }]);
+  expect(JSON.stringify(sent.parts)).not.toContain("task_delegate");
   expect(assistant).not.toHaveBeenCalled();
 });
 

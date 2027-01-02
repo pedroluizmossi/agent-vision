@@ -8,6 +8,7 @@ import { api, type UsageHistoryScope, type UsageRecalculated } from "@/api";
 import { saveCsv } from "@/lib/usage-csv";
 import { count, dateTime, money } from "@/lib/format";
 import { trackStartedJob, waitForJob } from "@/lib/jobs";
+import type { Origin } from "@/lib/origin";
 import { useUsageHistorySummary } from "@/lib/usage-history";
 
 /** `null` é "sem valor medido", diferente de zero. */
@@ -15,14 +16,14 @@ function optionalMoney(usd: number | null): string {
   return usd === null ? "—" : money(usd);
 }
 
-export function UsageHistoryActions({ source, days }: { source: UsageHistoryScope["source"]; days: number }) {
+export function UsageHistoryActions({ source, days, origin }: { source: UsageHistoryScope["source"]; days: number; origin?: Origin }) {
   const { t } = useTranslation();
   const query = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ kind: "cleared" | "error" } | { kind: "recalculated"; result: UsageRecalculated } | null>(null);
   const [scope, setScope] = useState<UsageHistoryScope | null>(null);
   const [confirmRecalc, setConfirmRecalc] = useState(false);
-  const { query: history, range } = useUsageHistorySummary(source, days);
+  const { query: history, range } = useUsageHistorySummary(source, days, origin);
   const deliveries = history.data?.deliveries;
   const partial = history.data?.coverage.some((coverage) => coverage.partial > 0 || coverage.undated > 0);
   const covered = history.data?.coverage.some((coverage) => coverage.measured > 0);
@@ -136,7 +137,8 @@ export function UsageHistoryActions({ source, days }: { source: UsageHistoryScop
         else {
           setScope(null);
           if (details.returnValue === "confirm" && scope) void perform(async () => {
-            await api.purgeUsageHistory(scope);
+            // A limpeza é do período inteiro, de quem quer que tenha pedido, como a pergunta diz.
+            await api.purgeUsageHistory({ source: scope.source, from: scope.from, to: scope.to });
             await query.invalidateQueries();
             setStatus({ kind: "cleared" });
           });

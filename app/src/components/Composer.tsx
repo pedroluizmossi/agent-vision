@@ -28,7 +28,8 @@ import { useContextDraft } from "./ContextChips";
 import { VoiceInput } from "./VoiceInput";
 import { PluginComposerChips, PluginComposerToolbar } from "./PluginSurfaces";
 import { DueCommands, useDueCommands } from "./CommandResults";
-import { refreshTaskCommands, splitCommandResults } from "@/lib/command-results";
+import { refreshTaskCommands } from "@/lib/command-results";
+import type { QueuedMessage } from "@/bindings/core";
 import type { BotContinuation } from "./BotRequestCards";
 import { MODE_EVENT, STOP_EVENT } from "@/lib/app-actions";
 import { planOf, visiblePlan } from "@/lib/plan";
@@ -62,8 +63,8 @@ import { SuggestedTasks } from "./SuggestedTasks";
 import { WrapUpCard } from "./WrapUpCard";
 import { returnToDraft, useTaskDraft, useTaskWorkspaceUpdate } from "@/lib/task-workspace";
 import { catalogName } from "@/lib/model-variants";
-import { isIgnoredNote, ownText, returnedText } from "@/lib/own-text";
-import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, rewoundMessage, type LastRequest, type Resend, type TurnOptions } from "@/lib/task-chat";
+import { fromUser, messageSummary, type PastPrompt, readMessage, sameParts } from "@/lib/message";
+import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, rewoundMessage, type LastRequest, type SendExtra, type TurnOptions } from "@/lib/task-chat";
 import { handoffBlock, handoffOf, openHandoff } from "@/lib/handoff";
 import { registerComposeFiles } from "@/lib/mcp-apps";
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
@@ -108,10 +109,10 @@ export function Composer({
   startup: Startup | null;
   /** O que o turno faz agora (`useTurnLine`), na linha acima do campo. */
   line: TurnStatus | null;
-  history: string[];
+  history: PastPrompt[];
   lastRequest: LastRequest | null;
   closed: boolean;
-  onSend: (text: string, attachments: Attachment[], options: TurnOptions, question?: number, resend?: Resend) => Promise<unknown>;
+  onSend: (text: string, attachments: Attachment[], options: TurnOptions, extra?: SendExtra) => Promise<unknown>;
   /** A conversa: dela sai o pedido de permissão aberto, que fica no lugar do campo. */
   messages?: ReadonlyArray<UIMessage>;
   /**
@@ -127,7 +128,7 @@ export function Composer({
   const running = !isIdle(task.status);
   const { messageDuringTurn, companion, voiceInput } = useUserSettings();
   const enters = messageDuringTurn === "enter";
-  const { text, setText } = useTaskDraft(task);
+  const { text, setText, parts } = useTaskDraft(task);
   const scope = taskDraftScope(task.id);
   const events = useTaskEvents(task.id).data;
   const helpers = useSubagentScope()?.rows.filter((row) => row.status === "running").length ?? 0;
@@ -160,9 +161,10 @@ export function Composer({
     const current = textRef.current;
     setText(current.trim() ? `${current.trimEnd()}\n\n${extra}` : extra);
   };
-  // Uma mensagem que sai da fila volta sem a linha da tela, que o rascunho guarda para o reenvio.
   const updateDraft = useTaskWorkspaceUpdate(task);
-  const takeBack = (sent: string) => updateDraft((state) => returnToDraft(state, sent, "after"));
+  /** As mensagens que saíram da fila voltam ao campo. O resultado dos comandos não: o daemon já o devolveu aos pendentes. */
+  const takeBack = (items: QueuedMessage[]) => updateDraft((state) => items.reduce((draft, { text, parts }) =>
+    returnToDraft(draft, { text, parts: parts?.filter((part) => part.type !== "commands") }, "after"), state));
   const stopper = useStop(task, takeBack);
   const formRef = useRef<HTMLFormElement>(null);
   const stopRef = useRef(stopper.stop);
@@ -187,7 +189,6 @@ export function Composer({
   const addFiles = useRef(draft.addFiles);
   addFiles.current = draft.addFiles;
   useEffect(() => (blocked ? undefined : registerComposeFiles(task.id, (files) => addFiles.current(files))), [task.id, blocked]);
-  const keys = useHistoryKeys(history, text, setText);
   const project = projectOf(task.origin_dir ?? task.cwd, useProjects().data ?? []);
   // Só uma conversa do usuário roda os comandos do agent-vision; os da CLI vêm do último turno.
   const ours = useChatCommands(task.id, !blocked && !task.parent_id).data;
@@ -217,7 +218,8 @@ export function Composer({
   const toAssistant = isAssistantConversation(task) ? null : assistantMention(text);
   // Bot, assistente e comando da CLI têm outro destino: não respondem a pergunta.
   const answering = blocked || mentioned || toAssistant != null || isCommand(text) ? undefined : target;
-  const context = useContextDraft(project?.id, task.id, scope);
+  const context = useContextDraft({ projectId: project?.id, taskId: task.id, store: parts });
+  const keys = useHistoryKeys(history, text, setText, context.recall);
 
   // O resultado dos comandos que o usuário executou pela conversa: o daemon o junta à próxima mensagem.
   const due = useDueCommands(task.id);
@@ -232,7 +234,7 @@ export function Composer({
   const handoff = others ? { run: () => openHandoff(handoffOf(task)), blocked: moveBlock && t(`session.handoffBlocked.${moveBlock}`) } : undefined;
   // Rodando, só o esforço muda, e a partir do que a fila já pediu.
   const turnBase = { ...task, effort: running ? queuedEffort(task) : task.effort, effortUsed: task.effort ? null : task.effort_used };
-  const canSubmit = !blocked && !sending && !draft.uploading && (text.trim() !== "" || draft.ready.length > 0 || (due.length > 0 && !answering));
+  const canSubmit = !blocked && !sending && !context.over && !draft.uploading && (text.trim() !== "" || draft.ready.length > 0 || context.hasItems || (due.length > 0 && !answering));
   const warm = useWarmOnTyping(task, !blocked);
   const accounts = useClaudeAccounts(task.agent === "claude_code").data?.accounts;
   // A troca de modelo que relê a conversa sem cache espera a confirmação aqui (ADR 0028, fase 3).
@@ -250,11 +252,11 @@ export function Composer({
   /** Devolve ao campo o que não foi, antes do que foi digitado enquanto o envio corria. */
   const giveBack = (value: string, images = 0) => setText([value, shiftImageMarks(textRef.current, images)].filter((part) => part.trim()).join("\n\n"));
 
-  const deliver = async (value: string, attachments: Attachment[], turn: TurnOptions, restore: () => void, withContext = false, question?: number, resend?: Resend) => {
+  const deliver = async (value: string, attachments: Attachment[], turn: TurnOptions, restore: () => void, extra: SendExtra = {}, withContext = false) => {
     setSending(true);
     setError(null);
     try {
-      await onSend(withContext ? await context.resolve(value) : value, attachments, turn, question, resend);
+      await onSend(value, attachments, turn, withContext ? { ...extra, parts: await context.resolve() } : extra);
       if (withContext) context.clear();
       return true;
     } catch (e) {
@@ -280,7 +282,8 @@ export function Composer({
     setError(null);
     clearOnSend();
     try {
-      await api.askAssistant(task.id, prompt);
+      await api.askAssistant(task.id, prompt, await context.resolve());
+      context.clear();
       toast.success(t("assistant.mention.sent"));
     } catch (e) {
       giveBack(value);
@@ -297,10 +300,12 @@ export function Composer({
     clearOnSend();
     const continueId = continuing?.botId === botId ? continuing.id : undefined;
     try {
+      const parts = await context.resolve();
       await runBot.mutateAsync({
         botId,
-        input: { prompt, source: "manual", parent_id: task.id, context: botContext, continue_id: continueId },
+        input: { prompt, ...(parts.length && { parts }), source: "manual", parent_id: task.id, context: botContext, continue_id: continueId },
       });
+      context.clear();
       setContinuing(null);
     } catch (e) {
       giveBack(value);
@@ -315,10 +320,6 @@ export function Composer({
     const value = text.trim();
     const asked = bots ? botMention(value, bots) : null;
     if (asked) {
-      if (context.hasItems) {
-        setError(t("context.bot"));
-        return;
-      }
       if (draft.ready.length > 0) {
         setError(t("bots.mention.noAttachments"));
         return;
@@ -329,7 +330,7 @@ export function Composer({
     // Um bot com esse nome vem antes: foi o usuário que o chamou assim.
     if (toAssistant != null) {
       if (!toAssistant) return setError(t("assistant.mention.empty"));
-      if (context.hasItems || draft.ready.length > 0) return setError(t("assistant.mention.textOnly"));
+      if (draft.ready.length > 0) return setError(t("assistant.mention.noAttachments"));
       void askAssistant(toAssistant, value);
       return;
     }
@@ -339,11 +340,12 @@ export function Composer({
     clearOnSend();
     // De volta ao campo e sem edição, a mensagem do assistente ou do bot continua dele; mudada, passa a ser do usuário.
     const back = rewoundMessage(events);
-    const same = back && !answering && !ready.length && !context.hasItems && back.text.trim() === value ? back : null;
+    const held = context.items.flatMap((item) => (item.kind === "part" ? item.part : []));
+    const same = back && !answering && !ready.length && back.text.trim() === value && held.length === context.items.length && sameParts(held, back.parts) ? back : null;
     void deliver(same?.text ?? value, ready, turn, () => {
       giveBack(value, imagesOf(kept).length);
       draft.restore(kept);
-    }, context.hasItems, answering?.number, same?.resend).then((sent) => {
+    }, { question: answering?.number, resend: same?.resend }, context.hasItems).then((sent) => {
       if (sent) setOptions(running ? ({ effort: _, ...rest }) => rest : NO_OPTIONS);
     });
   };
@@ -424,7 +426,7 @@ export function Composer({
           <div>
             <Button
               className="text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 text-xs shadow-none"
-              onClick={() => void deliver(lastRequest.text, lastRequest.attachments, changedOptions(turnBase, options), () => {}, false, undefined, lastRequest.resend)
+              onClick={() => void deliver(lastRequest.text, lastRequest.attachments, changedOptions(turnBase, options), () => {}, { parts: lastRequest.parts, resend: lastRequest.resend })
                 .then((sent) => { if (sent) setOptions(NO_OPTIONS); })} disabled={sending}
             >
               <RotateCcwIcon aria-hidden className="size-3.5" /> {t("task.composer.retry")}
@@ -572,7 +574,7 @@ export function useActiveSubtasks(task: Task): boolean {
   return tree.some((other) => other.id !== task.id && !isSettled(other.status) && isBelow(tree, other, task.id));
 }
 
-function useStop(task: Task, takeBack: (text: string) => void) {
+function useStop(task: Task, takeBack: (items: QueuedMessage[]) => void) {
   const { t } = useTranslation();
   const cancel = useCancelTask();
   const unqueue = useUnqueueMessage();
@@ -582,15 +584,16 @@ function useStop(task: Task, takeBack: (text: string) => void) {
     if (busy || !can || isIdle(task.status)) return;
     setBusy(true);
     try {
-      // A do assistente ou de um bot fica na fila, parada: no campo, ela viraria texto do usuário.
-      const back = (task.queue ?? []).filter((item) => !item.attachments?.length && !item.author);
+      // A que não é do usuário (do assistente, de um bot, de um plugin, um aviso) fica na fila, parada: no campo, ela viraria texto
+      // dele. A resposta a uma pergunta só volta sozinha: junto de outra mensagem, não daria para dizer o que respondeu o quê.
+      const own = (task.queue ?? []).filter((item) => !item.attachments?.length && fromUser(readMessage(item)));
+      const back = own.length > 1 ? own.filter((item) => !readMessage(item).answer) : own;
       if (back.length) {
         // Só volta para a caixa o que de fato saiu da fila: o que o daemon recusou seguiria na fila e seria
         // enviado duas vezes.
         const results = await Promise.allSettled(back.map((item) => unqueue.mutateAsync({ id: task.id, item: item.id })));
         const removed = back.filter((_, i) => results[i].status === "fulfilled");
-        const joined = returnedText(removed.map((item) => item.text));
-        if (joined) takeBack(joined);
+        if (removed.length) takeBack(removed);
         const refused = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
         if (refused) toast.error(t("task.queue.error"), { description: refused.reason instanceof Error ? refused.reason.message : String(refused.reason) });
       }
@@ -670,7 +673,7 @@ function ConversationLine({ task, messages, folder, autonomy, onAutonomy, model 
  * Mensagens esperando o turno acabar, numa faixa acima do campo: **Editar** traz o texto de volta para a caixa (e
  * tira da fila), o X só tira. Mensagem com anexo não volta para o campo, porque o anexo não cabe nele.
  */
-function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => void }) {
+function QueueList({ task, onEdit }: { task: Task; onEdit: (items: QueuedMessage[]) => void }) {
   const { t } = useTranslation();
   const unqueue = useUnqueueMessage();
   const act = useQueueAction();
@@ -687,52 +690,57 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
       {/* A fila pode ter mudado no daemon (mensagem já enviada): a recusa aparece em vez de sumir. */}
       <ol ref={flip} className="flex max-h-44 flex-col gap-1 overflow-y-auto overscroll-y-contain">
         {queue.map((item, i) => (
-          <li key={item.id} data-flip-id={item.id} className="bg-muted flex items-center gap-2 rounded-md px-3 py-1.5 text-sm">
-            <QueuedText text={item.text} />
-            {item.author
-              ? <span className="text-muted-fg shrink-0 text-xs">{[item.author.name, item.author.approved && t("transcript.author.approved")].filter(Boolean).join(", ")}</span>
-              : item.from && <span className="text-muted-fg shrink-0 text-xs">{t("transcript.fromParent")}</span>}
-            {item.at_turn_end && task.status === "running" && (
-              <span role="status" className="text-muted-fg shrink-0 text-xs" title={t("task.queue.atTurnEndHint", { agent: AGENT_LABEL[task.agent] })}>
-                {t("task.queue.atTurnEnd")}
-              </span>
-            )}
-            {item.enter_turn && !item.at_turn_end && task.status === "running" && (
-              <span role="status" className="text-muted-fg shrink-0 text-xs">{t("task.queue.enters")}</span>
-            )}
-            {item.effort !== undefined && (
-              <span className="text-muted-fg shrink-0 text-xs">
-                {t("task.queue.effort", { effort: item.effort ? t(`delegate.effort.${item.effort}`, { defaultValue: item.effort }) : t("task.composer.defaultModelShort") })}
-              </span>
-            )}
-            {!!item.attachments?.length && (
-              <span className="text-muted-fg shrink-0 text-xs">{t("task.queue.attachments", { count: item.attachments.length })}</span>
-            )}
-            <QueueButton label={t("task.queue.sendNow")} disabled={busy} onClick={() => act.mutate({ id: task.id, item: item.id }, { onError: failed })}>
-              <SendHorizontalIcon aria-hidden className="size-3.5" />
-            </QueueButton>
-            {queue.length > 1 && (
-              <>
-                <QueueButton label={t("task.queue.up")} disabled={busy || i === 0} onClick={() => act.mutate({ id: task.id, item: item.id, to: i - 1 }, { onError: failed })}>
-                  <ArrowUpIcon aria-hidden className="size-3.5" />
-                </QueueButton>
-                <QueueButton label={t("task.queue.down")} disabled={busy || i === queue.length - 1} onClick={() => act.mutate({ id: task.id, item: item.id, to: i + 1 }, { onError: failed })}>
-                  <ArrowDownIcon aria-hidden className="size-3.5" />
-                </QueueButton>
-              </>
-            )}
-            {!item.attachments?.length && !isIgnoredNote(item.text) && (
-              <QueueButton
-                label={t("task.queue.edit")}
-                disabled={busy}
-                onClick={() => unqueue.mutateAsync({ id: task.id, item: item.id }).then(() => onEdit(returnedText([item.text])), failed)}
-              >
-                <PencilIcon aria-hidden className="size-3.5" />
+          <li key={item.id} data-flip-id={item.id} className="bg-muted flex flex-wrap items-center gap-x-2 rounded-md px-3 py-1.5 text-sm">
+            {/* Sem largura para tudo, os botões e o que acompanha a mensagem descem, e o texto fica com a linha dele. */}
+            <div className="flex min-w-[min(100%,14rem)] flex-1 flex-wrap items-center gap-x-2">
+              <QueuedText item={item} />
+              {item.author
+                ? <span className="text-muted-fg max-w-full truncate text-xs">{[item.author.name, item.author.approved && t("transcript.author.approved")].filter(Boolean).join(", ")}</span>
+                : item.from && <span className="text-muted-fg max-w-full truncate text-xs">{t("transcript.fromParent")}</span>}
+              {item.at_turn_end && task.status === "running" && (
+                <span role="status" className="text-muted-fg max-w-full truncate text-xs" title={t("task.queue.atTurnEndHint", { agent: AGENT_LABEL[task.agent] })}>
+                  {t("task.queue.atTurnEnd")}
+                </span>
+              )}
+              {item.enter_turn && !item.at_turn_end && task.status === "running" && (
+                <span role="status" className="text-muted-fg max-w-full truncate text-xs">{t("task.queue.enters")}</span>
+              )}
+              {item.effort !== undefined && (
+                <span className="text-muted-fg max-w-full truncate text-xs">
+                  {t("task.queue.effort", { effort: item.effort ? t(`delegate.effort.${item.effort}`, { defaultValue: item.effort }) : t("task.composer.defaultModelShort") })}
+                </span>
+              )}
+              {!!item.attachments?.length && (
+                <span className="text-muted-fg max-w-full truncate text-xs">{t("task.queue.attachments", { count: item.attachments.length })}</span>
+              )}
+            </div>
+            <div className="ms-auto flex shrink-0 items-center gap-2">
+              <QueueButton label={t("task.queue.sendNow")} disabled={busy} onClick={() => act.mutate({ id: task.id, item: item.id }, { onError: failed })}>
+                <SendHorizontalIcon aria-hidden className="size-3.5" />
               </QueueButton>
-            )}
-            <QueueButton label={t("task.queue.remove")} disabled={busy} onClick={() => unqueue.mutate({ id: task.id, item: item.id }, { onError: failed })}>
-              <XIcon aria-hidden className="size-3.5" />
-            </QueueButton>
+              {queue.length > 1 && (
+                <>
+                  <QueueButton label={t("task.queue.up")} disabled={busy || i === 0} onClick={() => act.mutate({ id: task.id, item: item.id, to: i - 1 }, { onError: failed })}>
+                    <ArrowUpIcon aria-hidden className="size-3.5" />
+                  </QueueButton>
+                  <QueueButton label={t("task.queue.down")} disabled={busy || i === queue.length - 1} onClick={() => act.mutate({ id: task.id, item: item.id, to: i + 1 }, { onError: failed })}>
+                    <ArrowDownIcon aria-hidden className="size-3.5" />
+                  </QueueButton>
+                </>
+              )}
+              {!item.attachments?.length && !readMessage(item).notice && (
+                <QueueButton
+                  label={t("task.queue.edit")}
+                  disabled={busy}
+                  onClick={() => unqueue.mutateAsync({ id: task.id, item: item.id }).then(() => onEdit([item]), failed)}
+                >
+                  <PencilIcon aria-hidden className="size-3.5" />
+                </QueueButton>
+              )}
+              <QueueButton label={t("task.queue.remove")} disabled={busy} onClick={() => unqueue.mutate({ id: task.id, item: item.id }, { onError: failed })}>
+                <XIcon aria-hidden className="size-3.5" />
+              </QueueButton>
+            </div>
           </li>
         ))}
       </ol>
@@ -740,17 +748,19 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
   );
 }
 
-/** O texto na fila, com o resultado dos comandos que vai junto dito em poucas palavras. */
-function QueuedText({ text: whole }: { text: string }) {
+/** O texto na fila, com o que vai junto dito em poucas palavras. */
+function QueuedText({ item }: { item: QueuedMessage }) {
   const { t } = useTranslation();
-  const { results } = splitCommandResults(whole);
-  const text = ownText(whole);
-  // Sem isto, o aviso ao agent pareceria a própria pergunta.
-  const ignored = isIgnoredNote(whole);
+  const { notice, cards } = readMessage(item);
+  const text = messageSummary(item);
+  const commands = cards.filter((part) => part.type === "commands").length;
+  const others = cards.length - commands;
   return (
     <>
-      <span className="min-w-0 flex-1 truncate" title={text}>{ignored && <span className="font-medium">{t("conversationNav.note.ignored")}: </span>}{text || results.map((r) => r.command.trim()).join(", ")}</span>
-      {results.length > 0 && <span className="text-muted-fg shrink-0 text-xs">{t("commandResults.queued", { count: results.length })}</span>}
+      <span className="min-w-[min(100%,12rem)] flex-1 truncate" title={text}>{/* Sem isto, o aviso ao agent pareceria a própria pergunta. */}
+        {notice && <span className="font-medium">{t(`conversationNav.note.${notice.kind}`)}: </span>}{text}</span>
+      {commands > 0 && <span className="text-muted-fg max-w-full truncate text-xs">{t("commandResults.queued", { count: commands })}</span>}
+      {others > 0 && <span className="text-muted-fg max-w-full truncate text-xs">{t("part.queued", { count: others })}</span>}
     </>
   );
 }

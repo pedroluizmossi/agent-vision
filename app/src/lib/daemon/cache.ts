@@ -1,3 +1,4 @@
+import type { Origin } from "@/lib/origin";
 import { QueryCache, QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { ApiError, type IntegrationProvider, type Task, type UsageSource } from "@/api";
 import { BOTS_KEY } from "@/lib/bot-links";
@@ -45,7 +46,7 @@ export const keys = {
   problems: ["problems"] as const,
   /** A conferência de verdade, que abre as CLIs: ao abrir a tela e ao pedir. */
   problemsCheck: ["problems-check"] as const,
-  usage: (days: number, source: UsageSource = "tasks") => ["usage", days, source] as const,
+  usage: (days: number, source: UsageSource = "tasks", origin?: Origin) => ["usage", days, source, origin] as const,
   projects: ["projects"] as const,
   sessionFolders: ["session-folders"] as const,
   repoStatus: ["repo-status"] as const,

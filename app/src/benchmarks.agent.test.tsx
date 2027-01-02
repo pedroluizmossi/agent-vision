@@ -224,6 +224,7 @@ test("recalcular histórico pede confirmação antes de chamar o daemon e mostra
       accepted_work_items: 0, accepted_spent_usd: null, accepted_api_equivalent_usd: null,
       accepted_without_usage: 0, accepted_unpriced_observations: 0,
     },
+    by_origin: [],
   });
   const recalc = vi.spyOn(api, "recalculateUsageHistory").mockResolvedValue(finishedJob("usage.recalculate", {
     updated: 12,

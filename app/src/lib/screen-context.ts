@@ -2,6 +2,7 @@
 import { useTranslation } from "react-i18next";
 import { useParams, useRouterState } from "@tanstack/react-router";
 import { useProjects, useTask } from "@/lib/daemon";
+import type { PartOf } from "@/lib/message";
 import { taskName } from "@/lib/task-name";
 
 /** As telas que a mensagem cita pelo nome, pelo começo do caminho. */
@@ -16,13 +17,7 @@ export const screenAt = (path: string): keyof typeof SCREENS | null => {
   return Object.hasOwn(SCREENS, base) ? base as keyof typeof SCREENS : null;
 };
 
-export interface ScreenContext {
-  kind: "screen" | "task" | "project";
-  /** O nome que o usuário vê. */
-  label: string;
-  /** A linha que vai no fim da mensagem. */
-  line: string;
-}
+export type ScreenContext = PartOf<"screen">;
 
 /** Um título vem de quem escreveu a tarefa: não pode fechar a marca nem abrir outra linha. */
 const plain = (text: string) => text.replace(/[\[\]"“”\s]+/g, " ").trim().slice(0, 80);
@@ -37,13 +32,13 @@ export function useScreenContext(exclude?: string | null): ScreenContext | null 
   if (params.taskId) {
     if (params.taskId === exclude || !task) return null;
     const label = plain(taskName(task));
-    return { kind: "task", label, line: t("help.screen.task", { label, id: task.id }) };
+    return { type: "screen", kind: "task", label, target: task.id, line: t("help.screen.task", { label, id: task.id }) };
   }
   if (project) {
     const label = plain(project.name);
-    return { kind: "project", label, line: t("help.screen.project", { label, id: project.id }) };
+    return { type: "screen", kind: "project", label, target: project.id, line: t("help.screen.project", { label, id: project.id }) };
   }
   const at = screenAt(path);
   const title = at && SCREENS[at];
-  return title ? { kind: "screen", label: t(title), line: t("help.screen.page", { label: t(title), path }) } : null;
+  return title ? { type: "screen", kind: "screen", label: t(title), target: path, line: t("help.screen.page", { label: t(title), path }) } : null;
 }

@@ -29,3 +29,8 @@ export function shiftImageMarks(text: string, by: number): string {
 export function stripImageMarks(text: string): string {
   return text.replace(/\[(?:Imagem|Image) \d+\] ?/g, "").trim();
 }
+
+/** O texto sem os marcadores do começo, para um título; se não sobrar nada, fica como veio. */
+export function withoutLeadingMarks(text: string): string {
+  return text.replace(/^(?:\s*\[(?:Imagem|Image) \d+\])+\s*/, "") || text;
+}

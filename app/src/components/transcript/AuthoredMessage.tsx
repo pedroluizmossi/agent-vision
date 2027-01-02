@@ -4,7 +4,7 @@ import type { UIMessage } from "@tanstack/ai";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { MessageAuthor } from "@/bindings/core";
-import { daemonNote } from "@/lib/daemon-notes";
+import type { ReadMessage } from "@/lib/message";
 import { conversationRoute } from "@/lib/chats";
 import { useTask } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
@@ -13,17 +13,16 @@ import { MessageButtons, MessageMenu } from "@/components/PluginSurfaces";
 import { RewindButton } from "@/components/RewindMessage";
 import { TaskFace } from "@/components/TaskFace";
 import { AgentAvatar, AGENT_BUBBLE, AGENT_NAME } from "./AgentMessages";
+import { PartCards } from "./PartCard";
+import { Question } from "./Question";
 import { agentColor, MessageTime } from "./transcript-parts";
 
-export function AuthoredMessage({ message, author, text }: { message: UIMessage; author: MessageAuthor; text: string }) {
+export function AuthoredMessage({ message, author, read: { text, answer, cards } }: { message: UIMessage; author: MessageAuthor; read: ReadMessage }) {
   const { t } = useTranslation();
   // A conversa de origem pode ter sido apagada: sem ela, fica só o nome.
   const origin = useTask(author.task).data;
   const faces = useUserSettings().agentFaces;
   const meta = metadataOf(message);
-  // A resposta que ele levou a uma pergunta do agent: a pergunta fica como citação, como na do usuário.
-  const answer = daemonNote(text);
-  const own = answer?.note === "answer" ? answer.text : text;
   const how = author.approved ? t("transcript.author.approved") : meta?.from ? t("transcript.fromParent") : null;
   return (
     <div className="group flex items-start gap-2" style={agentColor(author.name)} role="group" aria-label={t("transcript.agent.from", { name: author.name })}>
@@ -35,15 +34,11 @@ export function AuthoredMessage({ message, author, text }: { message: UIMessage;
             : <span className={AGENT_NAME}>{author.name}</span>}
           {how && <span className="text-muted-fg">, {how}</span>}
         </span>
-        <MessageMenu text={own}>
-          <div className={AGENT_BUBBLE}>
-            {answer?.question && <blockquote className="border-primary text-muted-fg mb-1.5 border-s-2 ps-2 text-xs wrap-anywhere">{answer.question}</blockquote>}
-            {own}
-          </div>
-        </MessageMenu>
+        {(text || answer) && <MessageMenu text={text}><div className={AGENT_BUBBLE}><Question answer={answer} />{text}</div></MessageMenu>}
+        <PartCards cards={cards} className="max-w-full items-start" />
         <div className="flex items-center gap-2">
           <MessageTime message={message} />
-          <MessageButtons text={own} />
+          {text && <MessageButtons text={text} />}
           {meta?.rewindTo != null && <RewindButton seq={meta.rewindTo} />}
         </div>
       </div>

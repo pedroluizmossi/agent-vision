@@ -757,7 +757,7 @@ const aliases: Record<string, string> = {
   updateNews: "changelog novidades notas versão release what's new",
   updateChannel: "canal channel beta estável stable release atualização teste preview",
   updateNow: "atualizar atualização nova versão upgrade update release",
-  agentHelpers: "avisos avisar sugestão sugerir limite plano renovar continuar próximos passos resumo mcp branch notes suggest limit resume wrap",
+  agentHelpers: "avisos avisar sugestão sugerir limite plano renovar continuar próximos passos resumo mcp branch notes suggest limit resume wrap encurtar referências contexto cheio shorten references context",
   awake: "dormir suspender suspensão hibernar energia bateria tomada tampa sleep suspend battery power inhibit caffeine",
   resourceLimits: "travando lento engasgo ram processador desempenho performance cgroup slow memory limites limits",
   worktreeInclude: "env gitignore ignorados ignored segredos secrets",

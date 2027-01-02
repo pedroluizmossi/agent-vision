@@ -73,7 +73,7 @@ test("a pergunta abre a conversa do assistente, que pede o clique, e leva a tela
   fireEvent.click(panel.getByRole("button", { name: "Perguntar" }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
     agent: "claude_code", preset_id: "preset-assistente", chat: true, cwd: "/dados/assistant", autonomy: "read_only",
-    prompt: "o que falta aqui?\n\n[Tela atual: projeto “pedidos”, id p1]",
+    prompt: "o que falta aqui?", parts: [{ type: "screen", kind: "project", label: "pedidos", target: "p1", line: "[Tela atual: projeto “pedidos”, id p1]" }],
     meta: { "assistant.role": "conversation", "assistant.level": "ask" },
   })));
   // A conversa aberta fica guardada e o painel mostra o chat.
@@ -106,6 +106,7 @@ test("desligada, a tela não vai na mensagem, e a escolha fica guardada", async 
   fireEvent.click(seeing);
   fireEvent.click(panel.getByRole("button", { name: "O que está rodando e o que espera por mim?" }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ prompt: "O que está rodando e o que espera por mim?" })));
+  expect(submit.mock.calls[0]![0]).not.toHaveProperty("parts");
   expect(localStorage.getItem("av.help.screen")).toBe("false");
 });
 
@@ -243,6 +244,8 @@ test("o envio que falhou leva a tela de novo na tentativa seguinte", async () =>
   await waitFor(() => expect(field.value).toBe("e agora?"));
   await press();
   await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
-  expect(send.mock.calls[0]![1]).toContain("[Tela atual:");
-  expect(send.mock.calls[1]![1]).toContain("[Tela atual:");
+  for (const call of send.mock.calls) {
+    expect(call[1]).toBe("e agora?");
+    expect(call[2]?.parts).toMatchObject([{ type: "screen", kind: "screen", target: "/schedules" }]);
+  }
 });

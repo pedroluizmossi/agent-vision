@@ -166,8 +166,7 @@ test("com a preferência, todo comando mostra o terminal", async () => {
 
 test("sem o daemon lembrar, vale o que o agent recebeu na conversa", async () => {
   const told = [{ command: "echo oi\n", cwd: "/p", status: "failed", exit_code: 2, output: "quebrou", truncated: false }];
-  const text = `<command-results>\nIntrodução.\n${JSON.stringify(told)}\n</command-results>`;
-  show([answer, { seq: 2, ts: "2026-12-01T00:01:00Z", type: "user_message", text }]);
+  show([answer, { seq: 2, ts: "2026-12-01T00:01:00Z", type: "user_message", text: "", parts: [{ type: "commands", results: told }] }]);
   await screen.findByRole("button", { name: "Executar" });
   expect(strip()!.textContent).toBe("quebroufalhou com código 2enviado ao agent");
   // Outro bloco executou o mesmo comando, e o daemon ainda o guarda: o resultado é dele.
@@ -178,7 +177,7 @@ test("sem o daemon lembrar, vale o que o agent recebeu na conversa", async () =>
 
 test("o agent repetiu o comando: o resultado fica no bloco que foi executado", async () => {
   const told = [{ command: "echo oi\n", cwd: "/p", status: "succeeded", exit_code: 0, output: "oi", truncated: false }];
-  const sent = { seq: 3, ts: "2026-12-01T00:01:00Z", type: "user_message", text: `<command-results>\nIntrodução.\n${JSON.stringify(told)}\n</command-results>` };
+  const sent = { seq: 3, ts: "2026-12-01T00:01:00Z", type: "user_message", text: "", parts: [{ type: "commands", results: told }] };
   show([answer, { seq: 2, ts: answer.ts, type: "user_message", text: "de novo?" }, { ...answer, seq: 2.5 }, sent]);
   await waitFor(() => expect(screen.getAllByRole("button", { name: "Executar" })).toHaveLength(2));
   const [first, second] = [...document.querySelectorAll('[data-streamdown="code-block"]')];

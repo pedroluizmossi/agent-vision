@@ -1,3 +1,4 @@
+import type { Origin } from "@/lib/origin";
 import { QueryClient, infiniteQueryOptions, queryOptions, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, type Task } from "@/api";
 import { useUserSettings } from "@/lib/settings-context";
@@ -176,11 +177,11 @@ export function useTaskActivity(id: string, enabled: boolean) {
 }
 
 /** Busca de texto no daemon; vazia não consulta. Mantém o resultado anterior enquanto digita. */
-export function useSearch(q: string, project?: string) {
+export function useSearch(q: string, project?: string, origin?: Origin) {
   const text = q.trim();
   return useQuery({
-    queryKey: project ? ["scoped", "search", project, text] : ["search", text],
-    queryFn: ({ signal }) => project ? api.search(text, 50, signal, project) : api.search(text, 50, signal),
+    queryKey: project ? ["scoped", "search", project, text, origin] : ["search", text, origin],
+    queryFn: ({ signal }) => api.search(text, 50, signal, project, origin),
     enabled: text.length > 0,
     staleTime: 5_000,
   });

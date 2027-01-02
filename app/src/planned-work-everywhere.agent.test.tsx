@@ -167,6 +167,7 @@ test("a tela Uso soma o gasto por feature e troca o nível", async () => {
       accepted_work_items: 0, accepted_spent_usd: null, accepted_api_equivalent_usd: null,
       accepted_unpriced_observations: 0, accepted_without_usage: 0,
     },
+    by_origin: [],
     work: [
       { kind: "epic", id: "epic", spent_usd: 5, api_equivalent_usd: null, observations: 2, unpriced_observations: 0 },
       { kind: "feature", id: "feature", spent_usd: 5, api_equivalent_usd: null, observations: 2, unpriced_observations: 0 },

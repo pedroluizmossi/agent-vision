@@ -5,6 +5,7 @@ import type { UIMessage } from "@tanstack/ai";
 import type { Task } from "@/api";
 import { useActionHandler } from "@/lib/actions";
 import { conversationIndex, entryOf, findMessages, findRanges, pendingEntries, type IndexEntry } from "@/lib/conversation-index";
+import { type Origin, ORIGINS } from "@/lib/origin";
 import type { NewPoint } from "@/lib/last-seen";
 import { atEnd, messageAt } from "@/lib/scroll-memory";
 import { useUserSettings } from "@/lib/settings-context";
@@ -49,7 +50,11 @@ export function ConversationNavigator({ task, tree, messages, running, viewport,
   onSubtask: (id: string) => void;
 }) {
   const mode = useUserSettings().conversationIndex;
-  const entries = useMemo(() => conversationIndex(messages, task, tree, running), [messages, task, tree, running]);
+  const all = useMemo(() => conversationIndex(messages, task, tree, running), [messages, task, tree, running]);
+  const [origin, setOrigin] = useState<Origin>();
+  // A escolhida continua na lista mesmo sem nada dela (outra conversa, uma volta): o índice mostra que está vazio.
+  const origins = useMemo(() => ORIGINS.filter((one) => one === origin || all.some((entry) => entry.origin === one)), [all, origin]);
+  const entries = useMemo(() => (origin ? all.filter((entry) => entry.origin === origin) : all), [all, origin]);
   const [reading, setReading] = useReadingMessage(viewport, messages.at(-1)?.id);
   const current = entryOf(entries, reading);
 
@@ -66,7 +71,13 @@ export function ConversationNavigator({ task, tree, messages, running, viewport,
   // --- Busca ---
   const [find, setFind] = useState<{ query: string; focus: number } | null>(null);
   const query = useDeferredValue(find?.query ?? "");
-  const found = useMemo(() => findMessages(messages, query), [messages, query]);
+  // A busca conta só o que o filtro do índice mostra.
+  const searched = useMemo(() => {
+    if (!origin) return messages;
+    const shown = new Set(entries.flatMap((entry) => entry.messages));
+    return messages.filter((message) => shown.has(message.id));
+  }, [messages, entries, origin]);
+  const found = useMemo(() => findMessages(searched, query), [searched, query]);
   const [picked, setPicked] = useState<string>();
   const at = Math.max(0, found.indexOf(picked ?? ""));
   const hit = found[at];
@@ -78,7 +89,7 @@ export function ConversationNavigator({ task, tree, messages, running, viewport,
   const search = (text: string) => {
     setFind((was) => ({ query: text, focus: was?.focus ?? 0 }));
     // Começa pelo que está na tela, como a busca do navegador, e continua no resultado atual enquanto ele servir.
-    const list = findMessages(messages, text);
+    const list = findMessages(searched, text);
     const from = messages.findIndex((message) => message.id === (picked ?? reading));
     const next = list.find((id) => messages.findIndex((message) => message.id === id) >= from) ?? list[0];
     if (next) show(next, text);
@@ -103,7 +114,8 @@ export function ConversationNavigator({ task, tree, messages, running, viewport,
     const next = by > 0 ? requests.find((entry) => position(entry) > here) : requests.findLast((entry) => position(entry) < here);
     if (next) go(next.message);
   };
-  const pending = pendingEntries(entries);
+  // O que espera o usuário não se esconde com o filtro.
+  const pending = pendingEntries(all);
   const [lastPending, setLastPending] = useState<string>();
   const nextPending = () => {
     const next = pending[(pending.findIndex((entry) => entry.key === lastPending) + 1) % pending.length];
@@ -123,16 +135,16 @@ export function ConversationNavigator({ task, tree, messages, running, viewport,
   useActionHandler("conversation.pending", nextPending, () => pending.length > 0, undefined, mine);
 
   // A pergunta em aberto vale sempre; a falha, só quando faz parte do que é novo.
-  const newEntry = entryOf(entries, newFrom?.id);
-  const urgent = pending.findLast((entry) => entry.asking) ?? pending.findLast((entry) => newEntry >= 0 && entries.indexOf(entry) >= newEntry);
+  const newEntry = entryOf(all, newFrom?.id);
+  const urgent = pending.findLast((entry) => entry.asking) ?? pending.findLast((entry) => newEntry >= 0 && all.indexOf(entry) >= newEntry);
 
   return (
     <div className="pointer-events-none absolute inset-0 z-[1]">
       {mode !== "off" && (
         <ConversationIndex viewport={viewport} messages={messages} compact={mode === "compact"} entries={entries} current={current}
-          found={query.trim() ? new Set(found) : null} newFrom={newFrom?.id} onOpen={openEntry} />
+          found={query.trim() ? new Set(found) : null} newFrom={newFrom?.id} onOpen={openEntry} origin={origin} origins={origins} onOrigin={setOrigin} />
       )}
-      {find && <ConversationFind query={find.query} onQuery={search} at={at} total={found.length} onStep={step} onClose={closeFind} focus={find.focus} />}
+      {find && <ConversationFind query={find.query} onQuery={search} at={at} total={found.length} onStep={step} onClose={closeFind} focus={find.focus} origin={origin} />}
       {notice && newFrom && (
         <NewMessagesButton viewport={viewport} messages={messages} point={newFrom} pending={urgent} dismiss={onDismissNotice}
           onSubtask={onSubtask} onReading={setReading} />

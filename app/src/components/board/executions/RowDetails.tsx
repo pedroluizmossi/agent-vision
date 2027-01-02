@@ -1,3 +1,4 @@
+import { taskRequest } from "@/lib/task-name";
 import { panelsAsText } from "@/lib/agent-panel-text";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -31,7 +32,7 @@ export function RowDetails({
   const long = "max-h-48 overflow-y-auto whitespace-pre-wrap break-words";
   return (
     <dl className="border-line bg-muted/40 grid grid-cols-1 gap-x-6 gap-y-2 border-t px-3 py-2 text-xs @2xl:grid-cols-2 @5xl:grid-cols-4">
-      <Field label={t("executions.prompt")} wide><p className={long}>{task.prompt}</p></Field>
+      <Field label={t("executions.prompt")} wide><p className={long}>{taskRequest(task)}</p></Field>
       {task.summary && <Field label={t("executions.summary")} wide><p className={long}>{panelsAsText(task.summary)}</p></Field>}
       <Field label={t("executions.col.agent")}><AgentChip agent={task.agent} /></Field>
       {model && <Field label={t("board.model")}>{model}</Field>}

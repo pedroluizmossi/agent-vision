@@ -2,6 +2,7 @@ import type { AgentKind, Project, Task, TaskStatus } from "@/api";
 import { botIdOf } from "@/lib/bot-origin";
 import { taskCost, type CostDisplay } from "@/lib/cost";
 import i18n from "@/lib/i18n";
+import { type Origin, originOf } from "@/lib/origin";
 import { projectOf } from "@/lib/projects";
 import { taskName } from "@/lib/task-name";
 import { taskMatcher } from "@/lib/text-search";
@@ -80,6 +81,8 @@ export interface TableFilters {
   label?: string;
   /** Aberta por um bot: o id dele, ou `ANY_BOT` para qualquer um (lido da `meta` `bot.id`). */
   bot?: string;
+  /** Quem pediu a tarefa. */
+  origin?: Origin;
   period: TablePeriod;
   text: string;
 }
@@ -89,7 +92,7 @@ export const ANY_BOT = "any";
 export const EMPTY_FILTERS: TableFilters = { status: [], agent: [], period: "all", text: "" };
 
 export function hasFilters(f: TableFilters): boolean {
-  return f.status.length > 0 || f.agent.length > 0 || !!f.model || !!f.project || !!f.label || !!f.bot || f.period !== "all" || f.text.trim() !== "";
+  return f.status.length > 0 || f.agent.length > 0 || !!f.model || !!f.project || !!f.label || !!f.bot || !!f.origin || f.period !== "all" || f.text.trim() !== "";
 }
 
 /** Aplica o recorte inteiro; texto e período seguem `filterTasks`. */
@@ -102,6 +105,7 @@ export function filterTable(tasks: Task[], f: TableFilters, projects: Project[],
     // O modelo escolhido no envio ou, sem ele, o que a CLI usou (o mesmo critério do Uso).
     if (f.model && t.model !== f.model && t.model_used !== f.model) return false;
     if (f.label && !(t.labels ?? []).includes(f.label)) return false;
+    if (f.origin && originOf(t.origin) !== f.origin) return false;
     if (f.bot) {
       const bot = botIdOf(t);
       if (f.bot === ANY_BOT ? !bot : bot !== f.bot) return false;

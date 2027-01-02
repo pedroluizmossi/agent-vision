@@ -33,16 +33,10 @@ export const isDirectOrchestration = (task: Pick<Task, "meta" | "parent_id">) =>
 export const awaitsPlan = (task: Pick<Task, "meta" | "parent_id" | "autonomy">) =>
   isDirectOrchestration(task) && task.autonomy === "read_only";
 
-// Antes da marca persistente só o texto anexado pelo formulário identificava o pedido.
-const previousRequests = [
-  "Proponha um plano isolado para minha aprovação. Divida o objetivo em tarefas com critérios de aceite, delegue em paralelo o que for independente, supervisione as correções e verifique a integração com testes autorizados. Pergunte o que faltar.",
-  "Propose an isolated plan for my approval. Break the goal into tasks with acceptance criteria, delegate independent work in parallel, supervise corrections and verify the integrated result with authorized tests. Ask me about any missing details.",
-];
-
 export function requestsPlan(task: Task) {
   if (isDirectOrchestration(task)) return true;
   return !task.parent_id && isAssistantConversation(task) && (task.meta?.[PLAN_REQUEST] === "1"
-    || previousRequests.some(suffix => task.prompt.trimEnd().endsWith(suffix)));
+    || !!task.parts?.some(part => part.type === "plan"));
 }
 
 /** Os pedidos que propõem um plano ou delegam a execução de um. */

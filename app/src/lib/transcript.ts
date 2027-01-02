@@ -1,5 +1,5 @@
 import type { PanelRefusal } from "./agent-panel";
-import { isDaemonText, ownText } from "./own-text";
+import { fromUser, readMessage, returnable, type PastPrompt } from "./message";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import type {
   CommandDetail,
@@ -18,7 +18,7 @@ import type {
   TurnNote,
   PlanItem,
 } from "@/api";
-import type { ContentSize, MessageAuthor, ToolPatch } from "@/bindings/core";
+import type { ContentSize, MessageAuthor, MessageOrigin, MessagePart as SentPart, ToolPatch } from "@/bindings/core";
 
 /** Um pedido de permissão de ferramenta (ADR 0028): aberto enquanto não tem `decision`. */
 export interface PermissionEntry {
@@ -77,6 +77,12 @@ export interface TurnMetadata {
 export interface TranscriptMetadata {
   turn?: TurnMetadata;
   attachments?: Attachment[];
+  /** O que foi com a mensagem além do texto. Quem lê é `readMessage`. */
+  sent?: SentPart[];
+  /** Quem pediu. Ausente: não se sabe. */
+  origin?: MessageOrigin;
+  /** O plugin que pediu. */
+  plugin?: string;
   /** A tarefa que delegou esta mandou a mensagem no meio do turno (ADR 0094). */
   from?: string;
   /** O assistente ou o bot que a escreveu: `role` segue `user`, porque é um pedido ao agent, mas não é do usuário (ADR 0114). */
@@ -263,8 +269,8 @@ export function createTranscript() {
           role: "user",
           parts: [{ type: "text", content: e.text }],
           createdAt: new Date(e.ts),
-          ...(e.attachments?.length || e.from || e.author || (e.message_id && standing.length)
-            ? { metadata: { ...(e.from && { from: e.from }), ...(e.author && { author: e.author }), ...(e.attachments?.length && { attachments: e.attachments }), ...(e.message_id && standing.length > 0 && { rewindTo: e.seq }) } }
+          ...(e.attachments?.length || e.parts?.length || e.origin || e.from || e.author || (e.message_id && standing.length)
+            ? { metadata: { ...(e.parts?.length && { sent: e.parts }), ...(e.origin && { origin: e.origin }), ...(e.plugin && { plugin: e.plugin }), ...(e.from && { from: e.from }), ...(e.author && { author: e.author }), ...(e.attachments?.length && { attachments: e.attachments }), ...(e.message_id && standing.length > 0 && { rewindTo: e.seq }) } }
             : {}),
         });
         break;
@@ -527,7 +533,7 @@ export function createTranscript() {
      * A conversa com os eventos dados. `initialPrompt`: o pedido da tarefa, para as tarefas antigas
      * que não gravaram a instrução inicial como evento.
      */
-    update(events: ReadonlyArray<TranscriptEvent>, initialPrompt?: { text: string; ts: string }): TranscriptMessage[] {
+    update(events: ReadonlyArray<TranscriptEvent>, initialPrompt?: InitialPrompt): TranscriptMessage[] {
       const continues = events.length >= processed && (processed === 0 || events[processed - 1]?.seq === lastSeq);
       const replaced = continues && events !== seen && seen.length >= processed && events.some((e, i) => i < processed && e !== seen[i]);
       seen = events;
@@ -538,7 +544,7 @@ export function createTranscript() {
         if (!decided && e.type !== "status" && e.type !== "terminal") {
           decided = true;
           if (e.type !== "user_message" && initialPrompt) {
-            apply({ type: "user_message", text: initialPrompt.text, seq: 0, ts: initialPrompt.ts });
+            apply({ type: "user_message", ...initialPrompt, seq: 0 });
           }
         }
         apply(e);
@@ -551,9 +557,11 @@ export function createTranscript() {
   };
 }
 
+type InitialPrompt = { text: string; parts?: SentPart[]; origin?: MessageOrigin; ts: string };
+
 // Tarefas anteriores aos turnos não têm `user_message`: a instrução inicial vem do prompt.
-function initialPrompt(task: Task, events: ReadonlyArray<TaskEvent>) {
-  return { text: task.prompt, ts: events[0]?.ts ?? task.created_at };
+function initialPrompt(task: Task, events: ReadonlyArray<TaskEvent>): InitialPrompt {
+  return { text: task.prompt, parts: task.parts, origin: task.origin, ts: events[0]?.ts ?? task.created_at };
 }
 
 /** A conversa inteira de uma vez (sem reaproveitar nada). */
@@ -573,7 +581,7 @@ export function updateTranscript(
 ): TranscriptMessage[] {
   if (!events.length) {
     // Antes do primeiro evento a conversa mostra o pedido.
-    return [{ id: "u-0", role: "user", parts: [{ type: "text", content: task.prompt }], createdAt: new Date(task.created_at) }];
+    return createTranscript().update([{ type: "user_message", ...initialPrompt(task, events), seq: 0 }]);
   }
   return transcript.update(events, initialPrompt(task, events));
 }
@@ -655,19 +663,18 @@ export function messageText(message: UIMessage): string {
     .join("\n\n");
 }
 
-/** As mensagens que o usuário mandou, da mais nova para a mais velha, sem repetir (histórico do ↑). */
-export function userHistory(messages: ReadonlyArray<UIMessage>): string[] {
+/** As mensagens que o usuário mandou, da mais nova para a mais velha, sem repetir (histórico do ↑), com o que foi junto de cada uma.
+ * A tela e a pergunta respondida ficam de fora: valem as de agora. */
+export function userHistory(messages: ReadonlyArray<UIMessage>): PastPrompt[] {
   const seen = new Set<string>();
-  const out: string[] = [];
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i];
-    if (m.role !== "user" || metadataOf(m)?.author) continue;
-    const whole = messageText(m);
-    const text = isDaemonText(whole) ? "" : ownText(whole).trim();
-    if (text && !seen.has(text)) {
-      seen.add(text);
-      out.push(text);
-    }
+  const out: PastPrompt[] = [];
+  for (const message of messages.toReversed()) {
+    if (message.role !== "user") continue;
+    const read = readMessage(message);
+    const text = read.text.trim();
+    if (!text || !fromUser(read) || seen.has(text)) continue;
+    seen.add(text);
+    out.push({ text, parts: returnable(read.parts).filter((part) => part.type !== "screen" && part.type !== "answer") });
   }
   return out;
 }

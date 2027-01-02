@@ -23,8 +23,7 @@ import { childProgress, openDeliveries } from "@/lib/task-tree";
 import { useDeliveries, useTaskTree } from "@/lib/daemon";
 import { terminalsQuery } from "@/lib/terminals";
 import { useTaskChat } from "@/lib/task-chat";
-import { splitScreen } from "@/lib/screen-line";
-import { taskHeading, taskName } from "@/lib/task-name";
+import { taskHeading, taskName, taskRequest } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
 import { CallInStatusLine } from "@/lib/turn-status";
 import { useCallInLine, useTurnLine } from "@/hooks/use-turn-line";
@@ -69,6 +68,7 @@ import { BotOriginBadge } from "./bots/BotOrigin";
 import { WorkflowOriginBadge } from "./workflows/WorkflowOrigin";
 import { RESULT_ID, LiveTranscript, type TaskResult } from "./Transcript";
 import { RewindScope } from "./RewindMessage";
+import { TaskParts } from "./TaskParts";
 import { taskRoots } from "./ChangedFiles";
 import { runDir } from "@/lib/run-command";
 import { Composer } from "./Composer";
@@ -231,7 +231,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
         top={<TaskWorkTrail task={task} />}
         lead={<span className="flex items-center gap-1.5"><TaskFace task={task} size="md" status={task.status} /><TaskCli task={task} /></span>}
         title={<>
-          <TaskMenu task={task}><h1 title={splitScreen(task.prompt).text} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
+          <TaskMenu task={task}><h1 title={taskRequest(task)} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
             {taskHeading(task)}
           </h1></TaskMenu>
           <RenameTaskButton task={task} />
@@ -328,6 +328,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
           <ConversationScroll viewportRef={transcriptViewport} onScroll={reading.onScroll} controller={scrollController}
             overlay={<ConversationNavigator task={task} tree={tree} messages={chat.messages} running={liveRunning}
               viewport={scroller} newFrom={newFrom} notice={news.notice} onDismissNotice={news.dismiss} onSubtask={openSubtask} />}>
+            <TaskParts task={task} update={archived || worktreeClosed ? undefined : update}>
             <EarlierConversation task={task} open={earlierOpen} onOpenChange={setEarlierOpen} />
             <MessageDraft cwd={task.cwd} update={archived || worktreeClosed ? undefined : update}>
               <RewindScope task={archived || worktreeClosed ? undefined : task} update={update}>
@@ -343,6 +344,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
               </MessageActions>
               </RewindScope>
             </MessageDraft>
+            </TaskParts>
           </ConversationScroll>
         </EditorSplit>}
         files={

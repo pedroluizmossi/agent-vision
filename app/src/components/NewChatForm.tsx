@@ -7,6 +7,7 @@ import { Button } from "@ui-sdk/react/button";
 import { NetworkIcon, ArrowUpRightIcon } from "lucide-react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ComposerField } from "./ComposerField";
+import type { MessagePart } from "@/bindings/core";
 import { AGENT_LABEL, api, type AgentKind, type AssistantLevel, type Autonomy, type Project, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { ASSISTANT_CONVERSATION, ASSISTANT_FOLDER, ASSISTANT_LEVEL, ASSISTANT_LEVELS, ASSISTANT_ROLE, DIRECT_ORCHESTRATION, ORCHESTRATION_PROFILE, ORCHESTRATION_ROLE, useAssistantSettings } from "@/lib/assistant";
@@ -17,7 +18,7 @@ import { useAgents, useChats, usePrefetchModels, usePresets, useProjectGit, useP
 import { folderConflict } from "@/lib/delegate-modes";
 import { basename } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
-import { splitScreen } from "@/lib/screen-line";
+import { portable } from "@/lib/message";
 import { useRunAccount, useRunChoice } from "@/lib/run-choice";
 import { useUserSettings } from "@/lib/settings-context";
 import { NO_OPTIONS } from "@/lib/task-chat";
@@ -71,7 +72,7 @@ export interface NewChatContext {
   assistant: boolean;
 }
 
-export type OwnChatInput = { agent: AgentKind; prompt: string; cwd: string; autonomy: Autonomy; model?: string; effort?: string; account?: string; attachments?: string[] };
+export type OwnChatInput = { agent: AgentKind; prompt: string; cwd: string; autonomy: Autonomy; model?: string; effort?: string; account?: string; attachments?: string[]; parts?: MessagePart[] };
 
 export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projectId, heading, footer, className, showOptions = true, prominent = false, input, own }: {
   /** Onde o rascunho fica (`lib/drafts.ts`) ao trocar de aba; sem ele, some com o formulário. */
@@ -117,8 +118,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, scope, { text: prompt, setText: setPrompt });
   // O ↑ traz os pedidos dos chats recentes.
   const recent = useChats(true, useScope().param).data;
-  const history = useMemo(() => [...new Set((recent ?? []).map((chat) => splitScreen(chat.prompt).text.trim()).filter(Boolean))], [recent]);
-  const keys = useHistoryKeys(history, prompt, setPrompt);
+  const history = useMemo(() => [...new Map((recent ?? []).toReversed().map((chat) => [chat.prompt.trim(), { text: chat.prompt.trim(), parts: portable(chat.parts) }])).values()].reverse(), [recent]);
   // O assistente (ADR 0039): escolhido no seletor de pasta, ou a única saída quando não há projeto nenhum.
   // A conversa ligada a um espaço nunca vira o assistente.
   const assistant = !own && !coordinate && (chosen === ASSISTANT_FOLDER || folders.length === 0);
@@ -191,7 +191,8 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   // subtarefa abre antes da aprovação do plano.
   const withBots = !assistant && !coordinate;
   const bot = useOpeningBot(prompt, withBots && (engaged || prompt.trimStart().startsWith("@")));
-  const context = useContextDraft(project?.id, undefined, scope);
+  const context = useContextDraft({ projectId: project?.id, scope });
+  const keys = useHistoryKeys(history, prompt, setPrompt, context.recall);
   const started = prompt !== "" || draft.pending.length > 0 || context.hasItems;
   useDropEmptyDraft(scope, started);
   // Fixe o destino quando o rascunho começar, mesmo que a pasta tenha sido sugerida.
@@ -205,7 +206,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   const commands = useMemo(() => withCommands ? forNewChat(known ?? []) : [], [known, withCommands]);
   const agentOk = agents.some((a) => a.kind === agent);
   const [opening, setOpening] = useDraftState(scope, "opening", false);
-  const canSend = (!presetId || !!preset) && (assistant || !!folder) && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !startRecipe.isPending && !opening && !sending && !draft.uploading;
+  const canSend = (!presetId || !!preset) && (assistant || !!folder) && agentOk && (prompt.trim() !== "" || context.hasItems) && !context.over && !context.busy && !submit.isPending && !startRecipe.isPending && !opening && !sending && !draft.uploading;
 
   /** A conversa abriu: o rascunho acabou, mesmo que o formulário já tenha saído da tela. */
   const finish = (task: Task) => {
@@ -218,9 +219,11 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
     setOpening(true);
     try {
       const { preset, cwd } = await api.openAssistant({ agent, model: options.model ?? null });
+      const parts = await context.resolve();
       const task = await submit.mutateAsync({
         agent,
         prompt: prompt.trim(),
+        ...(parts.length && { parts }),
         cwd,
         autonomy: preset.autonomy,
         preset_id: preset.id,
@@ -230,6 +233,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       });
       input?.clear?.(prompt);
+      context.clear();
       finish(task);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -242,8 +246,8 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   const sendToRecipe = async (recipe: Recipe, target: Project) => {
     setSending(true);
     try {
-      const request = context.hasItems ? await context.resolve(prompt.trim()) : prompt.trim();
-      const started = await startRecipe.mutateAsync({ recipe, project: target.id, request, attachments: draft.ready.map((a) => a.name) });
+      const parts = await context.resolve();
+      const started = await startRecipe.mutateAsync({ recipe, project: target.id, request: prompt.trim(), parts, attachments: draft.ready.map((a) => a.name) });
       input?.clear?.(prompt);
       context.clear();
       if (scope) clearDraft(scope);
@@ -262,22 +266,23 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
     if (assistant) return sendToAssistant();
     if (!folder) return;
     if (recipe && project) return sendToRecipe(recipe, project);
-    if (bot.asked && context.hasItems) {
-      setError(t("context.bot"));
-      return;
-    }
     if (bot.asked && draft.ready.length > 0) {
       setError(t("bots.mention.noAttachments"));
       return;
     }
     setSending(true);
     try {
-      const text = coordinate
-        ? [prompt.trim(), chosenProfile && profileInstruction(chosenProfile), t("orch.template"), t("orch.contract")].filter(Boolean).join("\n\n")
-        : bot.opening;
+      const cited = await context.resolve();
+      const plan: MessagePart | false = !!coordinate && {
+        type: "plan", ...(chosenProfile && { profile: chosenProfile.name }),
+        text: [chosenProfile && profileInstruction(chosenProfile), t("orch.template"), t("orch.contract")].filter(Boolean).join("\n\n"),
+      };
+      // Com o `@bot`, o que foi citado vai no pedido a ele.
+      const parts = [...(plan ? [plan] : []), ...(bot.asked ? [] : cited)];
       const request: OwnChatInput = {
         agent,
-        prompt: context.hasItems ? await context.resolve(text) : text,
+        prompt: coordinate ? prompt.trim() : bot.opening,
+        ...(parts.length && { parts }),
         cwd: folder.path,
         autonomy,
         ...ownChoice,
@@ -293,7 +298,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
       }));
       input?.clear?.(prompt);
       context.clear();
-      await bot.ask(task);
+      await bot.ask(task, cited);
       finish(task);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

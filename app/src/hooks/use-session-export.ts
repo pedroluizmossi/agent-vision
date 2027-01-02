@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
 import { api } from "@/api";
+import { type Origin, ORIGINS } from "@/lib/origin";
 import { saveBlob } from "@/lib/image-actions";
 import type { LocalSession } from "@/lib/sessions";
 import { sessionMarkdown } from "@/lib/session-markdown";
@@ -13,6 +14,8 @@ export function useSessionExport() {
       const events = await api.sessionConversation(session.agent, session.id);
       const md = sessionMarkdown(session, events, {
         you: t("export.you"),
+        origins: Object.fromEntries(ORIGINS.map((origin) => [origin, t(`origin.one.${origin}`)])) as Record<Origin, string>,
+        attached: t("part.sent"),
         untitled: t("session.untitled"),
         tool: t("export.tool"),
         output: t("export.output"),

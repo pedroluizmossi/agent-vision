@@ -1,3 +1,4 @@
+import { taskRequest } from "@/lib/task-name";
 import { cloneElement, lazy, Suspense, useId, useMemo, useState, type CSSProperties, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -608,7 +609,7 @@ function AgentFilterItem({ item, names }: { item: CommsTreeItem; names: Names })
   const open = t("comms.open", { name: label });
   return (
     <TreeItem value={item.key} label={label}>
-      <TreeItemLabel className="min-w-0 text-sm has-data-checked:bg-primary/10" title={(task?.prompt ?? item.label ?? label).slice(0, 300)}>
+      <TreeItemLabel className="min-w-0 text-sm has-data-checked:bg-primary/10" title={((task && taskRequest(task)) ?? item.label ?? label).slice(0, 300)}>
         {branch && (
           <TreeItemIndicator>
             <ChevronDownIcon aria-hidden />

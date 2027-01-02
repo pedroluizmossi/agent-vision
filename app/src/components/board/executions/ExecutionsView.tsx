@@ -13,6 +13,7 @@ import { plannedWorkOverviewKey, useWorkIndex } from "@/lib/planned-work";
 import { useUserSettings } from "@/lib/settings-context";
 import type { BoardScreenProps } from "../board-screen";
 import { BulkBar } from "./BulkBar";
+import { OriginSelect } from "@/components/OriginSelect";
 import { FilterSelect } from "./FilterSelect";
 import { LabelLanes } from "./LabelLanes";
 import type { ListView } from "./list-view";
@@ -43,8 +44,8 @@ export function ExecutionsView({ projectId, q, onItem }: BoardScreenProps) {
   // Sem `boardSubtasks`, os grupos trazem só as tarefas principais e a mãe resume as subtarefas.
   const roots = settings.boardSubtasks ? undefined : true;
   const filter: BoardFilter = useMemo(
-    () => ({ project: projectId ?? scope.param, agent: prefs.agent, q, label, period: prefs.period, roots, chats: settings.countChats }),
-    [projectId, scope.param, prefs.agent, prefs.period, q, label, roots, settings.countChats],
+    () => ({ project: projectId ?? scope.param, agent: prefs.agent, origin: prefs.origin, q, label, period: prefs.period, roots, chats: settings.countChats }),
+    [projectId, scope.param, prefs.agent, prefs.origin, prefs.period, q, label, roots, settings.countChats],
   );
   // Num projeto só não há o que separar por projeto.
   const groupBy: Grouping = projectId && prefs.groupBy === "project" ? "none" : prefs.groupBy;
@@ -92,6 +93,7 @@ export function ExecutionsView({ projectId, q, onItem }: BoardScreenProps) {
             options={[{ value: ALL, label: t("board.allAgents") }, ...agents]}
             onChange={(agent) => update({ agent: agent === ALL ? undefined : agent })}
           />
+          <OriginSelect value={prefs.origin} onChange={(origin) => update({ origin })} />
           <FilterSelect
             label={t("board.period")}
             value={prefs.period}

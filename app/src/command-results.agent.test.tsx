@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type SystemInfo, type Task, type TaskCommand, type TaskEvent, type TerminalInfo } from "@/api";
-import { splitCommandResults } from "@/lib/command-results";
+import type { CommandResult, MessagePart } from "@/bindings/core";
 import { loadUserSettings } from "@/lib/user-settings";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
@@ -15,8 +15,8 @@ const task: Task = { ...taskDefaults,
   created_at: ts, started_at: ts, finished_at: ts, exit_code: 0, session_id: "s1", cost_usd: null, summary: null, retry_of: null, turns: 1,
 };
 
-const told = [{ command: "gh workflow run beta.yml", cwd: "/home/dev/projeto", status: "failed", exit_code: 1, output: "sem \\u003cpermissão>", truncated: true }];
-const block = `<command-results>\nO usuário executou comandos.\n${JSON.stringify(told, null, 2).replaceAll("\\\\u003c", "\\u003c")}\n</command-results>`;
+const told: CommandResult = { command: "gh workflow run beta.yml", cwd: "/home/dev/projeto", status: "failed", exit_code: 1, output: "sem <permissão>", truncated: true };
+const ran: MessagePart = { type: "commands", results: [told] };
 
 const command: TaskCommand = {
   id: "c1", terminal_id: "t1", command: "cargo test\n", cwd: "/home/dev/projeto", state: "done", exit_code: 101, output: "test falhou ... FAILED", truncated: false, told: false, auto: false,
@@ -93,18 +93,18 @@ test("o que vai sozinho, já foi ou não vai fica fora do campo", async () => {
 });
 
 test("a conversa mostra o que o agent recebeu, separado do que o usuário escreveu", async () => {
-  setup(events({ type: "user_message", text: `e agora?\n\n${block}` }, { type: "message", text: "Falta permissão." }), []);
-  const sent = within(await screen.findByRole("list", { name: "Comandos enviados ao agent" }));
+  setup(events({ type: "user_message", text: "e agora?", parts: [ran] }, { type: "message", text: "Falta permissão." }), []);
+  const sent = within(await screen.findByRole("list", { name: "Foi com a mensagem" }));
   expect(sent.getByText("falhou com código 1")).toBeTruthy();
   fireEvent.click(sent.getByRole("button", { name: /falhou com código 1/ }));
   expect(sent.getByText("sem <permissão>")).toBeTruthy();
   expect(sent.getByText("O meio da saída foi cortado.")).toBeTruthy();
   expect(screen.getByText("e agora?")).toBeTruthy();
-  expect(screen.queryByText(/command-results/)).toBeNull();
-  // O ↑ traz só o que ele escreveu.
+  // O ↑ traz o texto e, como chip, o que foi com ele.
   const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Continuar a conversa" });
   fireEvent.keyDown(field, { key: "ArrowUp" });
   await waitFor(() => expect(field.value).toBe("e agora?"));
+  expect(screen.getByRole("button", { name: "Ver prévia de gh workflow run beta.yml" })).toBeTruthy();
 });
 
 test("o clique em executar pede o resultado para esta conversa, e com a opção desligada ele fica só na tela", async () => {
@@ -126,7 +126,7 @@ test("o clique em executar pede o resultado para esta conversa, e com a opção 
 });
 
 test("a fila diz que o resultado vai junto", async () => {
-  setup(events({ type: "user_message", text: "publique" }), [], {}, { ...task, status: "running", queue: [{ id: "q1", text: `veja\n\n${block}`, created_at: ts }] });
+  setup(events({ type: "user_message", text: "publique" }), [], {}, { ...task, status: "running", queue: [{ id: "q1", text: "veja", parts: [ran], origin: "user", created_at: ts }] });
   const strip = within(await screen.findByRole("region", { name: "1 mensagem esperando para sair" }));
   expect(strip.getByText("veja")).toBeTruthy();
   expect(strip.getByText("com o resultado de 1 comando")).toBeTruthy();
@@ -152,7 +152,7 @@ test("responder à pergunta por uma opção leva os comandos e tira o quadro do 
 test("Editar e Parar trazem da fila só o que o usuário escreveu, e os comandos voltam à lista", async () => {
   const name = "Comandos que vão com a próxima mensagem";
   for (const button of ["Editar (volta para a caixa)", "Parar"]) {
-    const queue = [{ id: "q1", text: `veja\n\n${block}`, created_at: ts }, ...(button === "Parar" ? [{ id: "q2", text: block, created_at: ts }] : [])];
+    const queue = [{ id: "q1", text: "veja", parts: [ran], origin: "user" as const, created_at: ts }, ...(button === "Parar" ? [{ id: "q2", text: "", parts: [ran], origin: "user" as const, created_at: ts }] : [])];
     const running: Task = { ...task, status: "running", finished_at: null, queue };
     const list = setup(events({ type: "user_message", text: "publique" }), [], {}, running);
     vi.spyOn(api, "cancel").mockResolvedValue();
@@ -164,25 +164,21 @@ test("Editar e Parar trazem da fila só o que o usuário escreveu, e os comandos
     const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Continuar a conversa" });
     await waitFor(() => expect(field.value).toBe("veja"));
     expect(await screen.findByRole("list", { name })).toBeTruthy();
+    // O daemon já os devolveu à lista: um chip os mandaria de novo.
+    expect(screen.queryByRole("button", { name: "Ver prévia de gh workflow run beta.yml" })).toBeNull();
     cleanup();
     localStorage.clear();
   }
 });
 
-test("o pedido reenviado com outro comando mostra os dois resultados, sem o JSON", async () => {
-  const other = block.replace("gh workflow run beta.yml", "cargo test");
-  setup(events({ type: "user_message", text: `e agora?\n\n${block}\n\n${other}` }, { type: "message", text: "Falta permissão." }), []);
-  const sent = within(await screen.findByRole("list", { name: "Comandos enviados ao agent" }));
+test("o pedido reenviado com outro comando mostra os dois resultados", async () => {
+  setup(events({ type: "user_message", text: "e agora?", parts: [ran, { type: "commands", results: [{ ...told, command: "cargo test" }] }] }, { type: "message", text: "Falta permissão." }), []);
+  const sent = within(await screen.findByRole("list", { name: "Foi com a mensagem" }));
   expect(sent.getAllByRole("listitem")).toHaveLength(2);
   expect(screen.getByText("e agora?")).toBeTruthy();
-  expect(screen.queryByText(/command-results/)).toBeNull();
 });
 
-test("só o bloco do daemon, no fim da mensagem, sai do texto", () => {
-  expect(splitCommandResults(block)).toMatchObject({ text: "", results: [{ exit_code: 1 }] });
-  for (const text of ["oi", `${block}\n\nmais texto`, "a\n\n<command-results>\nx\n[quebrado\n</command-results>", "a\n\n<command-results>\nx\n[]\n</command-results>"]) {
-    expect(splitCommandResults(text)).toEqual({ text, results: [] });
-  }
+test("um valor guardado que não existe volta ao padrão", () => {
   localStorage.setItem("av.settings", JSON.stringify({ commandResults: "tudo" }));
   expect(loadUserSettings().commandResults).toBe("16000");
 });

@@ -19,6 +19,7 @@ const subscribe = (listener: () => void) => {
 
 export const taskDraftScope = (taskId: string) => `task:${taskId}`;
 export const panelDraftScope = (tabId: string) => `panel:${tabId}`;
+export const sessionDraftScope = (agent: string, id: string) => `session:${agent}:${id}`;
 /** A orientação de um plano: a mesma no painel da conversa e no inspetor da central. */
 export const planDraftScope = (planId: string) => `plan:${planId}`;
 

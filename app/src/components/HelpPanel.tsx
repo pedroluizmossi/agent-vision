@@ -14,7 +14,6 @@ import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
 import { useRunChoice } from "@/lib/run-choice";
 import { scaleOf } from "@/lib/scale";
 import { useScreenContext, type ScreenContext } from "@/lib/screen-context";
-import { withScreen as addScreen } from "@/lib/screen-line";
 import { useUserSettings } from "@/lib/settings-context";
 import { useShownConversation } from "@/lib/shown-conversation";
 import { ChatView } from "./ChatView";
@@ -56,9 +55,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
   const conversation = chatId && chat.data ? chat.data : null;
   useShownConversation(conversation?.id);
   const screen = useScreenContext(chatId);
-  // A mesma tela não se repete a cada mensagem: só vai de novo quando muda, ou quando saiu da conversa com uma volta.
-  const decorate = (text: string, told: string | null = null) =>
-    withScreen && screen && told !== screen.line ? addScreen(text, screen.line) : text;
+  const told = withScreen ? screen : null;
 
   // Flutuando, fica presa no canto inferior direito com tamanho próprio; encaixada, ocupa a posição.
   const floating = useToolWindow()?.floating ?? true;
@@ -99,8 +96,8 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
       <div className="min-h-0 flex-1">
         <ZoomPane id="tool:help">
           {conversation
-            ? <ChatView task={conversation} compact decorate={decorate} />
-            : <NewQuestion screen={withScreen ? screen : null} decorate={decorate} onStarted={setChatId} />}
+            ? <ChatView task={conversation} compact screen={told} />
+            : <NewQuestion screen={told} onStarted={setChatId} />}
         </ZoomPane>
       </div>
     </section>
@@ -186,9 +183,8 @@ const suggestionsFor = (screen: ScreenContext | null) => [
   ...(screen ? ["help.suggestion." + screen.kind] : []), "help.suggestion.waiting", "help.suggestion.ask", "help.suggestion.schedule",
 ];
 
-function NewQuestion({ screen, decorate, onStarted }: {
+function NewQuestion({ screen, onStarted }: {
   screen: ScreenContext | null;
-  decorate: (text: string) => string;
   onStarted: (taskId: string) => void;
 }) {
   const { t } = useTranslation();
@@ -214,7 +210,8 @@ function NewQuestion({ screen, decorate, onStarted }: {
       const { preset, cwd } = await api.openAssistant({ agent: choice?.agent ?? settings.agent });
       const task = await submit.mutateAsync({
         agent: preset.agent,
-        prompt: decorate(text.trim()),
+        prompt: text.trim(),
+        ...(screen && { parts: [screen] }),
         cwd,
         autonomy: "read_only",
         preset_id: preset.id,
