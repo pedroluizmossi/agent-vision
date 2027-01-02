@@ -1,5 +1,8 @@
 //! As tarefas que este central pediu a outras máquinas, para o daemon (`crate::remote`, ADR 0126). As regras da fila e da cópia estão em
 //! `store/remote_tasks.rs`; a ligação é do daemon, que também sabe se ela está de pé (`RemoteTask::online`) e publica os avisos.
+//!
+//! **Tudo o que muda uma cópia avisa o motor de workflows** ([`Manager::remote_changed`], ADR 0127): a tarefa pode ser de um passo. Um método
+//! novo que grave a cópia faz o mesmo, e é chamado sem trava na mão.
 
 use std::collections::HashSet;
 
@@ -20,12 +23,21 @@ fn json_len(value: &impl serde::Serialize) -> usize {
     serde_json::to_string(value).map_or(usize::MAX, |text| text.len())
 }
 
-fn check_text(text: &str, what: &str) -> Result<()> {
+pub(super) fn check_text(text: &str, what: &str) -> Result<()> {
     if text.trim().is_empty() {
         return Err(ManagerError::Invalid(format!("{what} está vazio")));
     }
     if !text_fits(text) {
         return Err(ManagerError::Invalid(format!("{what} passa do limite de {} KiB para outra máquina", MAX_TEXT / 1024)));
+    }
+    Ok(())
+}
+
+/// O pedido cabe na ligação.
+pub(super) fn check_spec(spec: &RemoteSpec) -> Result<()> {
+    check_text(&spec.prompt, "o pedido")?;
+    if json_len(&RemoteSpec { prompt: String::new(), ..spec.clone() }) > REST_MAX {
+        return Err(ManagerError::Invalid("o título ou as escolhas do pedido são grandes demais".into()));
     }
     Ok(())
 }
@@ -54,10 +66,7 @@ impl Manager {
 
     /// Grava o pedido, que sai quando a máquina estiver ligada. `false`: o mesmo pedido já existia.
     pub fn remote_submit(&self, id: Uuid, machine: Uuid, spec: &RemoteSpec) -> Asked<bool> {
-        check_text(&spec.prompt, "o pedido")?;
-        if json_len(&RemoteSpec { prompt: String::new(), ..spec.clone() }) > REST_MAX {
-            return Err(ManagerError::Invalid("o título ou as escolhas do pedido são grandes demais".into()));
-        }
+        check_spec(spec)?;
         Ok(self.inner.store.remote_submit(id, machine, spec, Utc::now())?)
     }
 
@@ -67,7 +76,28 @@ impl Manager {
             other if json_len(other) > MAX_TEXT => return Err(ManagerError::Invalid("o pedido é grande demais para outra máquina".into())),
             _ => {}
         }
-        Ok(self.inner.store.remote_act(id, action_id, action, Utc::now())?)
+        let mut sent = None;
+        if let RemoteAction::Message { text } = action
+            && let Some((run, step)) = self.inner.store.step_of_remote(id)?
+        {
+            // Quem revisa o passo precisa saber do que a pessoa pediu. A trava da execução vem antes da mensagem.
+            let _claim = self.inner.claims.lock(run);
+            let known = self.inner.store.remote_action_done(action_id)?.is_some();
+            let acted = self.inner.store.remote_act(id, action_id, action, Utc::now())?;
+            if acted == Ok(RemoteActed::Queued)
+                && !known
+                && let Some(row) = self.row_following(run, &step, id)?
+            {
+                self.remember_asked(row, text)?;
+            }
+            sent = Some(acted);
+        }
+        let acted = match sent {
+            Some(acted) => acted,
+            None => self.inner.store.remote_act(id, action_id, action, Utc::now())?,
+        };
+        self.remote_changed(&[id]);
+        Ok(acted)
     }
 
     pub fn remote_target(&self, id: Uuid) -> Asked<(RemoteSource, Uuid)> {
@@ -75,20 +105,45 @@ impl Manager {
     }
 
     pub fn remote_delete(&self, id: Uuid, force: bool) -> Asked<RemoteActed> {
-        Ok(self.inner.store.remote_delete(id, force, Uuid::new_v4(), Utc::now())?)
+        let acted = self.inner.store.remote_delete(id, force, Uuid::new_v4(), Utc::now())?;
+        self.remote_changed(&[id]);
+        Ok(acted)
     }
 
     pub fn remote_dismiss(&self, id: Uuid, action_id: Uuid) -> Asked<()> {
-        Ok(self.inner.store.remote_dismiss(id, action_id)?)
+        let dismissed = self.inner.store.remote_dismiss(id, action_id)?;
+        self.remote_changed(&[id]);
+        Ok(dismissed)
     }
 
     /// O id da tarefa que ficou valendo: a mesma, ou a do envio novo.
     pub fn remote_resolve(&self, id: Uuid, resend: bool) -> Asked<Uuid> {
-        Ok(self.inner.store.remote_resolve(id, resend.then(Uuid::new_v4), Utc::now())?)
+        let new = resend.then(Uuid::new_v4);
+        let resolved = {
+            let step = self.inner.store.step_of_remote(id)?;
+            let _claim = step.as_ref().map(|(run, _)| self.inner.claims.lock(*run));
+            // O passo segue o envio novo: a linha muda na mesma transação.
+            let row = match (&step, new) {
+                // A pergunta aberta fica: quem a fecha, e religa o prazo, é o gancho.
+                (Some((run, step)), Some(new)) => self.row_following(*run, step, id)?.map(|mut row| {
+                    if let Some(remote) = &mut row.remote {
+                        (remote.task, remote.waiting) = (Some(new), None);
+                    }
+                    row
+                }),
+                _ => None,
+            };
+            self.inner.store.remote_resolve(id, new, row.as_ref(), Utc::now())?
+        };
+        let ids: Vec<Uuid> = std::iter::once(id).chain(new).collect();
+        self.remote_changed(&ids);
+        Ok(resolved)
     }
 
     pub fn remote_link_up(&self, source: RemoteSource) -> Result<Option<Vec<Uuid>>> {
-        Ok(self.inner.store.remote_link_up(source)?)
+        let changed = self.inner.store.remote_link_up(source)?;
+        self.remote_changed(changed.as_deref().unwrap_or_default());
+        Ok(changed)
     }
 
     pub fn remote_outgoing(&self, source: RemoteSource, skip: &HashSet<Uuid>) -> Result<Option<RemoteOutgoing>> {
@@ -96,23 +151,41 @@ impl Manager {
     }
 
     pub fn remote_accepted(&self, source: RemoteSource, id: Uuid, task_id: Uuid, task: Option<(&Task, Option<u64>)>) -> Result<bool> {
-        Ok(self.inner.store.remote_accepted(source, id, task_id, task, Utc::now())?)
+        let changed = self.inner.store.remote_accepted(source, id, task_id, task, Utc::now())?;
+        if changed {
+            self.remote_changed(&[id]);
+        }
+        Ok(changed)
     }
 
     pub fn remote_rejected(&self, source: RemoteSource, id: Uuid, why: &str) -> Result<bool> {
-        Ok(self.inner.store.remote_rejected(source, id, why)?)
+        let changed = self.inner.store.remote_rejected(source, id, why)?;
+        if changed {
+            self.remote_changed(&[id]);
+        }
+        Ok(changed)
     }
 
     pub fn remote_delayed(&self, source: RemoteSource, id: Uuid, why: &str) -> Result<bool> {
-        Ok(self.inner.store.remote_delayed(source, id, why)?)
+        let changed = self.inner.store.remote_delayed(source, id, why)?;
+        if changed {
+            self.remote_changed(&[id]);
+        }
+        Ok(changed)
     }
 
     pub fn remote_settled(&self, source: RemoteSource, action_id: Uuid, outcome: &RemoteOutcome) -> Result<RemoteChanges> {
-        Ok(self.inner.store.remote_settled(source, action_id, outcome, Utc::now())?)
+        let changes = self.inner.store.remote_settled(source, action_id, outcome, Utc::now())?;
+        self.remote_changed(&changes.all());
+        Ok(changes)
     }
 
     pub fn remote_store_task(&self, source: RemoteSource, id: Uuid, task_id: Uuid, task: &Task, rev: Option<u64>) -> Result<bool> {
-        Ok(self.inner.store.remote_store_task(source, id, task_id, task, rev, Utc::now())?)
+        let changed = self.inner.store.remote_store_task(source, id, task_id, task, rev, Utc::now())?;
+        if changed {
+            self.remote_changed(&[id]);
+        }
+        Ok(changed)
     }
 
     pub fn remote_cursor(&self, source: RemoteSource) -> Result<Option<RemoteCursor>> {
@@ -120,7 +193,11 @@ impl Manager {
     }
 
     pub fn remote_synced(&self, source: RemoteSource, page: &RemotePage) -> Result<Option<RemoteChanges>> {
-        Ok(self.inner.store.remote_synced(source, page, Utc::now())?)
+        let changes = self.inner.store.remote_synced(source, page, Utc::now())?;
+        if let Some(changes) = &changes {
+            self.remote_changed(&changes.all());
+        }
+        Ok(changes)
     }
 
     pub fn remote_lagging(&self, source: RemoteSource, poll: bool) -> Result<Vec<RemoteLag>> {

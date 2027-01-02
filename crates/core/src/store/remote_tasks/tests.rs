@@ -209,7 +209,7 @@ fn removida_a_copia_fica_e_nada_da_ligacao_antiga_entra() {
     assert_eq!((copy.task.unwrap().status.as_str(), copy.last_seq), ("running", 0));
     assert!(copy.pending[0].error.is_some());
     assert_eq!(act(&store, id, say("x")).1, Err(RemoteRefusal::Detached));
-    assert_eq!(store.remote_resolve(sent, Some(Uuid::new_v4()), Utc::now()).unwrap(), Err(RemoteRefusal::Detached));
+    assert_eq!(store.remote_resolve(sent, Some(Uuid::new_v4()), None, Utc::now()).unwrap(), Err(RemoteRefusal::Detached));
 
     // De volta com outro convite: o duvidoso não sai sozinho, e a cópia volta a andar se a máquina a reconhece.
     let again = enter(&store, source.machine, source.generation);
@@ -218,8 +218,8 @@ fn removida_a_copia_fica_e_nada_da_ligacao_antiga_entra() {
     store.remote_synced(again, &page(&store, again, vec![synced(id, there, "completed", 0)], "d"), Utc::now()).unwrap().unwrap();
     assert!(!get(&store, id).detached);
     let new = Uuid::new_v4();
-    assert_eq!(store.remote_resolve(sent, Some(new), Utc::now()).unwrap(), Ok(new));
-    assert_eq!(store.remote_resolve(sent, Some(Uuid::new_v4()), Utc::now()).unwrap(), Err(RemoteRefusal::NotUnsure), "uma vez só");
+    assert_eq!(store.remote_resolve(sent, Some(new), None, Utc::now()).unwrap(), Ok(new));
+    assert_eq!(store.remote_resolve(sent, Some(Uuid::new_v4()), None, Utc::now()).unwrap(), Err(RemoteRefusal::NotUnsure), "uma vez só");
     assert_eq!(send(&store, again).unwrap().id(), new);
 }
 

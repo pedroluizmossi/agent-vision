@@ -516,6 +516,7 @@ impl Manager {
     pub(super) fn send_locked(&self, id: Uuid, text: String, options: MessageOptions, origin: TurnOrigin) -> Result<Task> {
         validate_message(&text, &options.attachments)?;
         let mut task = self.get_task(id)?;
+        self.check_not_holder(&task)?;
         if !task.status.is_idle() || self.engaged(id) {
             return Err(ManagerError::Busy(id));
         }

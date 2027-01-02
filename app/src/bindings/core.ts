@@ -3390,6 +3390,10 @@ base_sha?: string, };
  */
 export type RemoteTask = { 
 /**
+ * O passo de workflow daqui que a pediu (ADR 0127). Vazio: foi o usuário. A máquina não sabe disso.
+ */
+workflow?: RemoteWorkflow, 
+/**
  * O id daqui. Os eventos servidos por este daemon já vêm com ele em `task_id`.
  */
 id: string, machine_id: string, 
@@ -3429,6 +3433,15 @@ withheld: boolean,
  * A máquina foi removida deste central: só dá para ler.
  */
 detached: boolean, };
+
+/**
+ * O passo de uma execução de workflow.
+ */
+export type RemoteWorkflow = { run: string, 
+/**
+ * O passo ou o item do laço (`passo[i]`).
+ */
+step: string, };
 
 /**
  * As páginas das contagens de [`RepoStatus`].
@@ -4053,9 +4066,13 @@ base: string,
  */
 tip: string | null, 
 /**
- * Por que a fase não andou na última tentativa. Ela é repetida.
+ * Por que a fase não andou na última tentativa. Ela é repetida. Num passo cancelado, o que falta a máquina confirmar.
  */
-waiting: string | null, };
+waiting: string | null, 
+/**
+ * O que a pessoa precisa saber do começo do passo: as mudanças sem commit do projeto não foram junto.
+ */
+notice?: string, };
 
 /**
  * Em que pé está um passo que roda em outra máquina (ADR 0127).

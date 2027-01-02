@@ -286,10 +286,23 @@ pub struct PendingAction {
     pub error: Option<String>,
 }
 
+/// O passo de uma execução de workflow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct RemoteWorkflow {
+    pub run: Uuid,
+    /// O passo ou o item do laço (`passo[i]`).
+    pub step: String,
+}
+
 /// Uma tarefa de outra máquina, como este central a conhece (`GET /api/remote-tasks`).
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct RemoteTask {
+    /// O passo de workflow daqui que a pediu (ADR 0127). Vazio: foi o usuário. A máquina não sabe disso.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workflow: Option<RemoteWorkflow>,
     /// O id daqui. Os eventos servidos por este daemon já vêm com ele em `task_id`.
     pub id: Uuid,
     pub machine_id: Uuid,

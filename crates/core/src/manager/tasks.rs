@@ -195,6 +195,7 @@ impl Manager {
     /// entregue à tarefa mãe.
     pub(super) fn retry_inner(&self, id: Uuid, automatic: bool, extra: BTreeMap<String, String>, prompt: Option<String>, invoked: bool, from_user: bool) -> Result<Task> {
         let mut original = self.get_task(id)?;
+        self.check_not_holder(&original)?;
         // O reenvio repete o primeiro pedido: depois de outro turno, a marca da tarefa já não é a dele.
         let from_user = from_user && prompt.is_none() && original.turns == 1 && original.asked_by_user;
         if let Some(prompt) = prompt {

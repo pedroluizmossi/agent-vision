@@ -61,7 +61,7 @@ impl Manager {
         };
         if let Some(owner) = wt_owner {
             let folder = Folder::Open { owner, dir: String::new(), carry: Vec::new() };
-            if !self.hold_folder(&row, &folder)? {
+            if !self.hold_folder(active, &row, &folder, false)? {
                 return Ok(Ready::Busy);
             }
             row.worktrees = vec![owner];

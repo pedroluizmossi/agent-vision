@@ -380,7 +380,7 @@ pub enum StepRemotePhase {
 }
 
 /// A parte de outra máquina num passo ou num item do laço.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct StepRemote {
     pub machine: Uuid,
@@ -399,9 +399,33 @@ pub struct StepRemote {
     /// O último commit dela que já está aqui.
     #[serde(default)]
     pub tip: Option<String>,
-    /// Por que a fase não andou na última tentativa. Ela é repetida.
+    /// Por que a fase não andou na última tentativa. Ela é repetida. Num passo cancelado, o que falta a máquina confirmar.
     #[serde(default)]
     pub waiting: Option<String>,
+    /// O que a pessoa precisa saber do começo do passo: as mudanças sem commit do projeto não foram junto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub notice: Option<String>,
+    /// Os turnos da tarefa remota que o passo já leu: a resposta a uma mensagem é sempre de um turno depois destes.
+    #[serde(default)]
+    #[ts(skip)]
+    pub turns: u32,
+    /// Mensagens que o motor já mandou a ela, para cada uma ter a própria referência.
+    #[serde(default)]
+    #[ts(skip)]
+    pub messages: u32,
+    /// A mensagem do motor cuja resposta o passo espera.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub message: Option<Uuid>,
+    /// Desde quando o turno corre, para o `timeout` do passo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub since: Option<DateTime<Utc>>,
+    /// O cancelamento foi pedido, e a máquina ainda não o confirmou.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(skip)]
+    pub stopping: bool,
 }
 
 /// Em que pé está a revisão de um passo (`review:`).

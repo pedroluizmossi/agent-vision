@@ -58,11 +58,18 @@ impl Manager {
 
     /// As tarefas de lá que mudaram com a saída dela; `None` se ela não existia.
     pub fn remove_machine(&self, id: Uuid) -> Result<Option<Vec<Uuid>>> {
-        Ok(self.inner.store.remove_machine(id)?)
+        let changed = self.inner.store.remove_machine(id)?;
+        if changed.is_some() {
+            // Também o passo cujo código ainda nem saiu, que não tem tarefa na lista.
+            self.sweep_remote_steps();
+        }
+        Ok(changed)
     }
 
     pub fn forget_machines(&self) -> Result<()> {
-        Ok(self.inner.store.forget_machines()?)
+        self.inner.store.forget_machines()?;
+        self.sweep_remote_steps();
+        Ok(())
     }
 
     pub fn machines_certificate(&self) -> Result<Option<Certificate>> {

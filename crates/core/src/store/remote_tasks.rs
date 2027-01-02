@@ -31,6 +31,7 @@ use super::{Store, UNSETTLED, json_row, json_rows, utc};
 use crate::machines::Machine;
 use crate::model::{Task, TaskEvent};
 use crate::remote::{Catalog, MachineCatalog, PendingAction, RemoteAction, RemoteDelivery, RemoteSpec, RemoteTask};
+use crate::workflows::run::WorkflowStepRun;
 
 /// De que ligação veio uma resposta. A entrada muda a cada convite usado, e a geração, quando o banco da máquina volta de um backup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,6 +161,12 @@ pub struct RemoteChanges {
     pub deleted: Vec<Uuid>,
 }
 
+impl RemoteChanges {
+    pub(crate) fn all(&self) -> Vec<Uuid> {
+        self.updated.iter().chain(&self.deleted).copied().collect()
+    }
+}
+
 /// Uma conversa com o que copiar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemoteLag {
@@ -284,13 +291,16 @@ struct Copy {
     task: Option<String>,
     rev: Option<i64>,
     withheld: bool,
+    /// De que passo de workflow ela é, em JSON.
+    workflow: Option<String>,
     last_seq: i64,
     trimmed: bool,
     created_at: String,
     confirmed_at: Option<String>,
 }
 
-const COLUMNS: &str = "id, machine_id, entry, generation, machine_name, project_name, spec, delivery, error, remote_id, task, last_seq, trimmed, created_at, confirmed_at, rev, withheld";
+const COLUMNS: &str = "id, machine_id, entry, generation, machine_name, project_name, spec, delivery, error, remote_id, task, last_seq, trimmed, created_at, confirmed_at, rev, withheld,
+    (SELECT json_object('run', w.run, 'step', w.step) FROM workflow_remote_tasks w WHERE w.id = remote_tasks.id)";
 
 impl Copy {
     fn read(r: &Row<'_>) -> rusqlite::Result<Self> {
@@ -312,6 +322,7 @@ impl Copy {
             confirmed_at: r.get(14)?,
             rev: r.get(15)?,
             withheld: r.get(16)?,
+            workflow: r.get(17)?,
         })
     }
 
@@ -375,6 +386,7 @@ impl Around {
             _ => copy.confirmed_at,
         };
         Ok(RemoteTask {
+            workflow: copy.workflow.map(|workflow| serde_json::from_str(&workflow)).transpose()?,
             id: copy.id,
             machine_id: copy.machine,
             machine_name: copy.machine_name,
@@ -552,6 +564,64 @@ fn enqueue(tx: &Transaction<'_>, id: Uuid, action_id: Uuid, action: &RemoteActio
     Ok(())
 }
 
+fn submit(tx: &Transaction<'_>, id: Uuid, machine: Uuid, spec: &RemoteSpec, now: DateTime<Utc>) -> Asked<bool> {
+    if let Some(copy) = Copy::find(tx, id)? {
+        let same = copy.machine == machine && serde_json::from_str::<RemoteSpec>(&copy.spec)? == *spec;
+        return Ok(if same { Ok(false) } else { Err(RemoteRefusal::Conflict) });
+    }
+    let Some(machine) = machine_of(tx, machine)? else { return Ok(Err(RemoteRefusal::MachineNotFound)) };
+    insert(tx, id, &machine, spec, now)?;
+    Ok(Ok(true))
+}
+
+/// Uma ação do usuário, ou do motor de workflows, na fila da tarefa.
+fn act(tx: &Transaction<'_>, id: Uuid, action_id: Uuid, action: &RemoteAction, now: DateTime<Utc>) -> Asked<RemoteActed> {
+    let Some(copy) = Copy::find(tx, id)? else { return Ok(Err(RemoteRefusal::NotFound)) };
+    let known: Option<(String, String, String)> = tx
+        .query_row("SELECT task_id, digest, state FROM remote_actions WHERE id = ?1", [action_id.to_string()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .optional()?;
+    let mut again = false;
+    if let Some((task, before, state)) = known {
+        if task != id.to_string() || before != digest(&serde_json::to_string(action)?) {
+            return Ok(Err(RemoteRefusal::Conflict));
+        }
+        if state != "failed" {
+            return Ok(Ok(RemoteActed::Done));
+        }
+        again = true;
+    }
+    let machine = machine_of(tx, copy.machine)?;
+    let waits = action.waits();
+    match copy.delivery {
+        RemoteDelivery::Waiting if *action == RemoteAction::Cancel => {
+            tx.execute("DELETE FROM remote_actions WHERE task_id = ?1", [id.to_string()])?;
+            set_delivery(tx, id, RemoteDelivery::Cancelled, None)?;
+            return Ok(Ok(RemoteActed::Done));
+        }
+        RemoteDelivery::Waiting | RemoteDelivery::Rejected | RemoteDelivery::Cancelled | RemoteDelivery::Unsure if *action == RemoteAction::Delete => {
+            delete_copy(tx, id)?;
+            return Ok(Ok(RemoteActed::Deleted));
+        }
+        RemoteDelivery::Cancelled if *action == RemoteAction::Cancel => return Ok(Ok(RemoteActed::Done)),
+        RemoteDelivery::Waiting | RemoteDelivery::Sent if waits => {}
+        RemoteDelivery::Accepted => {
+            let (source, task_id) = match target(&copy, machine) {
+                Ok(target) => target,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
+            if !waits {
+                return Ok(Ok(RemoteActed::Direct { source, task_id }));
+            }
+        }
+        _ => return Ok(Err(RemoteRefusal::NotAccepted)),
+    }
+    if again {
+        tx.execute("DELETE FROM remote_actions WHERE id = ?1", [action_id.to_string()])?;
+    }
+    enqueue(tx, id, action_id, action, now)?;
+    Ok(Ok(RemoteActed::Queued))
+}
+
 impl Store {
     fn remote_write<T>(&self, work: impl FnOnce(&Transaction<'_>) -> anyhow::Result<T>) -> anyhow::Result<T> {
         let mut conn = self.conn();
@@ -609,64 +679,42 @@ impl Store {
 
     /// Grava o pedido. `false`: ele já existia, igual.
     pub(crate) fn remote_submit(&self, id: Uuid, machine: Uuid, spec: &RemoteSpec, now: DateTime<Utc>) -> Asked<bool> {
-        self.remote_write(|tx| {
-            if let Some(copy) = Copy::find(tx, id)? {
-                let same = copy.machine == machine && serde_json::from_str::<RemoteSpec>(&copy.spec)? == *spec;
-                return Ok(if same { Ok(false) } else { Err(RemoteRefusal::Conflict) });
-            }
-            let Some(machine) = machine_of(tx, machine)? else { return Ok(Err(RemoteRefusal::MachineNotFound)) };
-            insert(tx, id, &machine, spec, now)?;
-            Ok(Ok(true))
-        })
+        self.remote_write(|tx| submit(tx, id, machine, spec, now))
     }
 
     pub(crate) fn remote_act(&self, id: Uuid, action_id: Uuid, action: &RemoteAction, now: DateTime<Utc>) -> Asked<RemoteActed> {
+        self.remote_write(|tx| act(tx, id, action_id, action, now))
+    }
+
+    /// O código do passo chegou à máquina: o pedido entra na fila e a linha anda, na mesma transação. Uma queda no meio não deixa tarefa sem passo.
+    pub(crate) fn submit_remote_step(&self, id: Uuid, spec: &RemoteSpec, row: &WorkflowStepRun, now: DateTime<Utc>) -> Asked<()> {
         self.remote_write(|tx| {
-            let Some(copy) = Copy::find(tx, id)? else { return Ok(Err(RemoteRefusal::NotFound)) };
-            let known: Option<(String, String, String)> = tx
-                .query_row("SELECT task_id, digest, state FROM remote_actions WHERE id = ?1", [action_id.to_string()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-                .optional()?;
-            let mut again = false;
-            if let Some((task, before, state)) = known {
-                if task != id.to_string() || before != digest(&serde_json::to_string(action)?) {
-                    return Ok(Err(RemoteRefusal::Conflict));
-                }
-                if state != "failed" {
-                    return Ok(Ok(RemoteActed::Done));
-                }
-                again = true;
+            let Some(remote) = &row.remote else { return Ok(Err(RemoteRefusal::NotFound)) };
+            if let Err(refusal) = submit(tx, id, remote.machine, spec, now)? {
+                return Ok(Err(refusal));
             }
-            let machine = machine_of(tx, copy.machine)?;
-            let waits = action.waits();
-            match copy.delivery {
-                RemoteDelivery::Waiting if *action == RemoteAction::Cancel => {
-                    tx.execute("DELETE FROM remote_actions WHERE task_id = ?1", [id.to_string()])?;
-                    set_delivery(tx, id, RemoteDelivery::Cancelled, None)?;
-                    return Ok(Ok(RemoteActed::Done));
-                }
-                RemoteDelivery::Waiting | RemoteDelivery::Rejected | RemoteDelivery::Cancelled | RemoteDelivery::Unsure if *action == RemoteAction::Delete => {
-                    delete_copy(tx, id)?;
-                    return Ok(Ok(RemoteActed::Deleted));
-                }
-                RemoteDelivery::Cancelled if *action == RemoteAction::Cancel => return Ok(Ok(RemoteActed::Done)),
-                RemoteDelivery::Waiting | RemoteDelivery::Sent if waits => {}
-                RemoteDelivery::Accepted => {
-                    let (source, task_id) = match target(&copy, machine) {
-                        Ok(target) => target,
-                        Err(refusal) => return Ok(Err(refusal)),
-                    };
-                    if !waits {
-                        return Ok(Ok(RemoteActed::Direct { source, task_id }));
-                    }
-                }
-                _ => return Ok(Err(RemoteRefusal::NotAccepted)),
-            }
-            if again {
-                tx.execute("DELETE FROM remote_actions WHERE id = ?1", [action_id.to_string()])?;
-            }
-            enqueue(tx, id, action_id, action, now)?;
-            Ok(Ok(RemoteActed::Queued))
+            super::workflows::note_remote(tx, id, row, None)?;
+            super::workflows::write_step(tx, row)?;
+            Ok(Ok(()))
         })
+    }
+
+    /// Uma mensagem do motor à tarefa de um passo, com a linha que passa a esperar a resposta dela.
+    pub(crate) fn remote_say(&self, id: Uuid, action_id: Uuid, text: &str, row: &WorkflowStepRun, now: DateTime<Utc>) -> Asked<()> {
+        self.remote_write(|tx| {
+            if let Err(refusal) = act(tx, id, action_id, &RemoteAction::Message { text: text.to_owned() }, now)? {
+                return Ok(Err(refusal));
+            }
+            super::workflows::write_step(tx, row)?;
+            Ok(Ok(()))
+        })
+    }
+
+    /// A ação já foi feita pela máquina (`Some(true)`), ou ainda não. `None`: saiu da fila sem ser feita.
+    pub(crate) fn remote_action_done(&self, action_id: Uuid) -> anyhow::Result<Option<bool>> {
+        let state: Option<String> =
+            self.read().query_row("SELECT state FROM remote_actions WHERE id = ?1", [action_id.to_string()], |r| r.get(0)).optional()?;
+        Ok(state.map(|state| state == "done"))
     }
 
     /// De que ligação é a tarefa e o id dela na máquina, para uma consulta feita agora.
@@ -716,8 +764,8 @@ impl Store {
         })
     }
 
-    /// Decide um envio sem resposta. Com `resend`, devolve o id do envio novo.
-    pub(crate) fn remote_resolve(&self, id: Uuid, resend: Option<Uuid>, now: DateTime<Utc>) -> Asked<Uuid> {
+    /// Decide um envio sem resposta. Com `resend`, devolve o id do envio novo. `step`: a linha do passo que passa a seguir o envio novo.
+    pub(crate) fn remote_resolve(&self, id: Uuid, resend: Option<Uuid>, step: Option<&WorkflowStepRun>, now: DateTime<Utc>) -> Asked<Uuid> {
         self.remote_write(|tx| {
             let Some(copy) = Copy::find(tx, id)? else { return Ok(Err(RemoteRefusal::NotFound)) };
             if copy.delivery != RemoteDelivery::Unsure {
@@ -730,6 +778,10 @@ impl Store {
             let Some(machine) = machine_of(tx, copy.machine)? else { return Ok(Err(RemoteRefusal::Detached)) };
             insert(tx, new, &machine, &serde_json::from_str(&copy.spec)?, now)?;
             set_delivery(tx, id, RemoteDelivery::Cancelled, Some("pedida de novo, num envio à parte"))?;
+            if let Some(row) = step {
+                super::workflows::note_remote(tx, new, row, None)?;
+                super::workflows::write_step(tx, row)?;
+            }
             Ok(Ok(new))
         })
     }

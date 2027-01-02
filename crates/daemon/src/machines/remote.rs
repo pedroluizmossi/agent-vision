@@ -311,6 +311,17 @@ impl Machines {
         }
     }
 
+    /// O motor de workflows mexeu nestas tarefas (ADR 0127): conta às telas e acorda a fila de cada máquina. Chamado com a trava de uma execução
+    /// na mão, então só lê e avisa.
+    pub(super) fn workflow_asked(&self, ids: &[Uuid]) {
+        self.announce_remote(&updated(ids.iter().copied()));
+        for id in ids {
+            if let Ok(Some(task)) = self.manager.remote_task(*id) {
+                self.wake_queue(task.machine_id);
+            }
+        }
+    }
+
     pub(super) fn machines_changed(&self) {
         self.manager.notify_remote(BusMessage::MachinesChanged);
     }

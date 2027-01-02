@@ -153,6 +153,9 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   pedido da tarefa (isto e o prazo do cache) vai por `adapters::Tuning`, lido uma vez por turno.
 - `machines.rs` + `manager/machines.rs` (ADR 0125): a identidade do daemon entre computadores (reinício, backup restaurado, pasta copiada) e o que o banco guarda da
   ligação. **Sem rede e sem segredo**: só hashes e onde o segredo ficou.
+- `manager/workflows/remote.rs` (ADR 0127): os passos de workflow em outra máquina. A linha do passo guarda a fase, e cada efeito é gravado com ela na mesma transação, com ids
+  tirados do `client_ref`. **Quem muda a cópia de uma tarefa remota chama `Manager::remote_changed`**, sem trava na mão. Testes em `tests/workflows_remote.rs`, com a
+  máquina de mentira de `tests/fake_machine/`.
 - `store/remote_tasks.rs` + `manager/remote_tasks.rs` (ADR 0126): a fila e a cópia das tarefas pedidas a outras máquinas, **fora de `tasks`**. Tudo o que vem de uma
   máquina passa por `fence`: a mesma entrada e a mesma geração.
 - `remote.rs` + `manager/remote_inbox.rs` + `store/remote_inbox.rs` (ADR 0126): o contrato das tarefas em outra máquina e o lado que as executa. **Cada pedido do

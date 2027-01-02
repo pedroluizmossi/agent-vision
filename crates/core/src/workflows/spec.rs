@@ -802,6 +802,39 @@ pub struct AgentStep {
     pub review: Option<ReviewSpec>,
 }
 
+impl AgentStep {
+    /// A máquina em que o passo roda; `None`, aqui.
+    pub fn machine(&self) -> Option<&str> {
+        self.machine.as_deref().map(str::trim).filter(|machine| !machine.is_empty())
+    }
+
+    /// O passo escreve em outra máquina: o trabalho dele fica sempre numa worktree, e nunca na pasta do projeto (ADR 0127).
+    pub fn writes_away(&self) -> bool {
+        self.machine().is_some() && self.permission > Permission::ReadOnly
+    }
+}
+
+impl Workflow {
+    /// O workflow com a máquina e o projeto de cada passo trocados pelo valor das entradas. Vazia, o passo roda aqui, como sem o campo.
+    pub fn with_machines(mut self, inputs: &std::collections::BTreeMap<String, String>) -> Self {
+        let value = |text: &Option<String>| {
+            let text = text.as_deref().map(str::trim).unwrap_or_default();
+            let text = match super::flow::single_ref(text) {
+                Ok(super::interp::Ref::Input(id)) => inputs.get(&id).map(|value| value.trim()).unwrap_or_default(),
+                _ => text,
+            };
+            Some(text.to_owned()).filter(|text| !text.is_empty())
+        };
+        for step in &mut self.steps {
+            if let StepKind::Agent(agent) = &mut step.kind {
+                agent.machine = value(&agent.machine);
+                agent.machine_project = value(&agent.machine_project).filter(|_| agent.machine.is_some());
+            }
+        }
+        self
+    }
+}
+
 /// O teto de autonomia de um passo, nos dois níveis do agent-vision (ADR 0050). A tarefa nunca recebe mais que isso.
 /// `edit` e `unattended`, do formato original, são lidos como `full`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, ts_rs::TS)]

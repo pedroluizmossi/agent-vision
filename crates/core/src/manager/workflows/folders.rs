@@ -31,7 +31,7 @@ use crate::git::{self, GitError};
 use crate::manager::{Manager, ManagerError, Result};
 use crate::model::{Task, TaskWorktree, WorktreeState};
 use crate::store::off_runtime;
-use crate::workflows::{Place, WorkflowStepRun, WorkflowStepStatus, place};
+use crate::workflows::{Permission, Place, WorkflowStepRun, WorkflowStepStatus, place};
 
 /// Chave de `meta` da tarefa que começa numa worktree que já tem o trabalho de outros passos: o id da tarefa dona ou
 /// [`OWN_WORKTREE`]. É o que dá a ela a ferramenta `changes` ([`Manager::reviewed_task`]).
@@ -110,23 +110,22 @@ pub(super) fn path_note(project: &str, prompt: &str) -> String {
     )
 }
 
+/// Os passos anteriores a `i` que terminaram bem e deixaram trabalho isolado, como o prompt os chama.
+pub(super) fn steps_with_work(active: &Active, rows: &HashMap<String, WorkflowStepRun>, i: usize) -> Vec<String> {
+    let worked = |(j, step): &(usize, &crate::workflows::Step)| {
+        active.graph.depends_on(i, *j)
+            && !left(active, rows, *j).is_empty()
+            && rows.get(&step.id).is_some_and(|row| row.status == WorkflowStepStatus::Succeeded)
+    };
+    active.workflow.steps.iter().enumerate().filter(worked).map(|(_, step)| format!("`{}`", step.id)).collect()
+}
+
 /// O fim do prompt de quem começa numa worktree com o trabalho de outros passos (ou da versão anterior dele).
 pub(super) fn folder_note(active: &Active, rows: &HashMap<String, WorkflowStepRun>, i: usize, folder: &Folder, redo: bool) -> String {
     if folder.uses().is_empty() {
         return String::new();
     }
-    let steps: Vec<String> = active
-        .workflow
-        .steps
-        .iter()
-        .enumerate()
-        .filter(|(j, step)| {
-            active.graph.depends_on(i, *j)
-                && !left(active, rows, *j).is_empty()
-                && rows.get(&step.id).is_some_and(|row| row.status == WorkflowStepStatus::Succeeded)
-        })
-        .map(|(_, step)| format!("`{}`", step.id))
-        .collect();
+    let steps = steps_with_work(active, rows, i);
     let mut note = "\n\nVocê está numa cópia isolada do projeto (uma git worktree) que já tem mudanças".to_owned();
     if !steps.is_empty() {
         note.push_str(&format!(" destes passos anteriores: {}", steps.join(", ")));
@@ -241,18 +240,36 @@ impl Manager {
 
     /// Se o trabalho que o passo deixou ainda existe (a retomada só reaproveita o que dá para continuar).
     pub(super) fn work_remains(&self, row: &WorkflowStepRun) -> bool {
-        row.worktrees.iter().all(|owner| matches!(self.worktree_left(*owner), Ok(Some(_))))
+        row.worktrees.iter().all(|owner| matches!(self.worktree_left(*owner), Ok(Some(_)))) && self.brought_remains(row)
     }
 
     /// Marca na linha as worktrees que o passo vai usar e diz se estão livres. A marca vem antes da conferência: quem
     /// mescla ocupa a worktree e só depois procura as linhas ([`Manager::check_no_step`]), então um dos dois vê o outro.
-    pub(super) fn hold_folder(&self, row: &WorkflowStepRun, folder: &Folder) -> Result<bool> {
+    ///
+    /// `away`: o passo roda em outra máquina. Ele não divide uma worktree aberta com outro se um dos dois escreve: a partida dele é um commit
+    /// do que está nela, e a volta troca os arquivos de uma vez.
+    pub(super) fn hold_folder(&self, active: &Active, row: &WorkflowStepRun, folder: &Folder, away: bool) -> Result<bool> {
         let uses = folder.uses();
         if uses.is_empty() {
             return Ok(true);
         }
         // Só a marca: o passo ainda não começou.
         self.save_step(&WorkflowStepRun { worktrees: uses.clone(), started_at: None, ..row.clone() })?;
+        if let Folder::Open { owner, .. } = folder {
+            let writes = |r: &WorkflowStepRun| {
+                active.workflow.step(super::split_key(&r.step).0).and_then(|s| s.permission()).is_some_and(|p| p > Permission::ReadOnly)
+            };
+            let clash = |r: &WorkflowStepRun| {
+                r.step != row.step
+                    && r.status == WorkflowStepStatus::Running
+                    && r.worktrees.contains(owner)
+                    && (away || r.remote.is_some())
+                    && (writes(r) || writes(row))
+            };
+            if self.rows(row.run)?.values().any(clash) {
+                return Ok(false);
+            }
+        }
         Ok(uses.iter().all(|owner| {
             let idle = off_runtime(|| self.inner.store.get_task(*owner)).ok().flatten().is_none_or(|task| task.status.is_idle());
             idle && !self.engaged(*owner)
@@ -374,7 +391,7 @@ impl Manager {
 }
 
 /// Como os commits do trabalho de um passo o chamam: o nome da tarefa (`workflow: passo`).
-fn title_of(task: &Task) -> String {
+pub(super) fn title_of(task: &Task) -> String {
     let text = task.title.as_deref().unwrap_or(&task.spec.prompt);
     text.lines().next().unwrap_or_default().trim().chars().take(72).collect()
 }

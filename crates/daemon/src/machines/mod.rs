@@ -111,7 +111,7 @@ pub(crate) struct Machines {
 impl Machines {
     pub(crate) fn new(manager: Manager, vault: Arc<Vault>, config: &crate::Config) -> Arc<Self> {
         let (alive, gone) = tokio::sync::mpsc::channel(1);
-        Arc::new(Self {
+        let this = Arc::new(Self {
             manager,
             db: config.db_path.clone(),
             tuning: config.machines_tuning.clone(),
@@ -124,7 +124,15 @@ impl Machines {
             stop: CancellationToken::new(),
             alive: std::sync::Mutex::new(Some(alive)),
             gone: tokio::sync::Mutex::new(gone),
-        })
+        });
+        // Fraca: o `Manager` guarda a porta, e as máquinas guardam o `Manager`.
+        let weak = Arc::downgrade(&this);
+        this.manager.set_remote_news(Arc::new(move |ids| {
+            if let Some(this) = weak.upgrade() {
+                this.workflow_asked(ids);
+            }
+        }));
+        this
     }
 
     /// Confere a identidade e sobe o que estiver ligado. Chamado pelo `serve`, uma vez, antes de atender.

@@ -128,6 +128,22 @@ A worktree é da tarefa do passo que a abriu, e é nela que você revisa o traba
 confirmação, mesclar vale: o seguinte abre outra worktree a partir do projeto, que já tem o trabalho. Quando a execução
 termina sem falhas, o daemon encerra as worktrees cujo trabalho já está inteiro na de outro passo, e sobra uma revisão só.
 
+### Passos em outra máquina
+
+O passo com [`machine`](../referencia/workflows.md#passo-em-outra-máquina) trabalha numa worktree da outra máquina, criada no commit exato de
+onde ele deve partir. Um passo que escreve nunca usa a pasta do projeto, de nenhum dos dois lados.
+
+- **Aqui fica uma worktree para receber o trabalho.** Ela nasce com o que os passos anteriores fizeram, e é de uma tarefa parada, sem conversa,
+  que aparece em `review`. Mandar mensagem a ela, reenviar, bifurcar ou abrir no terminal é recusado: a conversa é a da tarefa remota.
+- **O que volta entra por fast-forward**, com os mesmos commits. A partir daí vale o de sempre: o passo seguinte continua nela, a junção é um
+  merge, um conflito diz os arquivos, e você revisa e mescla aqui.
+- **Continuando a worktree de um passo daqui**, o que estava solto nela vira um commit antes de ir. Dois passos não a dividem ao mesmo tempo se
+  um deles escreve e está em outra máquina: o segundo espera.
+- **Um passo só de leitura** sem trabalho isolado antes dele parte do último commit do projeto e não abre worktree aqui. Se a pasta tem mudanças sem commit, o passo avisa
+  que elas não foram.
+- **Sem nada recebido**, a worktree de um passo que falhou ou foi cancelado é apagada.
+- **A retomada** só reaproveita o passo se o commit que voltou ainda está na worktree dele.
+
 ### Worktree aberta pelo agent
 
 O agent também pode abrir uma worktree por conta própria no meio da conversa, como o Claude Code faz com o `EnterWorktree`.

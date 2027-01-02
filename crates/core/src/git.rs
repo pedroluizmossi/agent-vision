@@ -1215,6 +1215,70 @@ fn carry_alone(from: &TaskWorktree, into: &TaskWorktree, summary: &str) -> Resul
     merge_commit(&repo, &Receiver { head: branch_head(&repo)?, in_folder: true }, theirs, &from.branch, summary, |_, paths| format!("conflito em {paths}"))
 }
 
+/// O commit aberto na pasta, pelo SHA inteiro.
+pub(crate) fn head_of(path: &Path) -> Result<String, GitError> {
+    let (repo, _) = repository(path)?;
+    Ok(head_commit(&repo)?.id().to_string())
+}
+
+/// Há mudanças sem commit na pasta, também em arquivos novos.
+pub(crate) fn dirty(path: &Path) -> Result<bool, GitError> {
+    let (repo, _) = repository(path)?;
+    let mut options = status_options();
+    options.include_untracked(true).include_ignored(false).no_refresh(true);
+    Ok(has_changes(&repo, &mut options)?)
+}
+
+/// O commit existe no repositório de `path`.
+pub(crate) fn has_commit(path: &Path, commit: &str) -> bool {
+    Repository::discover(path).is_ok_and(|repo| Oid::from_str(commit).is_ok_and(|id| repo.find_commit(id).is_ok()))
+}
+
+/// A worktree continua exatamente no commit `base`, sem nada solto.
+pub(crate) fn still_at(wt: &TaskWorktree, base: &str) -> Result<bool, GitError> {
+    let base = Oid::from_str(base)?;
+    let repo = include::open_from(&wt.path, base)?;
+    let mut options = status_options();
+    options.include_untracked(true).include_ignored(false).no_refresh(true);
+    Ok(!has_changes(&repo, &mut options)? && repo.head()?.peel_to_commit()?.id() == base)
+}
+
+/// Põe a branch e a pasta da worktree no commit `tip`, feito em outra máquina a partir de `base` e já gravado neste repositório. Só por
+/// fast-forward, menos quando a worktree está em `known`, o último commit que veio de lá: a máquina pode ter reescrito o que entregou antes.
+/// Repetir com o mesmo `tip` não faz nada.
+pub(crate) fn advance(wt: &TaskWorktree, base: &str, known: Option<&str>, tip: &str) -> Result<(), GitError> {
+    with_writer(Path::new(&wt.path), || {
+        let repo = Repository::open(&wt.path)?;
+        let (base, to) = (Oid::from_str(base)?, Oid::from_str(tip)?);
+        let target = repo.find_commit(to).map_err(|_| GitError::Invalid(format!("o commit {tip} não chegou a este repositório")))?;
+        if to != base && !repo.graph_descendant_of(to, base)? {
+            return Err(GitError::Invalid("o trabalho que voltou não parte do commit enviado".into()));
+        }
+        let moved = || GitError::Conflict(format!("a worktree daqui saiu da branch {} ou ganhou commits por fora", wt.branch));
+        // Outro git pode segurar a branch por um instante.
+        for _ in 0..10 {
+            let head = branch_head(&repo)?;
+            let ours = head.peel_to_commit()?;
+            if ours.id() == to {
+                return Ok(());
+            }
+            let follows = repo.graph_descendant_of(to, ours.id())? || known == Some(ours.id().to_string().as_str());
+            if !follows || branch_name(&repo).as_deref() != Some(&wt.branch) {
+                return Err(moved());
+            }
+            let done = move_branch(&repo, head.name()?, ours.id(), to, "agent-vision: trabalho de outra máquina", || {
+                checkout(&repo, &ours.tree()?, &target.tree()?)?
+                    .map_err(|what| GitError::Conflict(format!("a worktree daqui tem mudanças locais no lugar do que voltou ({what})")))
+            })?;
+            if done {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        Err(moved())
+    })
+}
+
 /// Se `into` já tem todo o trabalho de `from`: nada solto na pasta, e o último commit dela está na branch de `into`.
 pub(crate) fn contains_work(into: &TaskWorktree, from: &TaskWorktree) -> Result<Option<Oid>, GitError> {
     let repo = include::open(&from.path)?;

@@ -383,6 +383,7 @@ impl Manager {
 
     async fn fork_now(&self, id: Uuid, prompt: String, from_user: bool) -> Result<Task> {
         let task = off_runtime(|| self.get_task(id))?;
+        self.check_not_holder(&task)?;
         self.need(&task, Feature::ForkConversation)?;
         if prompt.trim().is_empty() {
             return Err(ManagerError::Invalid("escreva a mensagem que abre o novo ramo".into()));

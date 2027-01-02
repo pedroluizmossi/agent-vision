@@ -7,7 +7,8 @@
 //! - sem `worktree`: a worktree do único trabalho isolado que chega ([`Place::Follow`]) ou, sem nenhum, a pasta do
 //!   projeto. Com mais de um (dois passos, ou um laço, que abre uma por item) não há como adivinhar, e a validação pede
 //!   para escolher ([`is_ambiguous`]);
-//! - `worktree: false`: a pasta do projeto, sem ver o que está isolado.
+//! - `worktree: false`: a pasta do projeto, sem ver o que está isolado;
+//! - com `machine` e escrita (ADR 0127), o passo que iria para a pasta do projeto ganha uma worktree própria.
 //!
 //! O `command` segue a mesma regra e pode dizer de quem é a worktree (`worktree: <passo>`). As contas são puras: a
 //! validação as faz pelo que o arquivo diz e quem executa, pelo que cada passo deixou de fato ([`incoming`]).
@@ -56,7 +57,7 @@ pub fn incoming(steps: usize, graph: &Graph, mut isolates: impl FnMut(usize, &[u
 /// O trabalho isolado que chega a cada passo, pelo que o arquivo diz.
 pub fn declared(w: &Workflow, graph: &Graph) -> Vec<Vec<usize>> {
     incoming(w.steps.len(), graph, |i, from| match w.steps[i].agent() {
-        Some(agent) => agent.worktree.unwrap_or_else(|| is_ambiguous(w, from)),
+        Some(agent) => agent.worktree.unwrap_or_else(|| is_ambiguous(w, from) || (from.is_empty() && agent.writes_away())),
         None => false,
     })
 }
@@ -77,6 +78,7 @@ pub fn places(w: &Workflow, graph: &Graph) -> Vec<Place> {
             StepKind::Agent(agent) => match agent.worktree {
                 Some(true) => Place::Own,
                 Some(false) => Place::Project,
+                None if declared[i].is_empty() && agent.writes_away() => Place::Own,
                 None => follow(i),
             },
             StepKind::Command(command) if command.worktree.is_some() => Place::Follow,
@@ -115,6 +117,17 @@ mod tests {
         let steps = "  - {id: a, agent: codex, prompt: x, worktree: true}\n  - {id: b, agent: codex, prompt: x, worktree: false}\n  - {id: c, agent: codex, prompt: x}\n";
         assert_eq!(of(steps, "b").1, Place::Project);
         assert_eq!(of(steps, "c"), (vec!["a".to_owned()], Place::Follow), "quem não isola passa adiante o que recebeu");
+    }
+
+    #[test]
+    fn quem_escreve_em_outra_maquina_nunca_usa_a_pasta_do_projeto() {
+        let full = "  - {id: a, agent: codex, prompt: x, machine: perto, permission: full}\n  - {id: b, agent: codex, prompt: x}\n";
+        assert_eq!(of(full, "a"), (vec![], Place::Own));
+        assert_eq!(of(full, "b"), (vec!["a".to_owned()], Place::Follow), "o seguinte, daqui, continua nela");
+        let reads = "  - {id: a, agent: codex, prompt: x, machine: perto}\n  - {id: b, agent: codex, prompt: x}\n";
+        assert_eq!((of(reads, "a").1, of(reads, "b")), (Place::Project, (vec![], Place::Project)));
+        let after = "  - {id: a, agent: codex, prompt: x, worktree: true}\n  - {id: b, agent: codex, prompt: x, machine: perto, permission: full}\n";
+        assert_eq!(of(after, "b"), (vec!["a".to_owned()], Place::Follow));
     }
 
     #[test]
