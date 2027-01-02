@@ -36,6 +36,8 @@ de um computador ao outro sem publicar um pull request no meio, e um passo não 
    máquina confere de novo em cada pedido.
 8. **A revisão do passo roda no central**, sobre os commits que chegaram. O revisor lê exatamente o que os próximos passos vão usar, e a máquina não
    precisa ter o agent de revisão. Um pedido de mudança volta como mensagem à mesma tarefa remota, e a entrega seguinte é buscada de novo.
+   O que a pessoa pede na conversa de lá enquanto o passo está em revisão, ou espera a aprovação dela, entra antes: o passo busca o turno novo e o
+   confere de novo, sem gastar uma correção. Uma aprovação nunca vale para um trabalho que já mudou.
 9. **Perguntas e confirmações** da tarefa remota aparecem na execução do central e param o prazo do passo, como as locais.
 10. **Na dúvida, o usuário decide.** O envio `unsure` segura o passo até ele resolver. Máquina removida ou pedido recusado falham o passo. Cancelar a
     execução cancela também as tarefas remotas: com a máquina fora do ar, o cancelamento espera na fila, e a execução diz qual ficou sem confirmação.

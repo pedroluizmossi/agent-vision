@@ -206,6 +206,8 @@ acaba quando o trabalho está aqui. Se um passo só de leitura sai da pasta do p
 do pedido. Um passo que escreve não aceita `worktree: false`.
 
 A revisão do `review` roda neste computador, sobre os commits que chegaram. O pedido de correção volta à mesma conversa na máquina.
+Se você pedir algo nessa conversa antes de o passo acabar, ele busca o resultado e o revisa de novo, também quando o agent ainda está
+trabalhando na hora em que a revisão ou você aprova. Se esse turno falhar durante a revisão, o passo falha, como num passo daqui.
 
 | O que aconteceu | O que o passo faz |
 | --- | --- |

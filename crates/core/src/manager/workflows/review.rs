@@ -226,6 +226,12 @@ impl Manager {
 
     fn resolve_review_locked(&self, active: &Active, run: Uuid, step: &Step, mut row: WorkflowStepRun, verdict: Verdict) -> Result<Vec<Uuid>> {
         let Some(spec) = step.agent().and_then(|a| a.review.as_ref()) else { return Ok(Vec::new()) };
+        // A ficha é do trabalho de antes: aprovar ou mandar consertar por ela deixaria de fora o que veio depois.
+        if matches!(verdict, Verdict::Approved | Verdict::Fix(_))
+            && let Some(live) = self.follow_talk_locked(active, run, &row)?
+        {
+            return Ok(live);
+        }
         let mut review = row.review.clone().unwrap_or_default();
         let stuck = match verdict {
             Verdict::Approved if spec.confirm => {
@@ -270,8 +276,11 @@ impl Manager {
         }
     }
 
-    /// O trabalho segue: o passo acaba com a resposta guardada de quem fez.
+    /// O trabalho segue: o passo acaba com a resposta guardada de quem fez, se ela ainda é a última.
     fn reviewed_locked(&self, active: &Active, run: Uuid, row: WorkflowStepRun) -> Result<Vec<Uuid>> {
+        if let Some(live) = self.follow_talk_locked(active, run, &row)? {
+            return Ok(live);
+        }
         let done = succeeded(&row);
         self.end_reviewed_locked(active, run, row, done)
     }

@@ -2,7 +2,7 @@
 //! há para fazer ([`Manager::code_next`]) e conta como foi ([`Manager::code_done`]), como na fila das tarefas remotas.
 //!
 //! - **A linha do passo diz tudo** ([`StepRemote`]): a fase, o commit de partida, o último que voltou e a mensagem que espera resposta. Cada fase
-//!   é gravada junto com o efeito dela, na mesma transação do banco, e os ids (da tarefa, de cada mensagem, do cancelamento) saem do
+//!   é gravada junto com o efeito dela, na mesma transação do banco, e os ids (da tarefa, de cada mensagem, de cada cancelamento) saem do
 //!   `client_ref` da linha. Repetir qualquer parte depois de uma queda não pede nada duas vezes.
 //! - **A guardadora** ([`META_HOLDER`]) é uma tarefa daqui que nasce parada, em `review` e sem sessão: só é a dona da worktree que recebe o trabalho.
 //!   Nunca passa por `submit`, então não gasta vaga nem avisa que acabou, e mensagem ou reenvio a ela são recusados. Se nada chegou a ela e o
@@ -12,6 +12,8 @@
 //! - **Só vale a resposta de um turno novo** (`StepRemote::turns`): depois de uma mensagem do motor, a resposta anterior continua na cópia até a
 //!   máquina andar.
 //! - **Acabada, a tarefa segue o caminho de uma local** ([`Manager::task_settled_locked`]): formato, correção, revisão, `retry` e saída.
+//! - **Um passo revisado não acaba com trabalho velho** ([`Manager::follow_talk_locked`]): se a pessoa pediu mais alguma coisa na conversa de lá, o
+//!   turno novo é buscado e conferido antes de a aprovação, da revisão ou da pessoa, valer.
 //! - **Cancelar** pede o cancelamento à máquina uma vez e acaba o passo na hora. Até ela confirmar, a linha fica `stopping`, e o erro da execução
 //!   diz quais faltam.
 //! - Os métodos daqui falam com o banco da fila direto: os do `Manager` chamam o gancho, que pediria de novo a trava da execução.
@@ -25,7 +27,7 @@ use crate::git;
 use crate::machines::Machine;
 use crate::manager::tasks::client_ref_key;
 use crate::model::{FailureKind, TaskWorktree, WaitReason, WorktreeState};
-use crate::remote::{CatalogPreset, RemoteAction, RemoteDelivery, RemotePermission, RemoteSpec, SharedProject};
+use crate::remote::{CatalogPreset, RemoteAction, RemoteDelivery, RemotePermission, RemoteSpec, RemoteTask, SharedProject};
 use crate::store::{RemoteActed, RemoteSource};
 use crate::workflows::run::{StepRemote, StepRemotePhase};
 use crate::workflows::{AgentStep, ReviewPhase, Step};
@@ -111,6 +113,16 @@ enum Now {
     /// A mensagem do motor não chegou à tarefa.
     NotSent(String),
     Fail(Outcome),
+}
+
+/// Há algo para a máquina receber que abre um turno.
+fn talk_pending(copy: &RemoteTask) -> bool {
+    copy.pending.iter().any(|p| p.error.is_none() && matches!(p.action, RemoteAction::Message { .. } | RemoteAction::Answer { .. }))
+}
+
+/// O agent de lá trabalha, ou vai trabalhar, no que lhe pediram.
+fn talks(copy: &RemoteTask) -> bool {
+    talk_pending(copy) || copy.task.as_ref().is_some_and(|task| !task.status.is_settled() || !task.queue.is_empty())
 }
 
 /// O id que sai sempre igual do mesmo texto.
@@ -716,8 +728,11 @@ impl Manager {
                 None => return Ok(Now::NotSent("a mensagem foi retirada da fila".into())),
             }
         }
-        // A resposta de antes da mensagem continua na cópia até a máquina andar.
-        let Some(task) = copy.task.filter(|task| task.turns > remote.turns) else { return Ok(wait(None)) };
+        // A resposta de antes da mensagem continua na cópia até a máquina andar. Sem mensagem nenhuma a caminho, a que a linha esperava
+        // ([`Manager::follow_talk_locked`]) foi dispensada ou recusada, e o que a máquina tem é o que já se leu.
+        let resting = remote.message.is_none() && remote.turns > 0 && !talk_pending(&copy);
+        let seen = |task: &Task| task.turns > remote.turns || (resting && task.turns == remote.turns && task.status.is_settled());
+        let Some(task) = copy.task.filter(seen) else { return Ok(wait(None)) };
         let open_question = task.questions.iter().any(|q| q.is_open());
         if !task.status.is_settled() {
             if task.waiting == Some(WaitReason::Permission) || (open_question && task.status != TaskStatus::Running) {
@@ -744,6 +759,40 @@ impl Manager {
             return Ok(Now::Person(None));
         }
         Ok(if self.brings_code(active, row) { Now::Fetch(task.turns) } else { Now::Settle(Box::new(task)) })
+    }
+
+    /// A conversa de lá andou depois do turno que o passo leu, ou ainda vai andar: o que está aqui já não é o trabalho de quem fez. O passo volta
+    /// a esperar a máquina, traz o turno novo e o confere como o primeiro, sem gastar uma correção. `None`: nada mudou, e o passo pode acabar.
+    ///
+    /// Chame antes de concluir um passo revisado, ou de pedir uma correção a ele, com `row` como ela ficaria.
+    pub(super) fn follow_talk_locked(&self, active: &Active, run: Uuid, row: &WorkflowStepRun) -> Result<Option<Vec<Uuid>>> {
+        let Some(remote) = &row.remote else { return Ok(None) };
+        if remote.phase == StepRemotePhase::Done {
+            let Some(id) = remote.task.filter(|_| !remote.stopping) else { return Ok(None) };
+            let Some(copy) = off_runtime(|| self.inner.store.remote_task(id))? else { return Ok(None) };
+            // Da máquina removida nada mais vem.
+            if self.machine(remote.machine)?.is_none() {
+                return Ok(None);
+            }
+            let news = copy.task.as_ref().filter(|task| task.turns > remote.turns);
+            // Com a pergunta aberta, o turno que já falhou está à vista de quem decide.
+            let worth = news.is_some_and(|task| row.ask.is_none() || task.status.succeeded());
+            if !worth && !talks(&copy) {
+                return Ok(None);
+            }
+        }
+        let mut row = row.clone();
+        if row.ask.take().is_some() {
+            // Se o turno novo falhar, a decisão volta à pessoa.
+            row.review.get_or_insert_default().phase = ReviewPhase::Fixing;
+        }
+        if let Some(remote) = row.remote.as_mut().filter(|remote| remote.phase == StepRemotePhase::Done) {
+            (remote.phase, remote.message, remote.waiting, remote.since) = (StepRemotePhase::Running, None, None, None);
+        }
+        self.save_step(&row)?;
+        self.arm_remote_sweep();
+        tracing::info!(run = %run, step = %row.step, "a conversa na outra máquina andou: o passo busca o trabalho novo antes de acabar");
+        Ok(Some(self.remote_step_locked(active, run, row, false)?))
     }
 
     fn step_agent<'a>(&self, active: &'a Active, row: &WorkflowStepRun) -> Option<&'a AgentStep> {
@@ -933,9 +982,9 @@ impl Manager {
 
     // ------------------------------------------------------------------- o cancelamento
 
-    /// Pede à máquina que pare a tarefa do passo, uma vez, e diz na linha se ela já confirmou. Repetir só confere.
+    /// Pede à máquina que pare a tarefa do passo, uma vez por turno, e diz na linha se ela já confirmou. Repetir só confere.
     fn stop_remote(&self, row: &mut WorkflowStepRun) {
-        let action = derived(&format!("{}:cancel", row_client_ref(row.run, row)));
+        let client_ref = row_client_ref(row.run, row);
         let Some(remote) = &mut row.remote else { return };
         let store = &self.inner.store;
         (remote.stopping, remote.waiting) = (false, None);
@@ -961,6 +1010,9 @@ impl Manager {
             if let Some(asked) = asked {
                 return Ok(Some(asked.error.clone().unwrap_or_else(|| NOT_STOPPED.into())));
             }
+            // Um cancelamento já feito não vale para o que foi pedido depois dele, pelo motor ou pela pessoa.
+            let turns = copy.task.as_ref().map_or(0, |task| task.turns);
+            let action = derived(&format!("{client_ref}:cancel:{}:{turns}", remote.messages));
             Ok(match off_runtime(|| store.remote_act(id, action, &RemoteAction::Cancel, Utc::now()))? {
                 // O pedido nem tinha saído.
                 Ok(RemoteActed::Done) if copy.delivery == RemoteDelivery::Waiting => {
