@@ -138,7 +138,8 @@ onde ele deve partir. Um passo que escreve nunca usa a pasta do projeto, de nenh
 - **O que volta entra por fast-forward**, com os mesmos commits. A partir daí vale o de sempre: o passo seguinte continua nela, a junção é um
   merge, um conflito diz os arquivos, e você revisa e mescla aqui.
 - **Continuando a worktree de um passo daqui**, o que estava solto nela vira um commit antes de ir. Dois passos não a dividem ao mesmo tempo se
-  um deles escreve e está em outra máquina: o segundo espera.
+  um deles escreve e está em outra máquina: o que escreve lá [ganha uma própria](../referencia/workflows.md#passo-em-outra-máquina) se o outro
+  também escreve, e senão o segundo espera e diz por quem.
 - **Um passo só de leitura** sem trabalho isolado antes dele parte do último commit do projeto e não abre worktree aqui. Se a pasta tem mudanças sem commit, o passo avisa
   que elas não foram.
 - **Sem nada recebido**, a worktree de um passo que falhou ou foi cancelado é apagada.

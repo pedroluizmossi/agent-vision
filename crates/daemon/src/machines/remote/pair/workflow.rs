@@ -237,14 +237,14 @@ async fn contrato_aqui_api_e_tela_em_duas_maquinas_teste_e_integracao_com_os_mes
     let run = t
         .start(
             "  - {id: contrato, agent: claude, permission: full, worktree: true, needs: [], prompt: \"GRAVE:contrato.txt=v1 \"}
-  - {id: api, agent: claude, machine: x, permission: full, worktree: true, needs: [contrato], prompt: \"ESPERA GRAVE:api.txt=x \"}
-  - {id: tela, agent: claude, machine: y, permission: full, worktree: true, needs: [contrato], prompt: \"ESPERA GRAVE:tela.txt=y \"}
+  - {id: api, agent: claude, machine: x, permission: full, needs: [contrato], prompt: \"ESPERA GRAVE:api.txt=x \"}
+  - {id: tela, agent: claude, machine: y, permission: full, needs: [contrato], prompt: \"ESPERA GRAVE:tela.txt=y \"}
   - {id: teste, agent: claude, permission: full, worktree: true, needs: [api, tela], prompt: teste}
   - {id: integrar, agent: claude, permission: full, worktree: true, needs: [teste], prompt: \"GRAVE:junto.txt=sim \"}
 ",
         )
         .await;
-    // As duas trabalham ao mesmo tempo.
+    // As duas trabalham ao mesmo tempo, mesmo sem dizer onde: nenhuma acaba antes do `go`.
     for side in [&t.x, &t.y] {
         side.until("o agent trabalhando", |task| task["status"] == "running").await;
     }
@@ -263,7 +263,7 @@ async fn contrato_aqui_api_e_tela_em_duas_maquinas_teste_e_integracao_com_os_mes
     let work = t.work(run, "integrar").await;
     let contract = git(&work, &["log", "-1", "--format=%H", "--", "contrato.txt"]);
     for (side, tip) in [(&t.x, &api), (&t.y, &tela)] {
-        git(&side.repo, &["merge-base", "--is-ancestor", &contract, tip]);
+        assert_eq!(git(&side.repo, &["rev-parse", &format!("{tip}^")]), contract, "parte do commit do contrato, e não do trabalho da outra");
         assert_eq!(turns(&side.ctl).len(), 1);
     }
     for file in ["contrato.txt", "api.txt", "tela.txt"] {

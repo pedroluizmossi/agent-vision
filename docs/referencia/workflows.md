@@ -190,6 +190,17 @@ passo escreve, acesso completo. O `agent`, o `model` e o `preset` precisam exist
 [níveis](../guias/niveis-de-modelo.md) daqui. A máquina pode estar desligada: o passo espera por ela, e o `limits.max_duration` continua
 correndo. O `timeout` do passo só conta o tempo em que a máquina confirmou que o agent trabalhava.
 
+Sem `worktree`, o passo que escreve em outra máquina continua na worktree do anterior, como os outros. Ele ganha uma própria, que nasce com o
+trabalho de quem ele depende, quando:
+
+- outro passo que escreve parte do mesmo trabalho, e nenhum dos dois depende do outro. Assim os dois rodam ao mesmo tempo. Vale para dois em
+  outras máquinas e para um de outra com um daqui, e o daqui continua na do anterior;
+- ele é um `for_each` com `parallel` maior que 1: cada item ganha a dele;
+- nenhum trabalho isolado chega a ele.
+
+O passo que junta os dois diz onde roda, com `worktree: true`. Quando ainda assim um passo precisa esperar a worktree que outro usa, a linha dele
+diz qual.
+
 O código vai e volta em commits, com o mesmo SHA ([como a worktree funciona](../conceitos/worktrees.md#passos-em-outra-máquina)). O passo só
 acaba quando o trabalho está aqui. Se um passo só de leitura sai da pasta do projeto com mudanças sem commit, a linha dele avisa. Não vão junto as mudanças sem commit do projeto, os arquivos ignorados pelo git, as `skills` nem os anexos
 do pedido. Um passo que escreve não aceita `worktree: false`.

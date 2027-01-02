@@ -98,6 +98,7 @@ pub fn workflow_run_text(detail: &RunDetail, color: bool) -> String {
         let said = match (&step.error, &step.ask) {
             (Some(error), _) => strip(error),
             (None, Some(ask)) => format!("espera você no app: {}", one_line(&ask.message, 200)),
+            (None, None) if let Some(why) = step.waiting.as_ref().filter(|_| !step.status.is_finished()) => format!("à espera: {}", strip(why)),
             (None, None) => step.output.as_deref().map(|output| one_line(output, 100)).unwrap_or_default(),
         };
         let line = format!("  {} {}  {said}", step_mark(step.status), one_line(step.label.as_deref().unwrap_or(&step.step), 60));

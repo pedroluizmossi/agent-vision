@@ -221,6 +221,14 @@ test("a espera aparece com o motivo, e a máquina fora do ar, desde quando", asy
   expect(page.queryByText(/velho/)).toBeNull();
 });
 
+test("o passo pronto que espera a worktree de outro diz por quê, e só enquanto espera", async () => {
+  const waiting = "o passo `api` está usando a mesma worktree, e um dos dois roda em outra máquina";
+  fakeDaemon(runRoutes(() => detail([step("api", { remote: remote() }), step("tela", { status: "pending", waiting }), step("fim", { status: "cancelled", waiting: "velho" })]), []));
+  const { page } = await openRun();
+  expect(await page.findByText(`À espera: ${waiting}`)).toBeTruthy();
+  expect(page.queryByText(/velho/)).toBeNull();
+});
+
 test("o aviso do passo fica à vista, com ele rodando e depois", async () => {
   const notice = "o projeto tem mudanças sem commit, que não foram para a outra máquina";
   fakeDaemon(runRoutes(() => detail([step("api", { remote: remote({ notice }) }), step("tela", { status: "succeeded", remote: remote({ phase: "done", notice }) })]), []));

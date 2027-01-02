@@ -1465,6 +1465,7 @@ impl Manager {
     fn record_locked(&self, active: &Active, run: Uuid, mut row: WorkflowStepRun, outcome: Outcome) -> Result<Vec<Uuid>> {
         row.finished_at = Some(Utc::now());
         row.question = None;
+        row.waiting = None;
         let (outcome, cause) = match outcome {
             Outcome::Because(cause) => (Outcome::Failed(cause.text()), Some(cause)),
             other => (other, None),
@@ -1562,6 +1563,10 @@ impl Manager {
         }
         let w = &active.workflow;
         let parallel = w.limits.parallel();
+        // Quem vai a outra máquina numa worktree própria sai antes: leva o trabalho de que parte sem o que um passo daqui, solto junto, ainda
+        // vai escrever nele.
+        let away = |i: usize| active.places[i] == Place::Own && w.steps[i].agent().is_some_and(workflows::AgentStep::writes_away);
+        let (first, rest): (Vec<usize>, Vec<usize>) = (0..w.steps.len()).partition(|i| away(*i));
         let mut to_cancel = Vec::new();
         'scan: loop {
             if self.workflow_run(run_id)?.run.status.is_finished() {
@@ -1600,7 +1605,8 @@ impl Manager {
                 .values()
                 .filter(|r| r.ask.is_none() && working(w, r))
                 .count();
-            for (i, step) in w.steps.iter().enumerate() {
+            for &i in first.iter().chain(&rest) {
+                let step = &w.steps[i];
                 let Some(row) = rows.get(&step.id).cloned() else { continue };
                 match row.status {
                     WorkflowStepStatus::Pending
@@ -1936,7 +1942,7 @@ impl Manager {
             Ok(spec) => spec,
             Err(e) => return self.done(active, run.id, row, Outcome::Failed(e.to_string())),
         };
-        if !self.hold_folder(active, &row, &folder, false)? {
+        if !self.hold_folder(active, &mut row, &folder, false)? {
             return Ok(Ready::Busy);
         }
         let mut meta = BTreeMap::from([

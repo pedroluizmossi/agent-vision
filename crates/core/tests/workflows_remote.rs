@@ -876,28 +876,104 @@ async fn depois_de_um_passo_daqui_continua_na_worktree_dele_com_o_que_estava_sol
     assert_eq!(s.head(run, "a"), tip);
 }
 
+const CONTRACT: &str = "  - {id: contrato, agent: claude, permission: full, worktree: true, needs: [], prompt: \"GRAVE:contrato.txt=v1 \"}\n";
+
 #[tokio::test(flavor = "multi_thread")]
-async fn dois_passos_nao_dividem_uma_worktree_com_outra_maquina() {
+async fn sem_dizer_a_pasta_os_dois_trabalham_ao_mesmo_tempo_a_partir_do_contrato() {
     let s = Scene::new();
     let (mut x, mut y) = (s.machine("x"), s.machine("y"));
-    let run = s.start(
+    let run = s.start(&format!(
         "steps:
+{CONTRACT}  - {{id: api, agent: claude, machine: x, permission: full, prompt: um, needs: [contrato]}}
+  - {{id: tela, agent: claude, machine: y, permission: full, prompt: dois, needs: [contrato]}}
+  - {{id: junta, agent: claude, permission: full, worktree: true, prompt: confira, needs: [api, tela]}}
+"
+    ));
+    s.until("os dois começarem", || ["api", "tela"].iter().all(|id| s.row(run, id).remote.is_some())).await;
+    x.pump(&s.mgr);
+    y.pump(&s.mgr);
+    let contract = s.head(run, "contrato");
+    for (machine, step) in [(&x, "api"), (&y, "tela")] {
+        assert_eq!((s.phase(run, step), s.row(run, step).waiting), (StepRemotePhase::Running, None));
+        assert_eq!(machine.tasks[&s.there(run, step)].spec.base_sha.as_ref(), Some(&contract), "{step} parte do contrato");
+    }
+    x.finish(&s.mgr, s.there(run, "api"), &[("api.txt", "1")], "ok");
+    y.finish(&s.mgr, s.there(run, "tela"), &[("tela.txt", "1")], "ok");
+    x.pump(&s.mgr);
+    y.pump(&s.mgr);
+    assert_eq!(s.finished(run).await.run.status, WorkflowRunStatus::Succeeded);
+    assert!(s.row(run, "junta").output.unwrap().contains("api.txt base.txt contrato.txt tela.txt"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn com_um_daqui_o_de_longe_parte_do_contrato_e_a_juncao_leva_os_dois() {
+    let s = Scene::new();
+    let mut m = s.machine("perto");
+    let run = s.start(&format!(
+        "steps:
+{CONTRACT}  - {{id: aqui, agent: claude, permission: full, prompt: \"GRAVE:aqui.txt=1 \", needs: [contrato]}}
+  - {{id: longe, agent: claude, machine: perto, permission: full, prompt: um, needs: [contrato]}}
+  - {{id: junta, agent: claude, permission: full, worktree: true, prompt: confira, needs: [aqui, longe]}}
+"
+    ));
+    s.ended(run, "aqui").await;
+    m.pump(&s.mgr);
+    let id = s.there(run, "longe");
+    let repo = git2::Repository::open(&m.repo).unwrap();
+    let base = repo.find_commit(git2::Oid::from_str(m.tasks[&id].spec.base_sha.as_ref().unwrap()).unwrap()).unwrap().tree().unwrap();
+    assert!(base.get_name("contrato.txt").is_some() && base.get_name("aqui.txt").is_none(), "só o trabalho de quem ele depende");
+    assert_eq!(s.owner(run, "aqui").id, s.owner(run, "contrato").id, "o daqui continua na worktree do contrato");
+    m.finish(&s.mgr, id, &[("longe.txt", "1")], "ok");
+    m.pump(&s.mgr);
+    assert_eq!(s.finished(run).await.run.status, WorkflowRunStatus::Succeeded);
+    assert!(s.row(run, "junta").output.unwrap().contains("aqui.txt base.txt contrato.txt longe.txt"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn os_itens_paralelos_de_longe_partem_todos_do_mesmo_commit() {
+    let s = Scene::new();
+    let mut m = s.machine("perto");
+    let run = s.start(
+        "inputs: [{id: l, default: '[\"x\", \"y\"]'}]
+steps:
   - {id: antes, agent: claude, permission: full, worktree: true, prompt: \"GRAVE:antes.txt=1 \"}
-  - {id: a, agent: claude, machine: x, permission: full, prompt: um, needs: [antes]}
-  - {id: b, agent: claude, machine: y, permission: full, prompt: dois, needs: [antes]}
+  - {id: a, agent: claude, machine: perto, permission: full, prompt: \"faça {{ item }}\", for_each: \"{{ inputs.l }}\", max_items: 3, parallel: 2}
 ",
     );
     s.ended(run, "antes").await;
-    s.until("um deles começar", || s.row(run, "a").remote.is_some()).await;
-    assert!(s.row(run, "b").remote.is_none(), "b espera a vez na worktree");
+    let started = |key: &str| s.detail(run).steps.iter().any(|r| r.step == key && r.remote.is_some());
+    s.until("os dois itens começarem", || started("a[0]") && started("a[1]")).await;
+    m.pump(&s.mgr);
+    let before = s.head(run, "antes");
+    for key in ["a[0]", "a[1]"] {
+        assert_eq!(m.tasks[&s.there(run, key)].spec.base_sha.as_ref(), Some(&before), "{key}");
+    }
+    assert_ne!(s.owner(run, "a[0]").id, s.owner(run, "a[1]").id);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quem_le_a_worktree_em_que_outra_maquina_escreve_espera_e_diz_por_que() {
+    let s = Scene::new();
+    let (mut x, mut y) = (s.machine("x"), s.machine("y"));
+    let run = s.start(&format!(
+        "steps:
+{CONTRACT}  - {{id: a, agent: claude, machine: x, permission: full, prompt: um, needs: [contrato]}}
+  - {{id: b, agent: claude, machine: y, prompt: dois, needs: [contrato]}}
+"
+    ));
+    s.until("b dizer por que espera", || s.row(run, "b").waiting.is_some()).await;
+    let held = s.row(run, "b");
+    assert!(held.waiting.as_ref().unwrap().contains("`a`"), "{held:?}");
+    assert_eq!((held.status, held.remote), (WorkflowStepStatus::Pending, None));
     x.pump(&s.mgr);
     let tip = x.finish(&s.mgr, s.there(run, "a"), &[("a.txt", "a")], "ok");
     x.pump(&s.mgr);
     s.until("o outro começar", || s.row(run, "b").remote.is_some()).await;
+    assert_eq!(s.row(run, "b").waiting, None);
     y.pump(&s.mgr);
     let id = s.there(run, "b");
-    assert_eq!(y.tasks[&id].spec.base_sha.as_ref(), Some(&tip), "parte do que o primeiro entregou");
-    y.finish(&s.mgr, id, &[("b.txt", "b")], "ok");
+    assert_eq!(y.tasks[&id].spec.base_sha.as_ref(), Some(&tip), "lê o que o primeiro entregou");
+    y.finish(&s.mgr, id, &[], "ok");
     y.pump(&s.mgr);
     assert_eq!(s.detail(run).run.status, WorkflowRunStatus::Succeeded);
 }

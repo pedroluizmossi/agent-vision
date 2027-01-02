@@ -18,6 +18,9 @@ de um computador ao outro sem publicar um pull request no meio, e um passo não 
    código dos passos anteriores. O HEAD dela é o commit de partida. Quando a tarefa remota acaba, os commits chegam com o **mesmo SHA** e a worktree
    avança até eles. Junção, conflito, revisão, rodadas e a mescla pela pessoa funcionam como num passo local. Não se conversa com ela: a conversa
    está na tarefa remota. O passo só de leitura parte do commit do projeto e não traz código.
+   **Quem escreve em outra máquina não divide a worktree com quem escreve ao mesmo tempo.** Sem `worktree` no YAML, o passo ganha uma própria
+   quando outro parte do mesmo trabalho sem dependência entre os dois, ou quando os itens do laço dele são paralelos; em sequência, continua na
+   do anterior. A regra é pura (`workflows/place.rs`). O que sobra, como um passo que só lê ao lado de um que escreve, espera, e a linha diz por quê.
 3. **Quatro fases, gravadas:** `sending` (o código vai), `running`, `receiving` (o trabalho volta) e `done`. A tarefa só é pedida depois de a máquina
    confirmar o commit de partida, e o passo só conclui depois de o trabalho estar aqui. Cada fase recomeça de onde parou depois de um reinício.
 4. **A tarefa remota roda sempre numa worktree**, no commit exato. Um passo que escreve nunca usa a pasta do projeto de nenhum dos dois lados, e

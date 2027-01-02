@@ -381,6 +381,10 @@ pub struct WorkflowStepRun {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub remote: Option<StepRemote>,
+    /// Por que o passo, já pronto, ainda não abriu: a worktree de que ele precisa está em uso.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub waiting: Option<String>,
 }
 
 /// Em que pé está um passo que roda em outra máquina (ADR 0130).
@@ -624,6 +628,7 @@ impl WorkflowStepRun {
             edited: false,
             resumed_from: None,
             remote: None,
+            waiting: None,
         }
     }
 

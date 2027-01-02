@@ -6324,7 +6324,11 @@ resumed_from: string | null,
 /**
  * O passo roda em outra máquina: `task` fica vazio, e a conversa é a de `remote.task`.
  */
-remote?: StepRemote, };
+remote?: StepRemote, 
+/**
+ * Por que o passo, já pronto, ainda não abriu: a worktree de que ele precisa está em uso.
+ */
+waiting?: string, };
 
 export type WorkflowStepStatus = "pending" | "running" | "succeeded" | "failed" | "skipped" | "cancelled";
 

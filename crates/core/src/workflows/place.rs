@@ -8,14 +8,16 @@
 //!   projeto. Com mais de um (dois passos, ou um laço, que abre uma por item) não há como adivinhar, e a validação pede
 //!   para escolher ([`is_ambiguous`]);
 //! - `worktree: false`: a pasta do projeto, sem ver o que está isolado;
-//! - com `machine` e escrita (ADR 0130), o passo que iria para a pasta do projeto ganha uma worktree própria.
+//! - com `machine` e escrita (ADR 0130), o passo que iria para a pasta do projeto ganha uma worktree própria. Ganha também quando outro
+//!   passo que escreve parte do mesmo trabalho sem que um dependa do outro, ou quando os itens do laço dele rodam ao mesmo tempo ([`forks`]):
+//!   numa worktree só, um esperaria o outro. O passo daqui continua na que chegou.
 //!
 //! O `command` segue a mesma regra e pode dizer de quem é a worktree (`worktree: <passo>`). As contas são puras: a
 //! validação as faz pelo que o arquivo diz e quem executa, pelo que cada passo deixou de fato ([`incoming`]).
 
 use std::collections::BTreeSet;
 
-use super::spec::{StepKind, Workflow};
+use super::spec::{AgentStep, FileAccess, Permission, StepKind, Workflow};
 use super::validate::Graph;
 
 /// Onde um passo trabalha.
@@ -31,8 +33,14 @@ pub enum Place {
 
 /// O trabalho isolado que chega a cada passo: os passos que o deixaram, na ordem do arquivo, sem os que outro da lista
 /// já contém (o que partiu de uma worktree leva o trabalho dela). `isolates(i, chega)` diz se o passo `i`, com o que chega
-/// a ele, deixa o trabalho numa worktree própria; quem não deixa passa adiante o que recebeu.
-pub fn incoming(steps: usize, graph: &Graph, mut isolates: impl FnMut(usize, &[usize]) -> bool) -> Vec<Vec<usize>> {
+/// a ele, deixa o trabalho numa worktree própria; quem não deixa passa adiante o que recebeu. `writes(j)` diz se o passo `j`,
+/// que não deixa, escreve na worktree que recebeu: quem partiu dela sem depender de `j` não tem o que ele fez.
+pub fn incoming(
+    steps: usize,
+    graph: &Graph,
+    mut isolates: impl FnMut(usize, &[usize]) -> bool,
+    writes: impl Fn(usize) -> bool,
+) -> Vec<Vec<usize>> {
     let mut out: Vec<Vec<usize>> = vec![Vec::new(); steps];
     let mut own = vec![false; steps];
     // O que a worktree de cada passo já contém, direta ou indiretamente.
@@ -46,7 +54,12 @@ pub fn incoming(steps: usize, graph: &Graph, mut isolates: impl FnMut(usize, &[u
                 found.extend(&out[d]);
             }
         }
-        let contained: BTreeSet<usize> = found.iter().flat_map(|d| within[*d].iter().copied()).collect();
+        // O passo `j`, anterior a este, mudou a worktree `s` por fora de `d`, que partiu dela.
+        let missed = |d: usize, s: usize| {
+            (0..steps).any(|j| graph.depends_on(i, j) && !graph.depends_on(d, j) && !own[j] && out[j].contains(&s) && writes(j))
+        };
+        let contained: BTreeSet<usize> =
+            found.iter().flat_map(|d| within[*d].iter().filter(|s| !missed(*d, **s)).copied()).collect();
         out[i] = found.difference(&contained).copied().collect();
         own[i] = isolates(i, &out[i]);
         within[i] = found.union(&contained).copied().collect();
@@ -56,10 +69,47 @@ pub fn incoming(steps: usize, graph: &Graph, mut isolates: impl FnMut(usize, &[u
 
 /// O trabalho isolado que chega a cada passo, pelo que o arquivo diz.
 pub fn declared(w: &Workflow, graph: &Graph) -> Vec<Vec<usize>> {
-    incoming(w.steps.len(), graph, |i, from| match w.steps[i].agent() {
-        Some(agent) => agent.worktree.unwrap_or_else(|| is_ambiguous(w, from) || (from.is_empty() && agent.writes_away())),
+    declared_with(w, graph, &forks(w, graph))
+}
+
+fn declared_with(w: &Workflow, graph: &Graph, forks: &[bool]) -> Vec<Vec<usize>> {
+    let isolates = |i: usize, from: &[usize]| match w.steps[i].agent() {
+        Some(agent) => agent.worktree.unwrap_or_else(|| forks[i] || is_ambiguous(w, from) || (from.is_empty() && agent.writes_away())),
         None => false,
-    })
+    };
+    incoming(w.steps.len(), graph, isolates, |j| writes_beside(w, j))
+}
+
+/// O passo escreve no trabalho isolado que chega a ele, ou numa cópia dele.
+fn writes_work(w: &Workflow, i: usize) -> bool {
+    match &w.steps[i].kind {
+        StepKind::Agent(agent) => agent.permission > Permission::ReadOnly && agent.worktree != Some(false),
+        StepKind::Command(command) => command.effects.as_ref().is_some_and(|e| e.files == FileAccess::Write),
+        _ => false,
+    }
+}
+
+/// O `writes` de [`incoming`]. Só num workflow que escreve em outra máquina: sem ela, tudo segue como antes do ADR 0130.
+pub fn writes_beside(w: &Workflow, i: usize) -> bool {
+    writes_work(w, i) && w.steps.iter().any(|s| s.agent().is_some_and(AgentStep::writes_away))
+}
+
+/// Os passos que escrevem em outra máquina, não dizem onde trabalham e não podem dividir a worktree que chega a eles: outro passo que
+/// escreve parte do mesmo trabalho sem depender deles, nem eles dele, ou os itens do laço rodam ao mesmo tempo.
+fn forks(w: &Workflow, graph: &Graph) -> Vec<bool> {
+    let n = w.steps.len();
+    let mut forks = vec![false; n];
+    let may = |i: usize| w.steps[i].agent().is_some_and(|agent| agent.worktree.is_none() && agent.writes_away());
+    // Uma onda por vez: a worktree própria de um passo muda o que chega aos seguintes.
+    for wave in graph.waves().iter().filter(|wave| wave.iter().any(|i| may(*i))) {
+        let from = declared_with(w, graph, &forks);
+        for &i in wave.iter().filter(|i| may(**i)) {
+            let [source] = from[i][..] else { continue };
+            let beside = |j: usize| j != i && !graph.depends_on(i, j) && !graph.depends_on(j, i) && writes_work(w, j) && from[j].contains(&source);
+            forks[i] = w.steps[i].for_each.as_ref().is_some_and(|each| each.workers() > 1) || (0..n).any(beside);
+        }
+    }
+    forks
 }
 
 /// Chega mais de um trabalho isolado: de dois passos ou de um laço, que abre uma worktree por item.
@@ -69,7 +119,8 @@ pub fn is_ambiguous(w: &Workflow, from: &[usize]) -> bool {
 
 /// Onde cada passo trabalha. Só diz algo de quem tem pasta (`agent` e `command`).
 pub fn places(w: &Workflow, graph: &Graph) -> Vec<Place> {
-    let declared = declared(w, graph);
+    let forks = forks(w, graph);
+    let declared = declared_with(w, graph, &forks);
     let follow = |i: usize| if declared[i].is_empty() { Place::Project } else { Place::Follow };
     w.steps
         .iter()
@@ -78,7 +129,7 @@ pub fn places(w: &Workflow, graph: &Graph) -> Vec<Place> {
             StepKind::Agent(agent) => match agent.worktree {
                 Some(true) => Place::Own,
                 Some(false) => Place::Project,
-                None if declared[i].is_empty() && agent.writes_away() => Place::Own,
+                None if forks[i] || (declared[i].is_empty() && agent.writes_away()) => Place::Own,
                 None => follow(i),
             },
             StepKind::Command(command) if command.worktree.is_some() => Place::Follow,
@@ -131,6 +182,52 @@ mod tests {
     }
 
     #[test]
+    fn dois_que_escrevem_ao_mesmo_tempo_um_deles_longe_nao_dividem_a_worktree() {
+        let first = "  - {id: contrato, agent: codex, prompt: x, permission: full, worktree: true, needs: []}\n";
+        let step = |id: &str, needs: &str, extra: &str| format!("  - {{id: {id}, agent: codex, prompt: x, permission: full, needs: [{needs}]{extra}}}\n");
+        let (x, y) = (", machine: x", ", machine: y");
+        let contract = || vec!["contrato".to_owned()];
+        // Duas máquinas: cada uma na sua, a partir do contrato.
+        let two = first.to_owned() + &step("api", "contrato", x) + &step("tela", "contrato", y);
+        for id in ["api", "tela"] {
+            assert_eq!(of(&two, id), (contract(), Place::Own), "{id}");
+        }
+        assert_eq!(of(&(two.clone() + &step("junta", "api, tela", ", worktree: true")), "junta").0, ["api", "tela"]);
+        // Quem vem só depois de um deles continua na dele, mesmo em paralelo com o outro.
+        let chain = two + &step("mais", "api", x);
+        assert_eq!(of(&chain, "mais"), (vec!["api".to_owned()], Place::Follow));
+        // Com um daqui, só o de longe ganha a própria. A junção leva também o que o daqui fez depois da partida.
+        let mixed = first.to_owned() + &step("aqui", "contrato", "") + &step("longe", "contrato", x);
+        assert_eq!((of(&mixed, "aqui"), of(&mixed, "longe")), ((contract(), Place::Follow), (contract(), Place::Own)));
+        assert_eq!(of(&(mixed + &step("junta", "aqui, longe", ", worktree: true")), "junta").0, ["contrato", "longe"]);
+        // O concorrente pode estar mais adiante, depois de um que só lê.
+        let later = first.to_owned() + "  - {id: le, agent: codex, prompt: x, needs: [contrato]}\n" + &step("api", "contrato", x) + &step("tela", "le", y);
+        assert_eq!((of(&later, "api").1, of(&later, "tela").1), (Place::Own, Place::Own));
+        // Um depois do outro, só leitura ao lado, ou o outro na pasta do projeto: segue.
+        let line = first.to_owned() + &step("api", "contrato", x) + &step("tela", "api", y);
+        assert_eq!((of(&line, "api").1, of(&line, "tela")), (Place::Follow, (contract(), Place::Follow)));
+        for other in ["  - {id: o, agent: codex, prompt: x, needs: [contrato], machine: y}\n".to_owned(), step("o", "contrato", ", worktree: false")] {
+            assert_eq!(of(&(first.to_owned() + &step("api", "contrato", x) + &other), "api").1, Place::Follow, "{other}");
+        }
+        // Sem máquina, os dois seguem, como sempre.
+        let here = first.to_owned() + &step("a", "contrato", "") + &step("b", "contrato", "");
+        assert_eq!((of(&here, "a").1, of(&here, "b").1), (Place::Follow, Place::Follow));
+    }
+
+    #[test]
+    fn os_itens_paralelos_de_um_laco_longe_abrem_uma_worktree_cada() {
+        let place = |extra: &str| {
+            let steps = format!("  - {{id: a, agent: codex, prompt: x, worktree: true}}\n  - {{id: b, agent: codex, prompt: x, permission: full, for_each: \"{{{{ inputs.l }}}}\", max_items: 3{extra}}}\n");
+            let w = parse(&format!("version: 3\nname: teste\ninputs:\n  - {{id: l}}\nsteps:\n{steps}")).unwrap();
+            let graph = Graph::build(&w);
+            places(&w, &graph)[1]
+        };
+        assert_eq!(place(", machine: x, parallel: 2"), Place::Own);
+        assert_eq!(place(", machine: x"), Place::Follow, "um de cada vez, na mesma");
+        assert_eq!(place(", parallel: 2"), Place::Follow);
+    }
+
+    #[test]
     fn dois_trabalhos_isolados_pedem_uma_escolha() {
         let steps = |c: &str| {
             format!("  - {{id: a, agent: codex, prompt: x, worktree: true, needs: []}}\n  - {{id: b, agent: codex, prompt: x, worktree: true, needs: []}}\n  - {{id: c, agent: codex, prompt: x, needs: [a, b]{c}}}\n")
@@ -158,8 +255,8 @@ mod tests {
     fn o_que_chega_segue_o_que_cada_passo_deixou_de_fato() {
         let (w, graph) = read("  - {id: a, agent: codex, prompt: x, worktree: true}\n  - {id: b, agent: codex, prompt: x, worktree: true}\n  - {id: c, agent: codex, prompt: x}\n");
         // `b` foi pulado e não abriu nada: a `c` chega o trabalho de `a`.
-        assert_eq!(incoming(w.steps.len(), &graph, |i, _| i == 0)[2], [0]);
-        assert_eq!(incoming(w.steps.len(), &graph, |i, _| i < 2)[2], [1]);
-        assert!(incoming(w.steps.len(), &graph, |_, _| false)[2].is_empty());
+        assert_eq!(incoming(w.steps.len(), &graph, |i, _| i == 0, |_| false)[2], [0]);
+        assert_eq!(incoming(w.steps.len(), &graph, |i, _| i < 2, |_| false)[2], [1]);
+        assert!(incoming(w.steps.len(), &graph, |_, _| false, |_| false)[2].is_empty());
     }
 }

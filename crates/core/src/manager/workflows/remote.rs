@@ -303,7 +303,7 @@ impl Manager {
             Ok(asked) => asked,
             Err(e) => return self.done(active, run.id, row, Outcome::Failed(e)),
         };
-        if !self.hold_folder(active, &row, &folder, true)? {
+        if !self.hold_folder(active, &mut row, &folder, true)? {
             return Ok(Ready::Busy);
         }
         row.worktrees.clear();
