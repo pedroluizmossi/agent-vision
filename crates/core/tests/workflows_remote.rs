@@ -658,11 +658,25 @@ async fn a_resposta_fora_do_formato_e_pedida_de_novo_e_a_antiga_nao_conta() {
         s.mgr.sweep_remote_steps();
     }
     assert_eq!(s.row(run, "a").corrections, 1, "a mesma resposta não é lida duas vezes");
+    // Com o pedido ainda na fila, o turno que aparece é de outra mensagem, e não a resposta a ele.
+    m.change(&s.mgr, id, |task| (task.turns, task.summary) = (2, Some("outra conversa".into())));
+    assert_eq!(s.row(run, "a").corrections, 1);
     m.pump(&s.mgr);
     assert_eq!(m.tasks[&id].messages.len(), 1);
-    // A mensagem chegou, e a cópia ainda é a de antes dela.
     m.finish(&s.mgr, id, &[], "{\"ok\": 1}");
     assert_eq!(s.row(run, "a").output_json, Some(serde_json::json!({ "ok": 1 })));
+
+    // A máquina confirma a mensagem sem dizer o estado: a cópia ainda é a da resposta antiga.
+    let run = s.start("steps:\n  - {id: a, agent: claude, machine: perto, prompt: responda, output: {format: json}}\n");
+    m.pump(&s.mgr);
+    let id = s.there(run, "a");
+    m.finish(&s.mgr, id, &[], "em prosa");
+    let Some(RemoteOutgoing::Act { action_id, task_id, .. }) = s.mgr.remote_outgoing(m.source, &Default::default()).unwrap() else { panic!("sem mensagem") };
+    s.mgr.remote_settled(m.source, action_id, &RemoteOutcome::Done { task_id, task: None, rev: None }).unwrap();
+    s.mgr.sweep_remote_steps();
+    assert_eq!((s.row(run, "a").corrections, s.phase(run, "a")), (1, StepRemotePhase::Running));
+    m.change(&s.mgr, id, |task| (task.turns, task.summary) = (2, Some("{\"ok\": 2}".into())));
+    assert_eq!(s.row(run, "a").output_json, Some(serde_json::json!({ "ok": 2 })));
 
     // A mensagem que não chega falha o passo, sem esperar para sempre.
     let run = s.start("steps:\n  - {id: a, agent: claude, machine: perto, prompt: responda, output: {format: json}}\n");
@@ -810,12 +824,13 @@ async fn o_laco_roda_cada_item_la_e_uma_falha_para_os_outros() {
     assert_eq!(s.detail(run).run.status, WorkflowRunStatus::Succeeded);
     assert_eq!(s.row(run, "a").worktrees.len(), 3);
 
-    let run = s.start(body);
+    // A execução segue sem o laço, e mesmo assim os outros itens param.
+    let run = s.start(&format!("{body}    on_error: continue\n"));
     m.pump(&s.mgr);
     m.finish(&s.mgr, s.there(run, "lista"), &[], "{\"partes\": [\"x\", \"y\"]}");
     m.pump(&s.mgr);
     m.change(&s.mgr, s.there(run, "a[0]"), |task| task.status = TaskStatus::Failed);
-    assert_eq!((s.detail(run).run.status, s.row(run, "a[1]").status), (WorkflowRunStatus::Failed, WorkflowStepStatus::Cancelled));
+    assert_eq!((s.detail(run).run.status, s.row(run, "a[1]").status), (WorkflowRunStatus::Succeeded, WorkflowStepStatus::Cancelled));
     m.pump(&s.mgr);
     assert_eq!(m.cancels, 1);
 }
