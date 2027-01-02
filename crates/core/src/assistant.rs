@@ -354,7 +354,9 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "workflow_report",
-        doc: "Uma execução de workflow: o estado, os passos com a saída de cada um, o que falhou e o que espera o usuário.",
+        doc: "Uma execução de workflow: o estado, os passos com a saída de cada um, o que falhou e o que espera o usuário. Num passo em outra máquina, \
+              `machine` diz qual e `phase`, se o código vai (`sending`), o agent trabalha (`running`), o trabalho volta (`receiving`) ou acabou (`done`). `waiting` \
+              diz por que um passo está parado.",
         params: &[param("id", ParamKind::Text, true, "O id da execução, de `workflows` ou de `workflow_run`.")],
     },
     Tool {

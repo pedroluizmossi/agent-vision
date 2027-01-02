@@ -259,7 +259,7 @@ Serve para scripts: `av wait 1f81 && av merge 1f81`.
 av workflow ls                               # a biblioteca, com as entradas de cada um (* nas obrigatórias)
 av workflow run revisar alvo=main -C loja -w # roda no projeto e acompanha até o fim
 av workflow runs --open                      # as execuções que ainda não acabaram
-av workflow show 3c9e                        # os passos, o que falhou e o que espera você
+av workflow show 3c9e                        # os passos, em que máquina, o que falhou e o que cada um espera
 av workflow resume 3c9e                      # tenta de novo, reaproveitando os passos prontos
 ```
 

@@ -499,7 +499,7 @@ Os workflows da biblioteca, com as entradas de cada um (`required` diz as obriga
 
 ### `workflow_report`
 
-Uma execução de workflow: o estado, os passos com a saída de cada um, o que falhou e o que espera o usuário.
+Uma execução de workflow: o estado, os passos com a saída de cada um, o que falhou e o que espera o usuário. Num passo em outra máquina, `machine` diz qual e `phase`, se o código vai (`sending`), o agent trabalha (`running`), o trabalho volta (`receiving`) ou acabou (`done`). `waiting` diz por que um passo está parado.
 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|

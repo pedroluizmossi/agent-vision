@@ -1,7 +1,7 @@
 //! `av workflow`.
 
 use av_core::Project;
-use av_core::workflows::{WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus};
+use av_core::workflows::{StepRemotePhase, WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus};
 use chrono::{DateTime, Utc};
 use owo_colors::OwoColorize;
 use serde::Deserialize;
@@ -91,19 +91,68 @@ fn step_mark(status: WorkflowStepStatus) -> &'static str {
     }
 }
 
-/// A execução com um passo por linha: a saída no começo, o erro inteiro e o que espera a pessoa.
+/// Em que pé está um passo em outra máquina.
+fn phase(phase: StepRemotePhase) -> &'static str {
+    match phase {
+        StepRemotePhase::Sending => "enviando o código",
+        StepRemotePhase::Running => "rodando",
+        StepRemotePhase::Receiving => "trazendo o trabalho",
+        StepRemotePhase::Done => "pronto lá",
+    }
+}
+
+/// A execução com um passo por linha: a máquina, se é outra, a saída no começo, o erro inteiro e o que ele ou a pessoa espera.
 pub fn workflow_run_text(detail: &RunDetail, color: bool) -> String {
     let mut out = format!("{}\n", super::workflow_opened(&detail.run, color));
     for step in &detail.steps {
         let said = match (&step.error, &step.ask) {
             (Some(error), _) => strip(error),
             (None, Some(ask)) => format!("espera você no app: {}", one_line(&ask.message, 200)),
-            (None, None) if let Some(why) = step.waiting.as_ref().filter(|_| !step.status.is_finished()) => format!("à espera: {}", strip(why)),
+            (None, None) if let Some(why) = step.waits_for() => format!("à espera: {}", strip(why)),
             (None, None) => step.output.as_deref().map(|output| one_line(output, 100)).unwrap_or_default(),
         };
-        let line = format!("  {} {}  {said}", step_mark(step.status), one_line(step.label.as_deref().unwrap_or(&step.step), 60));
+        let place = step.remote.as_ref().map(|remote| {
+            let phase = if step.status.is_finished() { String::new() } else { format!(": {}", phase(remote.phase)) };
+            format!(" (em {}{phase})", one_line(&remote.machine_name, 40))
+        });
+        let name = one_line(step.label.as_deref().unwrap_or(&step.step), 60);
+        let line = format!("  {} {name}{}  {said}", step_mark(step.status), place.unwrap_or_default());
         out.push_str(line.trim_end());
         out.push('\n');
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use av_core::workflows::StepRemote;
+
+    #[test]
+    fn a_execucao_diz_a_maquina_a_fase_e_o_que_cada_passo_espera() {
+        let run = WorkflowRun::new("partes", "", uuid::Uuid::nil(), Default::default());
+        let step = |id: &str, status, phase, waiting: Option<&str>| {
+            let remote = StepRemote { machine_name: "servidor".into(), phase, waiting: waiting.map(Into::into), ..StepRemote::default() };
+            WorkflowStepRun { status, remote: Some(remote), ..WorkflowStepRun::pending(run.id, id) }
+        };
+        let done = WorkflowStepRun { output: Some("fiz".into()), ..step("contrato", WorkflowStepStatus::Succeeded, StepRemotePhase::Done, Some("velho")) };
+        let held = WorkflowStepRun { waiting: Some("o passo `api` está usando a mesma worktree".into()), ..WorkflowStepRun::pending(run.id, "ler") };
+        let steps = vec![
+            done,
+            step("api", WorkflowStepStatus::Running, StepRemotePhase::Sending, Some("a ligação caiu")),
+            step("tela", WorkflowStepStatus::Running, StepRemotePhase::Running, None),
+            held,
+        ];
+        let text = workflow_run_text(&RunDetail { run, steps }, false);
+        let lines: Vec<&str> = text.lines().skip(1).collect();
+        assert_eq!(
+            lines,
+            [
+                "  ✓ contrato (em servidor)  fiz",
+                "  ● api (em servidor: enviando o código)  à espera: a ligação caiu",
+                "  ● tela (em servidor: rodando)",
+                "  · ler  à espera: o passo `api` está usando a mesma worktree",
+            ]
+        );
+    }
 }
