@@ -324,12 +324,13 @@ async fn continue_session(
         skills: None,
         account: place.account,
         chosen_by: None,
+        parts: Vec::new(),
     };
     if let Some(denied) = super::tasks::plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd).await {
         return Err(denied.into());
     }
     let meta = origin(&caller, agent, &id);
-    let options = av_core::SubmitOptions { meta, attachments: body.attachments, from_user: caller.is_master(), ..Default::default() };
+    let options = av_core::SubmitOptions { meta, attachments: body.attachments, from_user: caller.is_master(), origin: caller.origin(), plugin: caller.plugin(), ..Default::default() };
     let manager = s.manager.clone();
     let task = blocking(&manager, move |m| {
         let task = m.continue_session_with(spec, id, options)?;
@@ -424,12 +425,13 @@ async fn hand_off(
         // Ida para o Claude Code: a conta sai do projeto e dos padrões, como em qualquer envio.
         account: None,
         chosen_by: None,
+        parts: Vec::new(),
     };
     if let Some(denied) = super::tasks::plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd).await {
         return Err(denied.into());
     }
     let meta = origin(&caller, from, &id);
-    let options = av_core::SubmitOptions { meta, attachments: body.attachments, from_user: caller.is_master(), ..Default::default() };
+    let options = av_core::SubmitOptions { meta, attachments: body.attachments, from_user: caller.is_master(), origin: caller.origin(), plugin: caller.plugin(), ..Default::default() };
     let manager = s.manager.clone();
     let task = blocking(&manager, move |m| {
         let (task, _) = m.submit_with(spec, options)?;

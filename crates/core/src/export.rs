@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use crate::model::{EventKind, Task, TaskEvent};
+use crate::model::{EventKind, MessageOrigin, MessagePart, Task, TaskEvent, attached};
 
 /// Saída de ferramenta maior que isso é cortada: o arquivo é para ler, não para reproduzir.
 const MAX_OUTPUT: usize = 4000;
@@ -39,13 +39,43 @@ fn cut(text: &str) -> String {
     format!("{head}\n… (cortado)")
 }
 
+/// O texto escrito e, numa lista, o nome do que foi junto: o conteúdo das partes é dado para o agent.
+fn write_message(out: &mut String, who: &str, text: &str, parts: &[MessagePart]) {
+    let _ = writeln!(out, "## {who}\n");
+    if !text.trim().is_empty() {
+        let _ = writeln!(out, "{}\n", text.trim());
+    }
+    for note in parts {
+        if let MessagePart::AgentNote { body, .. } = note {
+            let _ = writeln!(out, "{}\n", body.trim());
+        }
+    }
+    let attached = attached(parts);
+    for line in &attached {
+        let _ = writeln!(out, "- {}", line.replace('\n', " "));
+    }
+    if !attached.is_empty() {
+        let _ = writeln!(out);
+    }
+}
+
+/// Quem pediu, no título da mensagem.
+fn who(origin: Option<MessageOrigin>, plugin: Option<&str>) -> String {
+    match (origin.and_then(MessageOrigin::label), plugin) {
+        (None, _) => "Você".to_owned(),
+        (Some(label), Some(plugin)) => format!("{label} {plugin}"),
+        (Some(label), None) => label.to_owned(),
+    }
+}
+
 pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) -> String {
     let mut out = String::new();
     // O nome que o usuário deu à tarefa vence.
+    let prompt = task.spec.shown_prompt();
     let title = [&task.title, &task.spec.role]
         .into_iter()
         .find_map(|name| name.as_deref().map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned))
-        .unwrap_or_else(|| task.spec.prompt.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("").chars().take(80).collect());
+        .unwrap_or_else(|| prompt.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("").chars().take(80).collect());
     let _ = writeln!(out, "# {title}\n");
     let mut meta = vec![
         format!("- **Agent:** {}", task.spec.agent.label()),
@@ -73,7 +103,7 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
 
     // Tarefas antigas não gravaram a instrução inicial como evento.
     if !events.iter().any(|e| matches!(e.kind, EventKind::UserMessage { .. })) {
-        let _ = writeln!(out, "## Você\n\n{}\n", task.spec.prompt.trim());
+        write_message(&mut out, &who(task.origin, task.origin_plugin.as_deref()), &task.spec.prompt, &task.spec.parts);
     }
     let mut last_speaker = "";
     for event in events {
@@ -136,9 +166,9 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                 let _ = writeln!(out, "> _A conversa voltou a uma mensagem anterior: o que veio depois dela, até aqui, saiu do contexto do agent._\n");
                 last_speaker = "";
             }
-            EventKind::UserMessage { text, attachments, author, .. } => {
-                let who = author.as_ref().map_or_else(|| "Você".to_owned(), |author| author.label());
-                let _ = writeln!(out, "## {who}\n\n{}\n", text.trim());
+            EventKind::UserMessage { text, parts, origin, plugin, attachments, author, .. } => {
+                let who = author.as_ref().map_or_else(|| who(*origin, plugin.as_deref()), |author| author.label());
+                write_message(&mut out, &who, text, parts);
                 for a in attachments {
                     let _ = writeln!(out, "- anexo: `{}`\n", a.name);
                 }
@@ -320,7 +350,7 @@ pub fn tasks_csv(tasks: &[Task], sep: char) -> String {
             t.spec.agent.as_str().to_owned(),
             csv_text(t.spec.model.as_deref().unwrap_or_default()),
             csv_text(t.spec.role.as_deref().unwrap_or_default()),
-            csv_text(&t.spec.prompt),
+            csv_text(&t.spec.shown_prompt()),
             csv_text(&t.spec.cwd),
             t.cost_usd.map(decimal).unwrap_or_default(),
             duration,

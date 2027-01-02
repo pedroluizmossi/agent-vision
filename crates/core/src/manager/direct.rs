@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::assistant::{MAX_PROMPT_CHARS, compact, invalid, is_new_plan, required, text};
-use super::{Manager, Result, SubmitOptions};
+use super::{Manager, MessageOptions, Result, SubmitOptions};
 use crate::assistant::{self, ActionState, AssistantAction};
 use crate::direct;
 use crate::model::{Autonomy, Task, TaskSpec, WorktreeState};
@@ -207,7 +207,9 @@ impl Manager {
         let send = || -> Result<()> {
             let id = |field: &str| action.arguments[field].as_str().and_then(|id| id.parse::<Uuid>().ok()).ok_or_else(|| invalid("pedido sem item"));
             let prompt = self.work_prompt(id("project")?, id("work_id")?, Default::default())?;
-            self.queue_message(action.task_id, direct::approved_message(&action.arguments, &prompt), Vec::new())?;
+            let message = direct::approved_message(&action.arguments, &prompt);
+            let options = MessageOptions::by_system(&message);
+            self.queue_message_opts(action.task_id, message, options)?;
             Ok(())
         };
         if let Err(e) = send() {

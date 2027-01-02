@@ -21,7 +21,7 @@ pub(super) async fn get(State(s): State<AppState>, Path(id): Path<Uuid>) -> Resp
 fn brief(manager: &Manager, task: &Task) -> Result<Value, ManagerError> {
     let cwd = task.spec.cwd.as_str();
     let role = task.spec.role.clone().filter(|r| !r.is_empty());
-    let title = role.unwrap_or_else(|| task.spec.prompt.lines().next().unwrap_or("").chars().take(TITLE_CHARS).collect());
+    let title = role.unwrap_or_else(|| task.spec.shown_prompt().lines().next().unwrap_or("").chars().take(TITLE_CHARS).collect());
     // Todos os que contêm a pasta, e não só o mais próximo: um filtro pelo projeto de fora vale para o que está dentro dele.
     let projects: Vec<Uuid> = manager.projects()?.into_iter().filter(|p| av_core::paths::is_within(cwd, &p.path)).map(|p| p.id).collect();
     Ok(json!({
@@ -30,7 +30,7 @@ fn brief(manager: &Manager, task: &Task) -> Result<Value, ManagerError> {
         "agent_label": task.spec.agent.label(),
         "title": title,
         "role": task.spec.role,
-        "prompt": task.spec.prompt,
+        "prompt": task.spec.shown_prompt(),
         "cwd": cwd,
         "projects": projects,
         "labels": task.labels,

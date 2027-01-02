@@ -54,9 +54,9 @@ use crate::problems::{ProblemKind, Remedy};
 use crate::providers::Capability;
 use crate::task_pull::PullText;
 use crate::work::WorkItem;
-use crate::model::{AgentKind, AuthorKind, Autonomy, BusMessage, MessageAuthor, Preset, PresetInput, Project, ProjectScope, QueuedMessage, ServiceInput, ServicePrepare, Task, TaskFilter, TaskSpec, TaskStatus, WaitReason, Workspace};
+use crate::model::{AgentKind, AuthorKind, Autonomy, BusMessage, MessageAuthor, MessageOrigin, Preset, PresetInput, Project, ProjectScope, QueuedMessage, ServiceInput, ServicePrepare, Task, TaskFilter, TaskSpec, TaskStatus, WaitReason, Workspace};
 
-use super::{Manager, ManagerError, Result, SubmitOptions};
+use super::{Manager, ManagerError, MessageOptions, Result, SubmitOptions};
 
 mod conversations;
 mod operations;
@@ -185,7 +185,8 @@ enum Opened {
 
 /// O título de uma tarefa para o cartão.
 fn task_title(task: &Task) -> String {
-    let text = task.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(&task.spec.prompt);
+    let prompt = task.spec.shown_prompt();
+    let text = task.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(&prompt);
     assistant::clip(text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default(), 100)
 }
 
@@ -233,7 +234,7 @@ fn task_row(task: &Task, project: Option<&Project>) -> Value {
     let row = json!({
         "id": task.id,
         "type": if task.spec.chat { "chat" } else { "task" },
-        "title": assistant::clip(task.title.as_deref().unwrap_or(&task.spec.prompt), 160),
+        "title": assistant::clip(task.title.as_deref().unwrap_or(&task.spec.shown_prompt()), 160),
         "status": task.status,
         "project": project.map(|p| p.name.as_str()),
         "agent": task.spec.agent.label(),
@@ -265,7 +266,7 @@ fn task_view(task: &Task, project: Option<&Project>, max_prompt: usize, max_resu
         "agent": task.spec.agent.label(),
         "model": task.model_used.as_deref().or(task.spec.model.as_deref()),
         "autonomy": task.spec.autonomy,
-        "prompt": cuts::clip(&task.spec.prompt, max_prompt),
+        "prompt": cuts::clip(&task.spec.full_prompt(), max_prompt),
         "result": task.summary.as_deref().map(|summary| cuts::clip(summary, max_result)),
         "cost_usd": task.cost_usd,
         "created_at": task.created_at,
@@ -419,7 +420,9 @@ impl Manager {
             (assistant::META_ROLE.to_owned(), assistant::ROLE_SCOPED.to_owned()),
             (assistant::META_SCOPE.to_owned(), project.id.to_string()),
         ]);
-        let (task, _) = self.submit_bot_child(&parent, spec, SubmitOptions { meta, ..SubmitOptions::default() }, false)?;
+        // Só o usuário chama o assistente de uma conversa.
+        let options = SubmitOptions { meta, origin: Some(MessageOrigin::User), ..SubmitOptions::default() };
+        let (task, _) = self.submit_bot_child(&parent, spec, options, false)?;
         // A mãe parada (a conversa entre os turnos) passa a esperar a entrega; rodando, o fim do turno dela a conta.
         self.deliver(parent.id);
         // É por esta marca que o app mostra, na conversa que chamou, os pedidos que o assistente fizer.
@@ -1657,14 +1660,16 @@ impl Manager {
 
     /// Leva ao assistente o fim de um pedido que esperava o usuário. Com a conversa no meio de um turno (a entrega
     /// de uma tarefa que ele delegou pode chegar antes), a mensagem espera na fila e sai no fim dele
-    /// ([`Manager::queue_message`]). A conversa encerrada ou apagada fica sem a mensagem: o registro já diz o que
+    /// ([`Manager::queue_message_opts`]). A conversa encerrada ou apagada fica sem a mensagem: o registro já diz o que
     /// aconteceu.
     fn assistant_report(&self, action: &AssistantAction) {
         // O bot já acabou: o registro mostra a resposta, e nenhum turno abre por ela ([`requests`]).
         if self.get_task(action.task_id).is_ok_and(|task| Self::uses_approval_requests(&task)) {
             return;
         }
-        if let Err(e) = self.queue_message(action.task_id, assistant::outcome_message(action), Vec::new()) {
+        let message = assistant::outcome_message(action);
+        let options = MessageOptions::by_system(&message);
+        if let Err(e) = self.queue_message_opts(action.task_id, message, options) {
             tracing::debug!(task = %action.task_id, "fim do pedido do assistente fora da conversa: {e}");
         }
     }

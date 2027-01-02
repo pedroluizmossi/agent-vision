@@ -214,7 +214,9 @@ ignora acentos e maiúsculas) com:
 
 - uma linha por tarefa (`seq` 0): prompt, função, resultado e título;
 - uma linha por evento legível: mensagem do usuário e do agent, resultado, erro e chamada de ferramenta
-  (nome e os primeiros 2.000 caracteres da entrada). Raciocínio, stderr e linhas cruas ficam de fora.
+  (nome e os primeiros 2.000 caracteres da entrada). Raciocínio, stderr e linhas cruas ficam de fora;
+- uma linha à parte com o nome e o endereço do que a mensagem ou o pedido citou. O resto das
+  [partes](../referencia/websocket.md#partes-da-mensagem) fica de fora.
 
 Triggers em `tasks` e `events` mantêm o índice. Antes de inserir um evento, o SQLite consulta a chave
 `(task_id, seq)` em `events`. Só se for uma substituição ele procura o texto antigo para removê-lo do FTS,
@@ -298,7 +300,8 @@ Apagar tarefas uma a uma não compacta; o espaço volta na limpeza seguinte.
 ### Mudanças de esquema
 
 Não há sistema de migrações. O `open` usa `CREATE TABLE IF NOT EXISTS` e `CREATE INDEX IF NOT EXISTS`,
-acrescenta colunas que faltam com `ALTER TABLE` e preenche o que der a partir dos dados antigos. **Um
+acrescenta colunas que faltam com `ALTER TABLE` e preenche o que der a partir dos dados antigos. As mensagens de antes das
+partes são convertidas uma vez, numa transação só (`store/message_format.rs`): se ela falha, nada muda e o banco não abre. **Um
 banco existente precisa continuar abrindo**: ao mudar o esquema, teste com um banco criado pela versão
 anterior.
 

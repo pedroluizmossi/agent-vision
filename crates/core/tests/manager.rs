@@ -75,6 +75,7 @@ fn spec() -> TaskSpec {
         skills: None,
         account: None,
         chosen_by: None,
+        parts: Vec::new(),
     }
 }
 
@@ -918,7 +919,7 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     assert!(events.iter().any(|e| matches!(e.kind, EventKind::Result { cost_usd: Some(c), .. } if c == 0.5)));
     assert!(events.windows(2).all(|w| w[1].seq == w[0].seq + 1));
     let second: Vec<_> = events.iter().filter(|e| e.seq > first_turn).map(|e| &e.kind).collect();
-    assert_eq!(second[0], &EventKind::UserMessage { text: "e agora?".into(), attachments: vec![], message_id: None, from: None, author: None, by_tool: false });
+    assert_eq!(second[0], &EventKind::said("e agora?"));
     assert!(second.iter().any(
         |k| matches!(k, EventKind::Message { text } if text.contains("--resume sess-1"))
     ));

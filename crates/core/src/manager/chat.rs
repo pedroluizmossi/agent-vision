@@ -30,6 +30,8 @@
 //! - Autonomia, modelo e esforço mudados numa mensagem ficam no `spec` e valem do turno em diante. Na fila vai só o
 //!   esforço (`QueuedMessage::effort`), que vale quando a mensagem sai.
 //!   Numa subtarefa a autonomia nunca passa da do pai (`Manager::delegate`).
+//! - **O texto é só o que quem mandou escreveu.** O que vai junto são as partes ([`crate::model::message`]), que seguem pela fila e pelo log
+//!   até o `Runner` montar o texto da CLI. Quem pediu (`origin`) sai de um lugar só, [`MessageOptions::asked_by`].
 
 use std::path::PathBuf;
 
@@ -37,7 +39,7 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use crate::adapters::Turn;
-use crate::model::{Attachment, Autonomy, BusMessage, DeliveryReason, EventKind, MessageAuthor, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WorktreeState};
+use crate::model::{Attachment, Autonomy, BusMessage, DeliveryReason, EventKind, MessageAuthor, MessageOrigin, MessagePart, NoticeKind, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WorktreeState};
 
 use super::{Manager, ManagerError, Result};
 use crate::store::deliveries::TurnStart;
@@ -98,8 +100,12 @@ pub struct MessageOptions {
     pub effort: Option<String>,
     /// Com um turno em andamento, entra nele em vez de esperar o fim (ADR 0073).
     pub enter_turn: bool,
-    /// O que o daemon junta depois do texto, à vista na conversa: o resultado dos comandos que o usuário executou (ADR 0068).
-    pub note: Option<String>,
+    /// O que vai junto do texto: o que o usuário citou, o resultado dos comandos que ele executou (ADR 0068).
+    pub parts: Vec<MessagePart>,
+    /// Quem pediu, quando quem chama sabe. Sem ela, sai do resto ([`MessageOptions::asked_by`]). Nunca vem de um cliente.
+    pub origin: Option<MessageOrigin>,
+    /// O plugin que a mandou, com `origin` de plugin.
+    pub plugin: Option<String>,
     /// O usuário a escreveu, com o token mestre ([`Task::asked_by_user`]). O padrão é não.
     pub from_user: bool,
     /// A tarefa que delegou esta e a mandou ([`QueuedMessage::from`]).
@@ -109,19 +115,54 @@ pub struct MessageOptions {
 }
 
 impl MessageOptions {
-    /// `text` com a nota, que sai das opções.
-    pub(super) fn with_note(&mut self, text: String) -> String {
-        match self.note.take() {
-            Some(note) if text.trim().is_empty() => note,
-            Some(note) => format!("{}\n\n{note}", text.trim_end()),
-            None => text,
-        }
+    /// Um aviso que o daemon manda no lugar do usuário, com o jeito de mostrá-lo.
+    pub(super) fn by_system(text: &str) -> Self {
+        let notice = crate::message_reader::notice(text)
+            .unwrap_or_else(|| MessagePart::Notice { kind: NoticeKind::Notice, subject: crate::message_reader::first_sentence(text.trim()).to_owned() });
+        Self { origin: Some(MessageOrigin::System), parts: vec![notice], ..Self::default() }
     }
+
+    /// Uma mensagem de um passo de workflow.
+    pub(super) fn by_workflow() -> Self {
+        Self { origin: Some(MessageOrigin::Workflow), ..Self::default() }
+    }
+
+    /// Quem pediu. O autor e quem delegou são agents, e `from_user` é o usuário; fora isso, vale quem abre o turno.
+    fn asked_by(&self, turn: &TurnOrigin) -> Option<MessageOrigin> {
+        let agent = self.author.is_some() || self.from.is_some();
+        self.origin.or(agent.then_some(MessageOrigin::Agent)).or(self.from_user.then_some(MessageOrigin::User)).or(match turn {
+            TurnOrigin::User => None,
+            TurnOrigin::Invoked(_) | TurnOrigin::Terminal => Some(MessageOrigin::Agent),
+            TurnOrigin::Coordination(_) | TurnOrigin::Recovery(..) | TurnOrigin::Deliveries(..) | TurnOrigin::Panel(_) | TurnOrigin::Watches(_) => Some(MessageOrigin::System),
+        })
+    }
+
+    /// A retomada que o botão do app manda pelo usuário é o aviso do daemon, e não texto dele.
+    fn settled(mut self, text: &str) -> Self {
+        if self.parts.is_empty() && let Some(notice) = crate::message_reader::resumed_notice(text) {
+            self.parts = vec![notice];
+            self.origin = Some(MessageOrigin::System);
+        }
+        self
+    }
+}
+
+/// Uma mensagem que está no log, para repeti-la.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SentMessage {
+    pub text: String,
+    pub parts: Vec<MessagePart>,
+    pub author: Option<MessageAuthor>,
+    pub origin: Option<MessageOrigin>,
+    pub plugin: Option<String>,
 }
 
 impl From<&QueuedMessage> for MessageOptions {
     fn from(item: &QueuedMessage) -> Self {
-        Self { attachments: item.attachments.clone(), effort: item.effort.clone(), from_user: item.from_user, from: item.from, author: item.author.clone(), ..Self::default() }
+        Self {
+            attachments: item.attachments.clone(), effort: item.effort.clone(), from_user: item.from_user, from: item.from, author: item.author.clone(),
+            parts: item.parts.clone(), origin: item.origin, plugin: item.plugin.clone(), ..Self::default()
+        }
     }
 }
 
@@ -490,23 +531,23 @@ impl Manager {
     }
 
     /// Continua a conversa com as opções do turno (anexos, autonomia e modelo).
-    pub fn send_message_with(&self, id: Uuid, text: String, mut options: MessageOptions) -> Result<Task> {
+    pub fn send_message_with(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
+        let options = options.settled(&text);
         if options.from_user {
-            let asked = text.clone();
-            let text = options.with_note(text);
+            let asked = asked_text(&text, &options.parts);
             return self.with_step_request(id, &asked, || {
                 let _claim = self.inner.claims.lock(id);
                 self.send_locked(id, text, options, TurnOrigin::User)
             });
         }
-        let text = options.with_note(text);
         let _claim = self.inner.claims.lock(id);
         self.send_locked(id, text, options, TurnOrigin::User)
     }
 
     /// [`Manager::send_message_with`] já com `claims` seguro.
     pub(super) fn send_locked(&self, id: Uuid, text: String, options: MessageOptions, origin: TurnOrigin) -> Result<Task> {
-        validate_message(&text, &options.attachments)?;
+        validate_message(&text, &options.parts, &options.attachments)?;
+        let asked_by = options.asked_by(&origin);
         let mut task = self.get_task(id)?;
         if !task.status.is_idle() || self.engaged(id) {
             return Err(ManagerError::Busy(id));
@@ -591,6 +632,9 @@ impl Manager {
         }
         let turn = Turn {
             prompt: text,
+            parts: options.parts,
+            origin: asked_by,
+            plugin: options.plugin,
             resume: session,
             fork: false,
             message_id: None,
@@ -640,22 +684,22 @@ impl Manager {
         Ok(self.start(task, program, turn, seq, start)?)
     }
 
-    /// O que a conversa já tinha quando a mensagem `prompt` abre uma sessão nova, porque a tarefa parou antes de a CLI
-    /// registrar a dela: o texto para juntar ao pedido e os anexos das mensagens de antes. O log já tem `prompt`.
+    /// O que a conversa já tinha quando a mensagem `prompt` (já composta) abre uma sessão nova, porque a tarefa parou antes de a CLI
+    /// registrar a dela: o texto para juntar ao pedido e os anexos das mensagens de antes. O log já tem a mensagem.
     pub(super) fn unread_requests(&self, task: &Task, prompt: &str) -> Result<(String, Vec<Attachment>)> {
         let mut attachments = Vec::new();
         let mut earlier: Vec<(String, String)> = Vec::new();
         let events = self.inner.store.tail_messages(task.id, UNREAD_MESSAGES)?;
         // Cancelada ainda na fila, a primeira mensagem não chegou ao log.
-        if !events.iter().any(|e| matches!(&e.kind, EventKind::UserMessage { text, .. } if *text == task.spec.prompt)) {
-            earlier.push(("Usuário".into(), task.spec.prompt.clone()));
+        if !events.iter().any(|e| matches!(&e.kind, EventKind::UserMessage { text, parts, .. } if *text == task.spec.prompt && *parts == task.spec.parts)) {
+            earlier.push(("Usuário".into(), task.spec.full_prompt()));
             attachments.extend(self.first_attachments(task.id));
         }
         for event in events {
             match event.kind {
-                EventKind::UserMessage { text, attachments: files, author, .. } => {
+                EventKind::UserMessage { text, parts, attachments: files, author, .. } => {
                     attachments.extend(files);
-                    earlier.push((author.map_or_else(|| "Usuário".into(), |author| author.label()), text));
+                    earlier.push((author.map_or_else(|| "Usuário".into(), |author| author.label()), crate::model::compose(&text, &parts)));
                 }
                 EventKind::Message { text } => earlier.push((task.spec.agent.label().into(), text)),
                 _ => {}
@@ -695,6 +739,10 @@ impl Manager {
         let seq = self.inner.store.last_seq(id)?;
         let turn = Turn {
             prompt: String::new(),
+            parts: Vec::new(),
+            // A própria CLI.
+            origin: Some(MessageOrigin::System),
+            plugin: None,
             resume: Some(session),
             fork: false,
             message_id: None,
@@ -743,40 +791,40 @@ impl Manager {
 
     /// [`Manager::queue_message`] com o que vale na fila: anexos, esforço e [`MessageOptions::enter_turn`]. Com ele, na
     /// sessão viva, a mensagem entra no turno em andamento sem interromper nada, na ordem da fila (ADR 0073).
-    pub fn queue_message_opts(&self, id: Uuid, text: String, mut options: MessageOptions) -> Result<Task> {
+    pub fn queue_message_opts(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
+        let options = options.settled(&text);
         if options.from_user {
-            let asked = text.clone();
-            let text = options.with_note(text);
+            let asked = asked_text(&text, &options.parts);
             return self.with_step_request(id, &asked, || {
                 let _claim = self.inner.claims.lock(id);
                 self.queue_locked(id, text, options)
             });
         }
-        let text = options.with_note(text);
         let _claim = self.inner.claims.lock(id);
         self.queue_locked(id, text, options)
     }
 
-    /// Quem escreveu a mensagem `seq` da conversa, para repeti-la sem ela virar do usuário. `None`: foi ele, ou o texto é outro.
-    pub fn author_of(&self, id: Uuid, seq: u64, text: &str) -> Result<Option<MessageAuthor>> {
+    /// A mensagem `seq` da conversa como está no log, para repeti-la inteira sem ela virar de outra pessoa. `None`: não é uma mensagem.
+    pub fn sent_message(&self, id: Uuid, seq: u64) -> Result<Option<SentMessage>> {
         let found = self.inner.store.event_at(id, seq)?;
         Ok(match found.map(|event| event.kind) {
-            Some(EventKind::UserMessage { text: said, author, .. }) if said == text => author,
+            Some(EventKind::UserMessage { text, parts, author, origin, plugin, .. }) => Some(SentMessage { text, parts, author, origin, plugin }),
             _ => None,
         })
     }
 
     pub(super) fn queue_locked(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
-        let MessageOptions { attachments, effort, enter_turn, from_user, from, author, .. } = options;
-        validate_message(&text, &attachments)?;
+        let origin = options.asked_by(&TurnOrigin::User);
+        let MessageOptions { attachments, effort, enter_turn, from_user, from, author, parts, plugin, .. } = options;
+        validate_message(&text, &parts, &attachments)?;
         let effort = clean_effort(effort)?;
         let task = self.get_task(id)?;
         let busy = !task.status.is_idle() || self.engaged(id);
         if !busy && task.queue.is_empty() {
-            return self.send_locked(id, text, MessageOptions { attachments, effort, from_user, author, ..Default::default() }, TurnOrigin::User);
+            return self.send_locked(id, text, MessageOptions { attachments, effort, from_user, author, parts, origin, plugin, ..Default::default() }, TurnOrigin::User);
         }
         let at_turn_end = enter_turn && task.status == TaskStatus::Running && !self.live_open_for(id);
-        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, from_user, created_at: Utc::now(), at_turn_end, enter_turn, from, author };
+        let item = QueuedMessage { id: Uuid::new_v4(), text, parts, origin, plugin, attachments, effort, from_user, created_at: Utc::now(), at_turn_end, enter_turn, from, author };
         let (task, _) = self
             .inner
             .store
@@ -976,7 +1024,7 @@ impl Manager {
                     return Ok(());
                 }
                 // É o mesmo pedido que segue: a mensagem não muda de quem ele é.
-                let options = MessageOptions { from_user: task.asked_by_user, ..Default::default() };
+                let options = MessageOptions { from_user: task.asked_by_user, ..MessageOptions::by_system(BACKGROUND_MESSAGE) };
                 let task = self.queue_locked(id, BACKGROUND_MESSAGE.into(), options)?;
                 let item = task.queue.last().map(|q| q.id).ok_or_else(nothing)?;
                 self.send_queued_now_locked(id, item).map(|_| ())
@@ -1066,8 +1114,14 @@ impl Manager {
     }
 }
 
-fn validate_message(text: &str, attachments: &[Attachment]) -> Result<()> {
-    if text.trim().is_empty() && attachments.is_empty() {
+/// O pedido como quem revisa o passo o lê: sem o resultado dos comandos.
+fn asked_text(text: &str, parts: &[MessagePart]) -> String {
+    let parts: Vec<MessagePart> = parts.iter().filter(|part| !matches!(part, MessagePart::Commands { .. })).cloned().collect();
+    crate::model::compose(text, &parts)
+}
+
+fn validate_message(text: &str, parts: &[MessagePart], attachments: &[Attachment]) -> Result<()> {
+    if attachments.is_empty() && crate::model::is_blank(text, parts) {
         return Err(ManagerError::Invalid("a mensagem não pode ser vazia".into()));
     }
     if attachments.len() > MAX_ATTACHMENTS {

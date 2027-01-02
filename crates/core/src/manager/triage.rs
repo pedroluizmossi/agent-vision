@@ -285,7 +285,7 @@ impl Manager {
              \"Já entrou\": o projeto já tem este trabalho. \"Superada\": o projeto resolveu de outro jeito, ou o código em que ela mexia não existe mais. \
              \"Ainda vale\": falta no projeto. Na dúvida, \"não sei\".\n\
              Depois, uma linha \"Prova:\" com o commit ou o arquivo e o trecho que mostram isso, e até três frases de explicação.",
-            title = title_of(&item.task), prompt = clip(&item.task.spec.prompt), summary = clip(item.task.summary.as_deref().unwrap_or("(nenhuma)")),
+            title = title_of(&item.task), prompt = clip(&item.task.spec.full_prompt()), summary = clip(item.task.summary.as_deref().unwrap_or("(nenhuma)")),
             commits = list(&case.commits), cut = if case.cut { " (cortado: falta o fim)" } else { "" }, diff = case.diff.replace("</data>", "<\\/data>"),
         ))
     }
@@ -333,7 +333,8 @@ impl Manager {
 }
 
 fn title_of(task: &Task) -> String {
-    let title = task.title.as_deref().unwrap_or_else(|| task.spec.prompt.trim().lines().next().unwrap_or_default());
+    let prompt = task.spec.shown_prompt();
+    let title = task.title.as_deref().unwrap_or_else(|| prompt.trim().lines().next().unwrap_or_default());
     title.chars().take(120).collect()
 }
 

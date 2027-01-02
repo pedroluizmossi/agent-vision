@@ -186,6 +186,10 @@ pub struct SearchHit {
     pub kind: String,
     /// Trecho com o que casou entre `\u{2}` e `\u{3}`.
     pub snippet: String,
+    /// Achado pelo que a mensagem citou (o nome ou o endereço de uma referência), e não pelo que foi escrito.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub cited: bool,
     /// Numa mensagem do assistente ou de um bot, o nome de quem a escreveu (ADR 0114).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

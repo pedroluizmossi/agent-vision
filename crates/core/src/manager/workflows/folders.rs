@@ -427,7 +427,8 @@ impl Manager {
 
 /// Como os commits do trabalho de um passo o chamam: o nome da tarefa (`workflow: passo`).
 fn title_of(task: &Task) -> String {
-    let text = task.title.as_deref().unwrap_or(&task.spec.prompt);
+    let prompt = task.spec.shown_prompt();
+    let text = task.title.as_deref().unwrap_or(&prompt);
     text.lines().next().unwrap_or_default().trim().chars().take(72).collect()
 }
 

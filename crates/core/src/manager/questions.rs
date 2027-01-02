@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use super::chat::{MessageOptions, TurnOrigin};
 use super::{Manager, ManagerError, Result};
-use crate::model::{BusMessage, EventKind, Task, TaskStatus, WaitReason};
+use crate::model::{BusMessage, EventKind, MessagePart, Task, TaskStatus, WaitReason};
 use crate::questions::{AgentQuestion, MAX_KEPT, MAX_OPEN, QuestionAnswer, QuestionInput, QuestionState};
 use crate::store::off_runtime;
 
@@ -47,7 +47,7 @@ fn find(task: &Task, number: u32) -> Result<&AgentQuestion> {
     task.questions.iter().find(|q| q.number == number).ok_or_else(|| ManagerError::Invalid(format!("esta tarefa não tem a pergunta #{number}")))
 }
 
-/// O que o agent trabalhando recebe de uma pergunta ignorada. O app reconhece o começo (`lib/daemon-notes.ts`).
+/// O que o agent trabalhando recebe de uma pergunta ignorada. [`crate::message_reader`] reconhece o começo.
 fn ignored_note(question: &AgentQuestion) -> String {
     let text = question.text.split_whitespace().collect::<Vec<_>>().join(" ");
     format!("[agent-vision] O usuário ignorou a pergunta #{}: {text}\nA resposta não vem. Siga sem ela e não repita a pergunta.", question.number)
@@ -150,8 +150,9 @@ impl Manager {
         // Quem já respondeu e só espera um comando está parado: avisar seria outra rodada do modelo.
         let working = !before.status.is_idle() && before.waiting != Some(WaitReason::Background);
         if question.state == QuestionState::Ignored && working {
-            let options = MessageOptions { enter_turn: true, from_user: true, ..MessageOptions::default() };
-            match self.queue_locked(id, ignored_note(&question), options) {
+            let note = ignored_note(&question);
+            let options = MessageOptions { enter_turn: true, from_user: true, ..MessageOptions::by_system(&note) };
+            match self.queue_locked(id, note, options) {
                 Ok(sent) => question.message = sent.queue.iter().map(|q| q.id).find(|item| !before.queue.iter().any(|q| q.id == *item)),
                 // Com a fila cheia a pergunta fecha do mesmo jeito: `question_status` conta.
                 Err(e) => tracing::warn!(task = %id, "o agent não foi avisado da pergunta ignorada: {e}"),
@@ -208,14 +209,14 @@ impl Manager {
             text => text.map_err(ManagerError::Invalid)?,
         };
         let author = options.author.clone();
-        let extra = !options.attachments.is_empty() || options.effort.is_some() || options.note.is_some();
-        let prompt = options.with_note(format!("Resposta à pergunta #{number} (\"{}\"): {text}", question.text));
+        let extra = !options.attachments.is_empty() || options.effort.is_some() || !options.parts.is_empty();
+        options.parts.insert(0, MessagePart::Answer { number, question: question.text.clone() });
         let sent = if before.status.is_idle() && !self.engaged(id) {
-            self.send_locked(id, prompt, options, TurnOrigin::User)?
+            self.send_locked(id, text.clone(), options, TurnOrigin::User)?
         } else if options.autonomy.is_some() || options.model.is_some() {
             return Err(ManagerError::Busy(id));
         } else {
-            self.queue_locked(id, prompt, options)?
+            self.queue_locked(id, text.clone(), options)?
         };
         let message = sent.queue.iter().map(|q| q.id).find(|item| !before.queue.iter().any(|q| q.id == *item));
         self.change_questions(id, |task| {
@@ -240,7 +241,8 @@ impl Manager {
         if !read.is_empty() {
             // Sem isto, nada na conversa diria que não foi o usuário quem respondeu.
             let authored: Vec<EventKind> = task.queue.iter().filter(|q| read.contains(&q.id) && q.author.is_some()).map(|q| EventKind::UserMessage {
-                text: q.text.clone(), attachments: Vec::new(), message_id: None, from: q.from, author: q.author.clone(), by_tool: true,
+                text: q.text.clone(), parts: q.parts.clone(), origin: q.origin, plugin: q.plugin.clone(), attachments: Vec::new(), message_id: None, from: q.from,
+                author: q.author.clone(), by_tool: true,
             }).collect();
             read.iter().for_each(|item| self.forget_send_now(id, *item));
             task = self.change_questions(id, |task| {

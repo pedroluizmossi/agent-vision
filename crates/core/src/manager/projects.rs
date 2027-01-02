@@ -240,7 +240,7 @@ impl Manager {
         let manager = self.clone();
         self.with_worktree(id, move |task, mut wt| {
             let expected = manager.plan_merge_stamp(task).map_err(|e| git::GitError::Invalid(e.to_string()))?;
-            let summary = task.spec.prompt.lines().next().unwrap_or_default().trim().to_owned();
+            let summary = task.spec.shown_prompt().lines().next().unwrap_or_default().trim().to_owned();
             let summary: String = summary.chars().take(72).collect();
             // Antes de a worktree sair, e o histórico dela junto.
             git::settle_start(&mut wt);

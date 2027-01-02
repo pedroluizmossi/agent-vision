@@ -686,6 +686,7 @@ mod tests {
             skills: None,
             account: None,
             chosen_by: None,
+            parts: Vec::new(),
         };
         let specs = also_specs(&base, &[AgentKind::Codex, AgentKind::ClaudeCode, AgentKind::Omp, AgentKind::Codex]);
         let agents: Vec<AgentKind> = specs.iter().map(|s| s.agent).collect();

@@ -1676,10 +1676,10 @@ echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
     assert_eq!((sent[0].to_name.as_deref(), sent[1].tag), (Some("Do usuário"), Some(MessageTag::Instruction)));
     assert_eq!(sides[1].iter().filter(|m| m.tag == Some(MessageTag::User)).count(), 1);
 
-    // Repetida pelo usuário depois de uma falha, ela continua de quem a escreveu; com outro texto, é dele.
+    // O log diz de quem ela é, para quem a repetir depois de uma falha.
     let seq = mgr.events(theirs.id, None).unwrap().into_iter().rev().find(|e| matches!(e.kind, EventKind::UserMessage { .. })).unwrap().seq;
-    assert!(mgr.author_of(theirs.id, seq, "Mescle o site").unwrap().is_some());
-    assert!(mgr.author_of(theirs.id, seq, "Outra coisa").unwrap().is_none());
+    let said = mgr.sent_message(theirs.id, seq).unwrap().unwrap();
+    assert!(said.text == "Mescle o site" && said.author.is_some() && said.origin == Some(av_core::MessageOrigin::Agent));
     let found = mgr.search("Mescle", 5, None).unwrap();
     assert!(found.iter().flat_map(|r| &r.hits).any(|h| h.kind == "user_message" && h.author.as_deref() == Some("Assistente")), "{found:?}");
     // O contexto que outro agent recebe também não a põe na boca do usuário.

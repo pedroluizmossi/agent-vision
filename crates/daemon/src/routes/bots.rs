@@ -64,10 +64,12 @@ async fn summary(State(s): State<AppState>) -> ApiResult<Json<Vec<av_core::bots:
 }
 
 /// Abre uma execução do bot com o pedido. `201` com a tarefa.
-async fn run(State(s): State<AppState>, Path(id): Path<Uuid>, Json(input): Json<BotRunInput>) -> ApiResult {
+async fn run(State(s): State<AppState>, Path(id): Path<Uuid>, Json(mut input): Json<BotRunInput>) -> ApiResult {
     if let Some(client_ref) = &input.client_ref {
         av_core::client_ref_from_api(client_ref).map_err(ManagerError::Invalid)?;
     }
+    // Só o token mestre chega aqui.
+    input.origin = Some(av_core::MessageOrigin::User);
     let task = blocking(&s.manager, move |m| m.bot_run(id, input)).await?;
     Ok((StatusCode::CREATED, Json(task)).into_response())
 }

@@ -23,6 +23,7 @@ pub(crate) mod events;
 mod filter;
 mod history;
 mod lock;
+mod message_format;
 pub(crate) mod notes;
 pub(crate) mod plugin_usage;
 mod processes;
@@ -381,6 +382,7 @@ impl Store {
         workspaces::init(&conn)?;
         events::init(&conn)?;
         history::init(&conn)?;
+        message_format::init(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
         Ok(Self {

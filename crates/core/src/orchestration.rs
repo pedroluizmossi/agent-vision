@@ -1152,7 +1152,7 @@ pub fn sibling(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<
                     .iter()
                     .map(|t| json!({
                         "id": t.id, "agent": t.spec.agent, "role": t.spec.role, "status": t.status.as_str(),
-                        "request": t.spec.prompt.chars().take(300).collect::<String>(),
+                        "request": t.spec.full_prompt().chars().take(300).collect::<String>(),
                     }))
                     .collect::<Vec<_>>()
             ))),

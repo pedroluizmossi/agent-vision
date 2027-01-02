@@ -70,7 +70,7 @@ pub(super) struct MessageBody {
     /// Com `queue` e um turno em andamento, entra nele em vez de esperar o fim (ADR 0073).
     #[serde(default)]
     enter_turn: bool,
-    /// O `seq` da mensagem que esta repete, com o mesmo texto: ela continua sendo de quem a escreveu (ADR 0114).
+    /// O `seq` da mensagem que esta repete, sem texto ou com o mesmo: as partes e quem a escreveu saem do log (ADR 0114).
     resend: Option<u64>,
 }
 
@@ -111,23 +111,30 @@ pub(super) async fn send_message(
         return Err(error(StatusCode::BAD_REQUEST, "painel inválido").into());
     }
     let (from_user, pending) = (caller.is_master(), s.terminals.reports.clone());
+    let (origin, plugin) = (caller.origin(), caller.plugin());
     // Numa ida só, fora do runtime: se o cliente desistir, o que vem depois do envio ainda é feito.
     let send = move |m: &av_core::Manager| {
         let attachments = m.resolve_attachments(id, &body.attachments)?;
         let before = if body.panel.is_some() { m.get_task(id)?.queue.last().map(|q| q.id) } else { None };
         // Só uma mensagem do próprio usuário leva o resultado dos comandos que ele executou pela conversa (ADR 0068).
-        // O autor sai do log, nunca do cliente.
-        let author = body.resend.map(|seq| m.author_of(id, seq, &body.text)).transpose()?.flatten();
+        // O que foi junto e o autor saem do log, nunca do cliente. Com outro texto, é uma mensagem nova.
+        let repeated = body.resend.map(|seq| m.sent_message(id, seq)).transpose()?.flatten();
+        let repeated = repeated.filter(|said| body.text.trim().is_empty() || body.text == said.text);
+        let (text, mut parts, author) = match repeated {
+            Some(said) => (said.text, said.parts, said.author),
+            None => (body.text, Vec::new(), None),
+        };
         // Repetir o que o assistente escreveu não torna o pedido do usuário (`asked_by_user`), como no envio original.
         let from_user = from_user && author.is_none();
-        let taken = if from_user && body.panel.is_none() && !is_cli_command(&body.text) { pending.take(id) } else { None };
-        let note = taken.as_ref().map(Taken::note);
+        let taken = if from_user && body.panel.is_none() && !is_cli_command(&text) { pending.take(id) } else { None };
+        parts.extend(taken.as_ref().map(Taken::part));
+        let (origin, plugin) = (if author.is_some() { None } else { origin }, plugin);
         let mut task = if body.queue {
-            let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, note, from_user, author, ..Default::default() };
-            m.queue_message_opts(id, body.text, options)?
+            let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, parts, origin, plugin, from_user, author, ..Default::default() };
+            m.queue_message_opts(id, text, options)?
         } else {
-            let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user, from: None, author };
-            m.send_message_with(id, body.text, options)?
+            let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, parts, origin, plugin, from_user, from: None, author };
+            m.send_message_with(id, text, options)?
         };
         match taken {
             Some(taken) => taken.sent(&task.queue),
@@ -183,12 +190,13 @@ pub(super) struct RewindBody {
 }
 
 pub(super) async fn rewind_task(State(s): State<AppState>, Path((id, seq)): Path<(Uuid, u64)>, Json(body): Json<RewindBody>) -> ApiResult {
-    Ok(Json(json!({ "text": s.manager.rewind(id, seq, body.files).await? })).into_response())
+    Ok(Json(s.manager.rewind(id, seq, body.files).await?).into_response())
 }
 
 /// Uma tarefa nova com uma cópia da conversa.
 pub(super) async fn fork_task(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>, Json(body): Json<TextBody>) -> ApiResult {
-    Ok((StatusCode::CREATED, Json(s.manager.fork_task_with(id, body.text, caller.is_master()).await?)).into_response())
+    let asked = av_core::SubmitOptions { from_user: caller.is_master(), origin: caller.origin(), plugin: caller.plugin(), ..Default::default() };
+    Ok((StatusCode::CREATED, Json(s.manager.fork_task_with(id, body.text, Vec::new(), asked).await?)).into_response())
 }
 
 /// A decisão sobre um pedido de permissão.
@@ -248,15 +256,16 @@ pub(super) struct AnswerBody {
 /// o token mestre: quem responde é o usuário, e não um plugin nem outro agent.
 pub(super) async fn answer_question(
     State(s): State<AppState>,
+    caller: Caller,
     Path((id, number)): Path<(Uuid, u32)>,
     Json(body): Json<AnswerBody>,
 ) -> Response {
     let pending = s.terminals.reports.clone();
     let answer = move |m: &av_core::Manager| {
         let taken = pending.take(id);
-        let note = taken.as_ref().map(Taken::note);
+        let parts = taken.as_ref().map(Taken::part).into_iter().collect();
         let attachments = m.resolve_attachments(id, &body.attachments)?;
-        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user: true, from: None, author: None };
+        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, parts, origin: caller.origin(), plugin: None, from_user: true, from: None, author: None };
         let task = m.answer_question_with(id, number, &body.answer, options)?;
         match taken {
             Some(taken) => taken.sent(&task.queue),

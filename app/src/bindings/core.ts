@@ -943,6 +943,13 @@ export type CommandDetail = { name: string, skill: boolean,
 description?: string, };
 
 /**
+ * O resultado de um comando, como o agent o lê: os nomes e a ordem dos campos são o formato.
+ */
+export type CommandResult = { command: string, cwd: string, status: CommandStatus, exit_code: number | null, output: string, truncated: boolean, };
+
+export type CommandStatus = "running" | "terminal_closed" | "not_run" | "succeeded" | "failed" | "finished_unknown_exit_code" | "unknown";
+
+/**
  * O texto depois do comando.
  */
 export type CommandText = "none" | "optional" | "required";
@@ -1244,6 +1251,11 @@ export type ContextItem = { name: string, tokens: number, };
 export type ContextPart = "system_prompt" | "tools" | "mcp" | "skills" | "memory" | "subagents" | "plugins" | "messages" | "other";
 
 /**
+ * O que uma referência cita.
+ */
+export type ContextRef = { "kind": "task", id: string, } | { "kind": "git" } | { "kind": "project_file", projectId: string, path: string, } | { "kind": "work_item", provider: IntegrationProvider, id: string, } | { "kind": "pull", number: number, } | { "kind": "plugin_item", provider: IntegrationProvider, id: string, };
+
+/**
  * Uma tarefa na lista das que mais crescem, só com os turnos do filtro.
  */
 export type ContextTask = { task_id: string, 
@@ -1526,7 +1538,19 @@ pull?: MergedPull, } | { "type": "compacted", trigger?: CompactTrigger,
 /**
  * Tokens da conversa antes e depois.
  */
-before?: number, after?: number, duration_ms?: number, } | { "type": "user_message", text: string, 
+before?: number, after?: number, duration_ms?: number, } | { "type": "user_message", 
+/**
+ * Só o que quem mandou escreveu ([`super::compose`] monta o que a CLI recebe).
+ */
+text: string, parts?: Array<MessagePart>, 
+/**
+ * Quem pediu. Ausente: não se sabe.
+ */
+origin?: MessageOrigin, 
+/**
+ * O id do plugin que a mandou, com `origin` `plugin`.
+ */
+plugin?: string, 
 /**
  * Arquivos anexados à mensagem, guardados pelo daemon.
  */
@@ -2218,6 +2242,69 @@ name: string,
 approved?: boolean, };
 
 /**
+ * Quem pediu. Ausente: não se sabe.
+ */
+export type MessageOrigin = "user" | "agent" | "workflow" | "automation" | "plugin" | "system" | "other";
+
+/**
+ * O que foi junto do texto, na ordem em que o agent lê.
+ */
+export type MessagePart = { "type": "reference" } & MessageReference | { "type": "screen", kind: ScreenKind, 
+/**
+ * O nome que ele via.
+ */
+label: string, 
+/**
+ * O id da conversa ou do projeto, ou o caminho da tela.
+ */
+target: string, 
+/**
+ * A linha como vai ao agent.
+ */
+line: string, } | { "type": "commands", results: Array<CommandResult>, } | { "type": "plan", profile?: string, text: string, } | { "type": "conversation", text: string, } | { "type": "answer", number: number, question: string, } | { "type": "notice", kind: NoticeKind, subject: string, } | { "type": "agent_note", from: string, body: string, 
+/**
+ * Relatório final de um subagente.
+ */
+report?: boolean, 
+/**
+ * A CLI a gravou cifrada.
+ */
+encrypted?: boolean, 
+/**
+ * O outro agent ficou ocioso, e `body` é o resumo do que ele fez.
+ */
+idle?: boolean, } | { "type": "context", title: string, text: string, } | { "type": "plugin" } & PluginPart | { "type": "unknown" };
+
+/**
+ * O que o usuário citou com @.
+ */
+export type MessageReference = { 
+/**
+ * A identidade, para ler de novo. Ausente: não dá para saber qual é.
+ */
+target?: ContextRef, kind: ReferenceKind, 
+/**
+ * O nome para a lista (`#319 Painel de detalhes`). Vazio no git, que a tela nomeia.
+ */
+label: string, 
+/**
+ * Exatamente o que o agent lê.
+ */
+text: string, url?: string, 
+/**
+ * De onde veio (`GitHub`).
+ */
+source?: string, 
+/**
+ * Detalhes que um plugin deu, só para a tela.
+ */
+fields?: Array<PartField>, 
+/**
+ * O idioma da introdução que o agent lê: `en`; ausente, português.
+ */
+lang?: string, };
+
+/**
  * Estado de uma mensagem, do mais fraco ao mais forte.
  */
 export type MessageStatus = "failed" | "sent" | "delivered" | "read";
@@ -2389,6 +2476,8 @@ error?: string, };
 
 export type NotedTask = { id: string, title: string, };
 
+export type NoticeKind = "approved" | "approved_failed" | "denied" | "expired" | "ignored" | "resumed" | "task" | "notice";
+
 /**
  * Worktree aberta de uma tarefa, com o espaço que ocupa (`GET /api/worktrees`).
  */
@@ -2548,6 +2637,8 @@ values: unknown,
  * A mensagem da fila que leva a resposta: tirá-la de lá reabre o painel.
  */
 message?: string, at: string, };
+
+export type PartField = { label: string, value: string, };
 
 /**
  * O que uma conversa espera do usuário, para a caixa **Aguardando você** (`GET /api/approvals`).
@@ -2830,6 +2921,19 @@ places: Array<string>,
 icon: string | null, };
 
 export type PluginOriginCount = { origin: PluginUsageOrigin, calls: number, };
+
+/**
+ * O que um plugin mandou junto da mensagem.
+ */
+export type PluginPart = { 
+/**
+ * O id do plugin, carimbado pelo daemon.
+ */
+plugin: string, 
+/**
+ * O nome do plugin, para a tela.
+ */
+name: string, title: string, text: string, url?: string, fields?: Array<PartField>, };
 
 /**
  * O motivo de um plugin não estar bem.
@@ -3275,7 +3379,15 @@ export type QuestionState = "open" | "answered" | "cancelled" | "ignored";
 /**
  * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
  */
-export type QueuedMessage = { id: string, text: string, attachments?: Array<Attachment>, 
+export type QueuedMessage = { id: string, 
+/**
+ * Só o que quem mandou escreveu.
+ */
+text: string, parts?: Array<MessagePart>, 
+/**
+ * Como em `UserMessage`.
+ */
+origin?: MessageOrigin, plugin?: string, attachments?: Array<Attachment>, 
 /**
  * O esforço que vale desta mensagem em diante (vazio: o padrão do modelo). Sem ele, segue o da tarefa.
  */
@@ -3319,6 +3431,8 @@ cost_usd: number | null, api_equivalent_usd: number | null, cost_estimated: bool
  * Quando um agendamento roda.
  */
 export type Recurrence = { "every": "once", at: string, } | { "every": "interval", minutes: number, } | { "every": "daily", time: string, weekdays: Array<number>, } | { "every": "monthly", day: number, time: string, };
+
+export type ReferenceKind = "item" | "pull" | "task" | "chat" | "git" | "file" | "plugin" | "other";
 
 /**
  * O que `GET /api/update/releases` devolve.
@@ -3472,9 +3586,9 @@ export type RevokedAction = "disable" | "warn";
  */
 export type RewindPreview = { 
 /**
- * O texto da mensagem, para escrevê-la de novo.
+ * A mensagem, para escrevê-la de novo.
  */
-text: string, 
+text: string, parts?: Array<MessagePart>, 
 /**
  * Os arquivos que voltariam juntos. `None`: a CLI não volta arquivos.
  */
@@ -3483,6 +3597,11 @@ files: Array<string> | null,
  * Por que os arquivos não podem voltar, na CLI que os volta.
  */
 files_error: string | null, };
+
+/**
+ * O texto escrito de uma mensagem e o que foi junto dele.
+ */
+export type RewoundMessage = { text: string, parts?: Array<MessagePart>, };
 
 export type RuleBehavior = "allow" | "deny" | "ask";
 
@@ -3568,6 +3687,8 @@ export type ScheduleTarget = { "kind": "bot", bot_id: string, prompt: string, } 
  */
 workflow: string, inputs: { [key in string]: string }, };
 
+export type ScreenKind = "task" | "project" | "screen";
+
 export type SearchHit = { 
 /**
  * 0 quando o texto é da própria tarefa (prompt, função ou resultado); senão, o evento.
@@ -3581,6 +3702,10 @@ kind: string,
  * Trecho com o que casou entre `\u{2}` e `\u{3}`.
  */
 snippet: string, 
+/**
+ * Achado pelo que a mensagem citou (o nome ou o endereço de uma referência), e não pelo que foi escrito.
+ */
+cited?: boolean, 
 /**
  * Numa mensagem do assistente ou de um bot, o nome de quem a escreveu (ADR 0114).
  */
@@ -4266,13 +4391,29 @@ dismissed_plan?: string,
  */
 asked_by_user?: boolean, 
 /**
+ * Quem pediu a tarefa. Gravada no envio, nunca aceita de um cliente. Ausente: não se sabe.
+ */
+origin?: MessageOrigin, 
+/**
+ * O id do plugin que a pediu, com `origin` `plugin`.
+ */
+origin_plugin?: string, 
+/**
  * Origem quando o diretório de execução pertence a outra worktree.
  */
 origin_dir?: string, 
 /**
  * Sessão do terminal que delegou a tarefa (ADR 0020). Só o daemon grava; o reenvio não copia.
  */
-terminal?: TerminalOrigin, agent: AgentKind, prompt: string, cwd: string, 
+terminal?: TerminalOrigin, agent: AgentKind, 
+/**
+ * Só o que quem pediu escreveu. O pedido inteiro é [`TaskSpec::full_prompt`].
+ */
+prompt: string, 
+/**
+ * O que foi junto do pedido.
+ */
+parts?: Array<MessagePart>, cwd: string, 
 /**
  * Função atribuída ao agent (ex.: "revisor", "implementador").
  */
@@ -4465,7 +4606,19 @@ pull?: MergedPull, } | { "type": "compacted", trigger?: CompactTrigger,
 /**
  * Tokens da conversa antes e depois.
  */
-before?: number, after?: number, duration_ms?: number, } | { "type": "user_message", text: string, 
+before?: number, after?: number, duration_ms?: number, } | { "type": "user_message", 
+/**
+ * Só o que quem mandou escreveu ([`super::compose`] monta o que a CLI recebe).
+ */
+text: string, parts?: Array<MessagePart>, 
+/**
+ * Quem pediu. Ausente: não se sabe.
+ */
+origin?: MessageOrigin, 
+/**
+ * O id do plugin que a mandou, com `origin` `plugin`.
+ */
+plugin?: string, 
 /**
  * Arquivos anexados à mensagem, guardados pelo daemon.
  */
@@ -4710,7 +4863,15 @@ target_branch: string | null, };
 /**
  * O que foi delegado: qual agent, com qual papel, fazendo o quê, onde.
  */
-export type TaskSpec = { agent: AgentKind, prompt: string, cwd: string, 
+export type TaskSpec = { agent: AgentKind, 
+/**
+ * Só o que quem pediu escreveu. O pedido inteiro é [`TaskSpec::full_prompt`].
+ */
+prompt: string, 
+/**
+ * O que foi junto do pedido.
+ */
+parts?: Array<MessagePart>, cwd: string, 
 /**
  * Função atribuída ao agent (ex.: "revisor", "implementador").
  */
@@ -4866,7 +5027,7 @@ item?: string, created_at: string, };
  * Projeção de leitura do Início. Desserializada diretamente do JSON de uma tarefa,
  * sem carregar instruções, anexos, fila de mensagens ou histórico de consumo.
  */
-export type TaskSummary = { id: string, status: TaskStatus, created_at: string, started_at: string | null, finished_at: string | null, session_id: string | null, cost_usd: number | null, cost_estimated?: boolean, api_equivalent_usd?: number | null, summary: string | null, retry_of: string | null, worktree: TaskWorktree | null, parent_id: string | null, failure?: FailureKind | null, asking?: boolean, waiting?: WaitReason | null, retry?: ProviderRetry, questions?: Array<AgentQuestion>, meta?: { [key in string]: string }, title?: string, agent: AgentKind, prompt: string, cwd: string, 
+export type TaskSummary = { id: string, status: TaskStatus, created_at: string, started_at: string | null, finished_at: string | null, session_id: string | null, cost_usd: number | null, cost_estimated?: boolean, api_equivalent_usd?: number | null, summary: string | null, retry_of: string | null, worktree: TaskWorktree | null, parent_id: string | null, failure?: FailureKind | null, asking?: boolean, waiting?: WaitReason | null, retry?: ProviderRetry, questions?: Array<AgentQuestion>, meta?: { [key in string]: string }, title?: string, agent: AgentKind, prompt: string, parts?: Array<MessagePart>, cwd: string, 
 /**
  * Conversa do Chat: o app abre a tela dela em `/chat`.
  */

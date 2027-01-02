@@ -220,7 +220,7 @@ impl Manager {
             return false;
         }
         // Continua o mesmo pedido, de quem ele for.
-        let options = MessageOptions { from_user: task.asked_by_user, ..Default::default() };
+        let options = MessageOptions { from_user: task.asked_by_user, ..MessageOptions::by_system(LIMIT_MESSAGE) };
         if waits {
             // Ela segue marcada até o agent voltar a trabalhar (`Runner::set_waiting`): se o comando acabar antes de a mensagem
             // sair da fila, a tarefa falha e a volta vai pelo caminho de sempre.

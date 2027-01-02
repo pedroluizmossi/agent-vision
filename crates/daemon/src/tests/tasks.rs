@@ -436,7 +436,8 @@ async fn a_mensagem_repetida_continua_de_quem_a_escreveu() {
         "started_at": null, "finished_at": null, "exit_code": null, "session_id": "s1", "cost_usd": null, "summary": null, "retry_of": null,
     })).unwrap()).unwrap();
     let author = json!({ "kind": "assistant", "task": Uuid::new_v4(), "name": "Assistente", "approved": true });
-    let event = json!({ "task_id": id, "seq": 1, "ts": "2026-12-31T10:00:00Z", "type": "user_message", "text": "mescle", "author": author });
+    let parts = json!([{ "type": "reference", "kind": "git", "label": "", "text": "Git (estado local)" }]);
+    let event = json!({ "task_id": id, "seq": 1, "ts": "2026-12-31T10:00:00Z", "type": "user_message", "text": "mescle", "parts": parts, "author": author });
     store.append_event(&serde_json::from_value(event).unwrap()).unwrap();
     let manager = Manager::with_binaries(store, [(AgentKind::ClaudeCode, bin)].into()).unwrap();
     let app = router(manager.clone(), &Config::for_tests());
@@ -452,6 +453,7 @@ async fn a_mensagem_repetida_continua_de_quem_a_escreveu() {
     let last = || serde_json::to_value(manager.events(id, None).unwrap().into_iter().rfind(|e| matches!(e.kind, av_core::EventKind::UserMessage { .. })).unwrap()).unwrap();
     for (body, expected) in [
         (json!({ "text": "mescle", "resend": 1 }), author.clone()),
+        (json!({ "text": "", "resend": 1 }), author.clone()),
         (json!({ "text": "outra coisa", "resend": 1 }), json!(null)),
         (json!({ "text": "mescle", "author": author }), json!(null)),
     ] {
@@ -459,6 +461,9 @@ async fn a_mensagem_repetida_continua_de_quem_a_escreveu() {
         assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
         idle().await;
         assert_eq!(last()["author"], expected);
+        // O que ia junto volta com ela, e quem pediu sai do pedido ou do log, nunca do corpo.
+        assert_eq!(last()["parts"], if expected.is_null() { json!(null) } else { parts.clone() });
+        assert_eq!(last()["origin"], if expected.is_null() { "user" } else { "agent" });
         // Só o que o usuário escreveu conta como pedido dele, que é o que libera cadastrar um serviço.
         assert_eq!(manager.get_task(id).unwrap().asked_by_user, expected.is_null());
     }
@@ -525,9 +530,9 @@ async fn comando_da_conversa_vai_com_a_proxima_mensagem() {
         assert!(got.contains(part), "faltou {part}: {got}");
     }
     assert!(got.contains(&format!("\"cwd\": \"{}\"", project.display())) && !got.contains("\\n1000\\n") && got.len() < 3_000, "{got}");
-    // O usuário vê na conversa o mesmo texto.
+    // O log guarda o resultado à parte do que o usuário escreveu.
     let events = call(&app, Method::GET, &format!("/api/tasks/{}/events", task.id), None).await.1.to_string();
-    assert!(events.contains("<command-results>") && events.contains("saida-do-comando"), "{events}");
+    assert!(events.contains("\"text\":\"e agora?\",\"parts\":[{\"type\":\"commands\"") && !events.contains("<command-results>"), "{events}");
 
     // Uma vez só, e nunca o que o usuário tirou ou segurou.
     let list = call(&app, Method::GET, &commands, None).await.1;
@@ -556,7 +561,7 @@ async fn comando_da_conversa_vai_com_a_proxima_mensagem() {
     call(&app, Method::POST, "/api/terminals/run", Some(run("echo na-fila", task.id))).await;
     let (_, queued) = call(&app, Method::POST, &messages, Some(json!({ "text": "veja", "queue": true }))).await;
     let item = &queued["queue"][0];
-    assert!(item["text"].as_str().unwrap().contains("echo na-fila"), "{queued}");
+    assert_eq!((&item["text"], &item["parts"][0]["results"][0]["command"]), (&json!("veja"), &json!("echo na-fila")), "{queued}");
     let (status, _) = call(&app, Method::DELETE, &format!("/api/tasks/{}/queue/{}", task.id, item["id"].as_str().unwrap()), None).await;
     assert_eq!(status, StatusCode::OK);
     let list = call(&app, Method::GET, &commands, None).await.1;
@@ -616,7 +621,7 @@ async fn comando_da_conversa_vai_sozinho_quando_acaba() {
     std::fs::write(&hold, "").unwrap();
     manager.send_message(task.id, "ocupada".into()).unwrap();
     run("echo na-fila").await;
-    until("a fila", &|t| t.queue.first().is_some_and(|q| q.text.contains("na-fila"))).await;
+    until("a fila", &|t| t.queue.first().is_some_and(|q| q.text.is_empty() && q.composed().contains("na-fila"))).await;
     assert_eq!(manager.get_task(task.id).unwrap().turns, 3);
     std::fs::remove_file(&hold).unwrap();
     until("o turno da fila", &|t| t.turns == 4 && t.status.is_idle() && t.queue.is_empty()).await;

@@ -4,6 +4,7 @@ mod scene;
 
 use std::time::Duration;
 
+use av_core::model::MessagePart;
 use av_core::orchestration::question;
 use av_core::questions::{AgentQuestion, QuestionAnswer, QuestionState};
 use av_core::{Autonomy, ManagerError, MessageOptions, TaskSpec, TaskStatus};
@@ -42,7 +43,7 @@ async fn o_agent_pergunta_segue_e_a_resposta_chega_na_fila_do_turno() {
 
     let after = s.mgr.answer_question(task.id, 1, &letter("a")).unwrap();
     assert_eq!(after.queue.len(), 1);
-    assert!(after.queue[0].text.contains("#1") && after.queue[0].text.ends_with("A) 8080"), "{}", after.queue[0].text);
+    assert_eq!((after.queue[0].text.as_str(), after.queue[0].composed().as_str()), ("A) 8080", "Resposta à pergunta #1 (\"Qual porta?\"): A) 8080"));
     assert!(matches!(s.mgr.answer_question(task.id, 1, &letter("B")), Err(ManagerError::Conflict(_))), "só uma resposta");
 
     s.go("pai");
@@ -123,16 +124,17 @@ async fn resposta_com_anexo_fica_na_fila_mesmo_depois_de_lida() {
 
 /// O resultado dos comandos do usuário (ADR 0068) vai com a resposta: ler a pergunta pela ferramenta não o tira da fila.
 #[tokio::test]
-async fn resposta_com_nota_do_daemon_fica_na_fila_mesmo_depois_de_lida() {
+async fn resposta_com_resultado_de_comando_fica_na_fila_mesmo_depois_de_lida() {
     let s = Scene::new();
     let task = s.submit("pai").await;
     s.until(task.id, |t| t.status == TaskStatus::Running).await;
     call(&s, task.id, "question_create", port()).await.unwrap();
-    let options = MessageOptions { note: Some("<nota>".into()), ..Default::default() };
+    let commands: MessagePart = serde_json::from_value(json!({ "type": "commands", "results": [{ "command": "ls", "cwd": "/p", "status": "running", "exit_code": null, "output": "", "truncated": false }] })).unwrap();
+    let options = MessageOptions { parts: vec![commands.clone()], ..Default::default() };
     s.mgr.answer_question_with(task.id, 1, &letter("A"), options).unwrap();
     call(&s, task.id, "question_wait", json!({ "id": 1 })).await.unwrap();
     let queue = s.mgr.get_task(task.id).unwrap().queue;
-    assert!(queue.len() == 1 && queue[0].text.starts_with("Resposta à pergunta #1") && queue[0].text.ends_with("\n\n<nota>"), "{queue:?}");
+    assert!(queue.len() == 1 && queue[0].text == "A) 8080" && matches!(queue[0].parts[0], MessagePart::Answer { number: 1, .. }) && queue[0].parts[1] == commands, "{queue:?}");
     s.go("Resposta");
     s.go("pai");
 }

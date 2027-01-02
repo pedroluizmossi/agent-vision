@@ -139,7 +139,7 @@ impl Manager {
                 return labels;
             }
         };
-        let prompt = fold_text(&spec.prompt);
+        let prompt = fold_text(&spec.shown_prompt());
         for rule in rules {
             let matches = rule.agent.is_none_or(|a| a == spec.agent)
                 && rule.project.as_deref().is_none_or(|root| crate::paths::is_within(&spec.cwd, root))

@@ -17,7 +17,8 @@
 use std::path::{Path, PathBuf};
 
 use av_core::git;
-use av_core::integrations::{ProviderId, WorkItem};
+use av_core::integrations::WorkItem;
+use av_core::model::ContextRef;
 use av_core::providers::pulls::PullView;
 use av_core::{Manager, ManagerError, Project, Task, WorktreeState};
 use serde::{Deserialize, Serialize};
@@ -43,24 +44,6 @@ const MAX_PROMPT: usize = 1000;
 const MAX_INPUT: usize = 20_000;
 /// Caminhos alterados listados no item do git.
 const MAX_PATHS: usize = 60;
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub(crate) enum ContextRef {
-    Task { id: Uuid },
-    Git,
-    ProjectFile {
-        #[serde(rename = "projectId")]
-        project_id: Uuid,
-        path: String,
-    },
-    /// Uma issue ou um work item de uma fonte do projeto.
-    WorkItem { provider: ProviderId, id: String },
-    /// Um pull request do repositório do projeto.
-    Pull { number: u32 },
-    /// O item de um plugin com `context_items`.
-    PluginItem { provider: ProviderId, id: String },
-}
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ContextRequest {
@@ -241,13 +224,15 @@ fn pull_text(pull: &PullView, body: Option<&str>) -> String {
 
 /// Título, estado, pedido e resposta final de uma tarefa citada.
 fn task_text(task: &Task) -> String {
-    let prompt = task.spec.prompt.trim();
+    // O título é o que a pessoa vê; o pedido vai a outro agent, inteiro.
+    let (shown, prompt) = (task.spec.shown_prompt(), task.spec.full_prompt());
+    let prompt = prompt.trim();
     let title = task
         .title
         .as_deref()
         .map(str::trim)
         .filter(|t| !t.is_empty())
-        .unwrap_or_else(|| prompt.lines().next().unwrap_or_default());
+        .unwrap_or_else(|| shown.trim().lines().next().unwrap_or_default());
     let kind = if task.spec.chat { "Chat" } else { "Tarefa" };
     let id = task.id.to_string();
     let mut out = format!(

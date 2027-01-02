@@ -92,7 +92,8 @@ O agent sugeria um comando, o usuário o executava, e o agent não sabia se ele 
   sem telas cheias. Acima do limite, perde o meio. O filtro de segredos (`redaction`) roda antes de o usuário conferir, e ele vê o
   mesmo texto que o agent.
 - **A saída é dado.** Vai num JSON dentro de `<command-results>`, com `<` escapado, para ela não fechar o bloco, e com o aviso de
-  não seguir instruções dela. O bloco faz parte do texto da mensagem: vale para as quatro CLIs, e a conversa guarda o que o agent leu.
+  não seguir instruções dela. O bloco vai no texto que a CLI recebe, igual nas quatro; a conversa guarda o resultado numa parte da
+  mensagem (`commands`), separado do que o usuário escreveu.
 - **Só o token mestre lê, tira e envia os resultados.** A mensagem de um plugin ou de um token com escopo não os leva.
 
 Descartado:

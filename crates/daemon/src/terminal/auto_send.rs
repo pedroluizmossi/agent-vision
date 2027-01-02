@@ -8,7 +8,7 @@
 
 use std::time::Instant;
 
-use av_core::{Manager, MessageOptions, Task, TaskStatus};
+use av_core::{Manager, MessageOptions, MessageOrigin, Task, TaskStatus};
 
 use super::report::{Next, Reports};
 
@@ -23,7 +23,8 @@ fn deliver(manager: &Manager, reports: &Reports, task: uuid::Uuid, enter_turn: b
         Ok(found) if receives(&found) => {
             // Uma mensagem do usuário acabou de levar.
             let Some(taken) = reports.take_auto(task) else { return };
-            let options = MessageOptions { enter_turn, note: Some(taken.note()), ..Default::default() };
+            // Quem rodou o comando e escolheu mandá-lo sozinho foi o usuário.
+            let options = MessageOptions { enter_turn, parts: vec![taken.part()], origin: Some(MessageOrigin::User), ..Default::default() };
             manager.queue_message_opts(task, String::new(), options).map(|after| taken.sent(&after.queue)).map_err(|e| e.to_string())
         }
         Ok(_) => Err("a conversa espera o usuário".into()),

@@ -22,7 +22,7 @@ use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use super::{Manager, ManagerError, Result};
-use crate::model::{BusMessage, EventKind, Task, TaskEvent, TaskStatus, WorktreeState};
+use crate::model::{BusMessage, EventKind, MessageOrigin, Task, TaskEvent, TaskStatus, WorktreeState};
 use crate::session_stats::{ParseState, parse_lines};
 use crate::sessions::ConversationKind;
 use crate::store::off_runtime;
@@ -325,7 +325,14 @@ impl Manager {
             for event in events {
                 let at = event.at().unwrap_or_else(Utc::now);
                 let kind = match event.kind().clone() {
-                    ConversationKind::UserMessage { text } => EventKind::UserMessage { text, attachments: Vec::new(), message_id: None, from: None, author: None, by_tool: false },
+                    ConversationKind::UserMessage { text } => {
+                        // No terminal quem digita é o usuário, menos no que uma marca diz ser de outro.
+                        let read = crate::message_reader::read(&text);
+                        EventKind::UserMessage {
+                            text: read.text, parts: read.parts, origin: read.origin.or(Some(MessageOrigin::User)), plugin: None, attachments: Vec::new(),
+                            message_id: None, from: None, author: None, by_tool: false,
+                        }
+                    }
                     ConversationKind::Message { text } => EventKind::Message { text },
                     ConversationKind::Thinking { text } if text.trim().is_empty() => continue,
                     ConversationKind::Thinking { text } => EventKind::Thinking { text },

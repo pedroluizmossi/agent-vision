@@ -118,8 +118,12 @@ impl StoreFilter {
             args.push(agent.as_str().to_owned().into());
         }
         if let Some(text) = self.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-            let shown = "json_extract(data, '$.prompt') || ' ' || ifnull(json_extract(data, '$.role'), '') || ' ' || ifnull(json_extract(data, '$.title'), '')";
-            sql.push_str(&format!(" AND instr({}, {}) > 0", lower(shown), lower("?")));
+            let cited = super::search::CITED.replace("NEW.data", "data");
+            let shown = format!(
+                "json_extract(data, '$.prompt') || ' ' || ifnull(json_extract(data, '$.role'), '') || ' ' || ifnull(json_extract(data, '$.title'), '')
+                 || ' ' || ifnull({cited}, '')"
+            );
+            sql.push_str(&format!(" AND instr({}, {}) > 0", lower(&shown), lower("?")));
             args.push(text.to_owned().into());
         }
         if let Some(label) = &self.label {

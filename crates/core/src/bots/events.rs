@@ -401,7 +401,8 @@ fn one_line(text: &str, max: usize) -> String {
 /// O título da tarefa como o app mostra: o nome dado, senão a primeira linha do pedido.
 fn task_title(task: &Task) -> String {
     let title = task.title.as_deref().filter(|t| !t.trim().is_empty());
-    let first = || task.spec.prompt.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
+    let prompt = task.spec.shown_prompt();
+    let first = || prompt.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
     one_line(title.unwrap_or_else(first), MAX_DATA_TITLE_CHARS)
 }
 

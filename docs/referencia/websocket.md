@@ -125,7 +125,7 @@ Um `TaskEvent` é `{task_id, seq, ts}` mais os campos do evento, achatados, com 
 | `compacted` | `trigger?`, `before?`, `after?`, `duration_ms?` | A CLI resumiu a conversa para caber no contexto, com os tokens de antes e de depois (`trigger`: `manual` ou `auto`). O Claude Code informa tudo, o Oh My Pi só o tamanho anterior, o Codex só que aconteceu, e do Antigravity o agent-vision não lê esse aviso. |
 | `retry` | `attempt?`, `max?`, `delay_ms?`, `reason?` | O provedor do modelo falhou e a CLI vai tentar de novo. |
 | `context` | `used`, `window?` | Quanto da janela do modelo a conversa ocupa, uma vez por turno, no fim dele. |
-| `user_message` | `text`, `attachments?`, `from?`, `author?` | Instrução enviada ao agent: a inicial ou uma continuação. `attachments` lista os arquivos anexados `{name, path, mime}`. `from`: a tarefa que delegou esta, quando foi ela que mandou. `author`: quem a escreveu, se foi o Assistente ou um bot, `{kind: "assistant" \| "bot" \| "other", task, name, approved}` (`task`: a conversa ou execução de origem; `approved`: o usuário aprovou o envio). Sem `author`, foi o usuário, um agendamento, a API ou uma versão que não gravava o autor. |
+| `user_message` | `text`, `parts?`, `origin?`, `plugin?`, `attachments?`, `from?`, `author?` | Instrução enviada ao agent: a inicial ou uma continuação. `text` é só o que foi escrito; `parts`, o que foi junto ([partes da mensagem](#partes-da-mensagem)). `origin`: quem pediu, `user`, `agent`, `workflow`, `automation`, `plugin` (com o id em `plugin`) ou `system` (o próprio agent-vision); ausente, não se sabe. `attachments` lista os arquivos anexados `{name, path, mime}`. `from`: a tarefa que delegou esta, quando foi ela que mandou. `author`: quem a escreveu, se foi o Assistente ou um bot, `{kind: "assistant" \| "bot" \| "other", task, name, approved}` (`task`: a conversa ou execução de origem; `approved`: o usuário aprovou o envio). Sem `author`, foi o usuário, um agendamento, a API ou uma versão que não gravava o autor. |
 | `turn_notes` | `notes` | O que o daemon contou ao agent junto da mensagem de cima ([avisos ao agent](../guias/app/tarefa.md#avisos-ao-agent)): uma lista com `kind` `pull_merged` (`repo`, `number`, `branch`, `worktree`), `branch_changed` (`from`, `to`), `shared_folder` (`tasks: [{id, title}]`), `interrupted` (`commands`) ou `mcp_down` (`servers: [{name, error?}]`). |
 | `delivery` | `items` | O daemon abriu o turno para entregar o resultado de subtarefas: `[{delivery, child, status, summary}]` (`status` nulo: apagada). Não é mensagem do usuário. |
 | `cli_turn` | `summary?` | A CLI abriu um turno sozinha, sem mensagem: um comando que ela deixou em segundo plano acabou (`summary`: o aviso dele). Só na [sessão viva](../conceitos/ciclo-da-tarefa.md#sessão-viva); vai no lugar do `user_message`. |
@@ -150,6 +150,26 @@ modelo responde. Os eventos `interrupted`, `settings_changed`, `worktree_closed`
 existem em turnos gravados depois da versão que os trouxe.
 
 O mesmo formato volta em `GET /api/tasks/{id}/events`.
+
+#### Partes da mensagem
+
+O que foi junto de uma mensagem ou de um pedido fica em `parts`, na ordem em que o agent lê, separado do que foi escrito. O daemon
+monta com elas o texto que a CLI recebe. Cada uma tem o tipo em `type`:
+
+| `type` | Campos | O que é |
+| ------ | ------ | ------- |
+| `reference` | `kind`, `label`, `text`, `target?`, `url?`, `source?`, `fields?`, `lang?` | O que foi citado com `@`. `kind`: `item`, `pull`, `task`, `chat`, `git`, `file`, `plugin` ou `other`. `text`: o que o agent lê. `target`: a identidade, no formato de `refs` de `POST /api/projects/{id}/context`. |
+| `screen` | `kind`, `label`, `target`, `line` | A tela aberta ao escrever ao Assistente. |
+| `commands` | `results` | Resultados de comandos executados pela conversa: `[{command, cwd, status, exit_code, output, truncated}]`. |
+| `plan` | `profile?`, `text` | As regras do planejamento com agents. |
+| `conversation` | `text` | A conversa que acompanha o pedido a um bot. |
+| `answer` | `number`, `question` | O texto responde a esta pergunta do agent. |
+| `notice` | `kind`, `subject` | Como mostrar um aviso do agent-vision. O texto da mensagem é o aviso inteiro. |
+| `agent_note` | `from`, `body`, `report?`, `encrypted?`, `idle?` | A mensagem de outro agent que a CLI gravou num envelope. |
+| `context` | `title`, `text` | Um bloco que a CLI ou o daemon juntou. |
+| `plugin` | `plugin`, `name`, `title`, `text`, `url?`, `fields?` | O que um plugin mandou. |
+
+Um cliente que não conhece um tipo deve ignorá-lo.
 
 ### `task_partial`
 

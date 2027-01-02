@@ -84,6 +84,14 @@ async fn plugin_tem_teto_de_autonomia_pasta_de_projeto_e_meta_no_namespace() {
     let criada = api("POST", "/api/tasks".into(), body).await;
     assert_eq!(criada["status"], 201, "{criada}");
     assert_eq!(criada["body"]["meta"], json!({ "fluxo.by": "plugin", "fluxo.passo": "a" }));
+    assert_eq!((&criada["body"]["origin"], &criada["body"]["origin_plugin"]), (&json!("plugin"), &json!("fluxo")));
+    // Ele só manda partes dele, e o id é o de quem chama.
+    let mut body = spec("read_only", &projeto);
+    body["parts"] = json!([{ "type": "plugin", "plugin": "outro", "name": "Fluxo", "title": "Passo", "text": "a" }]);
+    let com_parte = api("POST", "/api/tasks".into(), body.clone()).await;
+    assert_eq!((&com_parte["status"], &com_parte["body"]["parts"][0]["plugin"]), (&json!(201), &json!("fluxo")), "{com_parte}");
+    body["parts"] = json!([{ "type": "reference", "kind": "git", "label": "", "text": "Git" }]);
+    recusa(&api("POST", "/api/tasks".into(), body).await, "só manda partes do tipo plugin");
     let id = criada["body"]["id"].as_str().unwrap().to_owned();
     for change in [json!({ "set": { "fluxo.by": "x" } }), json!({ "unset": ["fluxo.by"] })] {
         recusa(&api("PUT", format!("/api/tasks/{id}/meta"), change).await, "chave de meta");

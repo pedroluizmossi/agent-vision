@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{AgentKind, AgentLimits, DeliveryItem, DeliveryNote, Task, TaskStatus, TokenUsage, UsageLimit, WatchItem, WorktreeState};
+use super::{AgentKind, AgentLimits, DeliveryItem, DeliveryNote, MessageOrigin, MessagePart, Task, TaskStatus, TokenUsage, UsageLimit, WatchItem, WorktreeState};
 
 /// Evento normalizado, independente da CLI que o produziu.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
@@ -54,7 +54,19 @@ pub enum EventKind {
     },
     /// Instrução enviada ao agent: a inicial ou uma continuação da conversa.
     UserMessage {
+        /// Só o que quem mandou escreveu ([`super::compose`] monta o que a CLI recebe).
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(optional, as = "Option<Vec<MessagePart>>")]
+        parts: Vec<MessagePart>,
+        /// Quem pediu. Ausente: não se sabe.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        origin: Option<MessageOrigin>,
+        /// O id do plugin que a mandou, com `origin` `plugin`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        plugin: Option<String>,
         /// Arquivos anexados à mensagem, guardados pelo daemon.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[ts(optional, as = "Option<Vec<Attachment>>")]
@@ -660,7 +672,18 @@ pub struct ToolImage {
 #[ts(export, export_to = "core.ts")]
 pub struct QueuedMessage {
     pub id: Uuid,
+    /// Só o que quem mandou escreveu.
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<MessagePart>>")]
+    pub parts: Vec<MessagePart>,
+    /// Como em `UserMessage`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub origin: Option<MessageOrigin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub plugin: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<Attachment>>")]
     pub attachments: Vec<Attachment>,

@@ -23,13 +23,16 @@
 //! que toda linha da tabela é uma rota de verdade e que o resto responde `403` a um token com todos
 //! os escopos.
 
-use av_core::Autonomy;
+use av_core::model::{MessagePart, PartsError, PartsFrom};
+use av_core::{Autonomy, MessageOrigin};
 use axum::extract::{MatchedPath, Request};
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use uuid::Uuid;
+
+use crate::routes::{ApiResult, error};
 
 /// Os escopos que existem, com a descrição que a CLI e o app mostram. A lista é fechada: um token
 /// com escopo desconhecido é recusado na criação.
@@ -284,6 +287,33 @@ impl Caller {
     /// Se alcança a rota `pattern` (como no `.route(...)`) com `method`.
     pub fn allows(&self, method: &Method, pattern: &str) -> bool {
         self.is_master() || is_public(method, pattern) || required(method, pattern).is_some_and(|scope| self.has_scope(scope))
+    }
+
+    /// Quem pediu o que este pedido abre ou manda. O token de API não diz quem está por trás dele.
+    pub fn origin(&self) -> Option<MessageOrigin> {
+        match self {
+            Caller::Master => Some(MessageOrigin::User),
+            Caller::Plugin { .. } => Some(MessageOrigin::Plugin),
+            Caller::External { .. } => None,
+        }
+    }
+
+    /// O id do plugin que chama.
+    pub fn plugin(&self) -> Option<String> {
+        self.meta_namespace().map(str::to_owned)
+    }
+
+    /// As partes de uma mensagem que este pedido manda, conferidas pela regra do core.
+    pub(crate) fn accept_parts(&self, parts: Vec<MessagePart>) -> ApiResult<Vec<MessagePart>> {
+        let from = match self {
+            Caller::Master => PartsFrom::User,
+            Caller::Plugin { id, .. } => PartsFrom::Plugin(id),
+            Caller::External { .. } => PartsFrom::Scoped,
+        };
+        av_core::model::accept(parts, from).map_err(|e| match e {
+            PartsError::Forbidden(why) => forbidden(&why).into(),
+            PartsError::Invalid(why) => error(StatusCode::BAD_REQUEST, &why).into(),
+        })
     }
 
     /// O único namespace de `meta` em que esta identidade grava, se for restrita a um: o plugin grava

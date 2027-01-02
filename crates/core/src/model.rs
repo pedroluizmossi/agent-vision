@@ -10,6 +10,7 @@ mod catalog;
 mod deliveries;
 mod events;
 mod mcp;
+pub(crate) mod message;
 mod meta;
 mod query;
 mod triage;
@@ -22,6 +23,7 @@ pub use catalog::*;
 pub use deliveries::*;
 pub use events::*;
 pub use mcp::*;
+pub use message::*;
 pub use meta::*;
 pub use query::*;
 pub use triage::*;
@@ -136,7 +138,12 @@ pub fn valid_effort(effort: &str) -> bool {
 #[ts(export, export_to = "core.ts")]
 pub struct TaskSpec {
     pub agent: AgentKind,
+    /// Só o que quem pediu escreveu. O pedido inteiro é [`TaskSpec::full_prompt`].
     pub prompt: String,
+    /// O que foi junto do pedido.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<MessagePart>>")]
+    pub parts: Vec<MessagePart>,
     pub cwd: String,
     /// Função atribuída ao agent (ex.: "revisor", "implementador").
     #[serde(default)]
@@ -391,6 +398,9 @@ pub struct TaskSummary {
     pub title: Option<String>,
     pub agent: AgentKind,
     pub prompt: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<MessagePart>>")]
+    pub parts: Vec<MessagePart>,
     pub cwd: String,
     /// Conversa do Chat: o app abre a tela dela em `/chat`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -575,6 +585,14 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub asked_by_user: bool,
+    /// Quem pediu a tarefa. Gravada no envio, nunca aceita de um cliente. Ausente: não se sabe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub origin: Option<MessageOrigin>,
+    /// O id do plugin que a pediu, com `origin` `plugin`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub origin_plugin: Option<String>,
     /// Origem quando o diretório de execução pertence a outra worktree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

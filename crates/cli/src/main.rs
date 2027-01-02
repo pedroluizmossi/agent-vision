@@ -962,6 +962,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 skills: None,
                 account,
                 chosen_by: None,
+                parts: Vec::new(),
             };
             // Só um aviso, no stderr: se a lista não vier, a tarefa vai do mesmo jeito.
             if let Ok(tasks) = client.tasks(1000, &TaskQuery { active: true, ..Default::default() }).await

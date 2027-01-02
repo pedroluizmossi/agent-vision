@@ -88,7 +88,8 @@ pub struct PullDraft {
 /// O título da tarefa, ou a primeira linha com texto do pedido: numa linha, sem Markdown, menções nem caminhos da
 /// máquina, até 72 caracteres.
 pub fn title(task: &Task) -> String {
-    let source = task.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(&task.spec.prompt);
+    let prompt = task.spec.shown_prompt();
+    let source = task.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(&prompt);
     let source = local_paths::hide(source, task);
     let line = source.lines().map(plain).find(|l| !l.is_empty()).unwrap_or_else(|| "Tarefa do agent-vision".into());
     clip_words(&no_mentions(&line), MAX_TITLE_CHARS)

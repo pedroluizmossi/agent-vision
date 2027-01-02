@@ -9,6 +9,7 @@
 //! - **Voltar acha a mensagem ou recusa.** Sem certeza de qual é, nada muda. Os arquivos vão antes da conversa: se eles
 //!   falharem, a conversa ainda está inteira.
 //! - **Depois de voltar, o processo fecha.** O turno seguinte reabre a sessão já no ponto novo, sem estado velho do leitor.
+//! - **A volta procura o texto composto** ([`crate::model::compose`]), que é o que a CLI guardou, e devolve a mensagem em partes.
 //! - **O log não perde nada**: [`EventKind::Rewound`] diz de onde até onde a conversa saiu do contexto do agent.
 
 use std::time::Duration;
@@ -21,7 +22,7 @@ use super::workspaces::SPACE_META;
 use super::{Manager, ManagerError, Result, SubmitOptions};
 use crate::adapters::ops::{self, CodexSide, McpServer, Target};
 use crate::features::Feature;
-use crate::model::{AgentKind, Autonomy, BusMessage, EventKind, Task, TaskEvent, TaskStatus, WarmOutcome, WorktreeState};
+use crate::model::{AgentKind, Autonomy, BusMessage, EventKind, MessagePart, Task, TaskEvent, TaskStatus, WarmOutcome, WorktreeState};
 use crate::store::off_runtime;
 use crate::turn_context::ContextGroup;
 
@@ -36,16 +37,37 @@ const MAX_QUESTION: usize = 8_000;
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct RewindPreview {
-    /// O texto da mensagem, para escrevê-la de novo.
+    /// A mensagem, para escrevê-la de novo.
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<MessagePart>>")]
+    pub parts: Vec<MessagePart>,
     /// Os arquivos que voltariam juntos. `None`: a CLI não volta arquivos.
     pub files: Option<Vec<String>>,
     /// Por que os arquivos não podem voltar, na CLI que os volta.
     pub files_error: Option<String>,
 }
 
-/// Uma mensagem no log: o `seq` e, se dá para voltar a ela, o texto e o `message_id`.
-type Said<'a> = (u64, Option<(&'a str, Option<&'a str>)>);
+/// Uma mensagem a que dá para voltar, como está no log.
+#[derive(Clone, Copy)]
+struct Point<'a> {
+    text: &'a str,
+    parts: &'a [MessagePart],
+    id: Option<&'a str>,
+}
+
+/// Uma mensagem no log: o `seq` e, se dá para voltar a ela, o que ela diz.
+type Said<'a> = (u64, Option<Point<'a>>);
+
+/// O texto escrito de uma mensagem e o que foi junto dele.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct RewoundMessage {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<MessagePart>>")]
+    pub parts: Vec<MessagePart>,
+}
 
 /// As mensagens do usuário que ainda estão no contexto do agent, sem as desfeitas por uma volta, com o `seq` de cada uma.
 /// Uma entrega de subtarefa também chega à CLI como mensagem, mas não é um ponto de volta (`None`).
@@ -59,7 +81,7 @@ fn standing(events: &[TaskEvent]) -> Vec<Said<'_>> {
             EventKind::Error { .. } | EventKind::Notice { .. } | EventKind::TurnNotes { .. } | EventKind::ChatCommand { .. } => continue,
             EventKind::Status { status: TaskStatus::Cancelled | TaskStatus::Failed, .. } if unsent => drop(found.pop()),
             EventKind::UserMessage { by_tool: true, .. } => continue,
-            EventKind::UserMessage { text, message_id, .. } => found.push((e.seq, Some((text, message_id.as_deref())))),
+            EventKind::UserMessage { text, parts, message_id, .. } => found.push((e.seq, Some(Point { text, parts, id: message_id.as_deref() }))),
             EventKind::Delivery { .. } | EventKind::Watched { .. } | EventKind::PanelRefused { .. } => found.push((e.seq, None)),
             EventKind::Rewound { to, .. } => found.retain(|(seq, _)| seq < to),
             _ => {}
@@ -72,21 +94,22 @@ fn standing(events: &[TaskEvent]) -> Vec<Said<'_>> {
     found
 }
 
-fn target(events: &[TaskEvent], seq: u64) -> Result<Target> {
+fn target(events: &[TaskEvent], seq: u64) -> Result<(Target, RewoundMessage)> {
     let list = standing(events);
     let at = list.iter().position(|(s, _)| *s == seq);
-    let Some((at, (text, id))) = at.and_then(|at| Some((at, list[at].1?))) else {
+    let Some((at, point)) = at.and_then(|at| Some((at, list[at].1?))) else {
         return Err(ManagerError::Invalid("esta mensagem não está mais na conversa do agent".into()));
     };
     if at == 0 {
         return Err(ManagerError::Invalid("a primeira mensagem abre a conversa; para mudá-la, use Editar e reenviar".into()));
     }
-    Ok(Target {
-        message_id: id.map(str::to_owned),
-        text: text.to_owned(),
+    let target = Target {
+        message_id: point.id.map(str::to_owned),
+        text: crate::model::compose(point.text, point.parts),
         later: list.len() - 1 - at,
-        last_id: list.last().and_then(|(_, m)| *m).and_then(|(_, id)| id).map(str::to_owned),
-    })
+        last_id: list.last().and_then(|(_, m)| *m).and_then(|m| m.id).map(str::to_owned),
+    };
+    Ok((target, RewoundMessage { text: point.text.to_owned(), parts: point.parts.to_vec() }))
 }
 
 fn refused(what: &str) -> impl FnOnce(String) -> ManagerError + '_ {
@@ -273,11 +296,11 @@ impl Manager {
     pub async fn rewind_preview(&self, id: Uuid, seq: u64) -> Result<RewindPreview> {
         let task = off_runtime(|| self.get_task(id))?;
         self.need(&task, Feature::RewindConversation)?;
-        let target = target(&off_runtime(|| self.inner.store.events(id, None))?, seq)?;
+        let (target, said) = target(&off_runtime(|| self.inner.store.events(id, None))?, seq)?;
         let agent = task.spec.agent;
         let handle = self.session_handle(id).await?;
         let at = self.locate(agent, &handle, &target).await?;
-        let mut preview = RewindPreview { text: target.text, files: None, files_error: None };
+        let mut preview = RewindPreview { text: said.text, parts: said.parts, files: None, files_error: None };
         if self.has_feature(agent, Feature::RewindFiles) && ops::rewind_preview_line(agent, "", &at).is_some() {
             let outcome = handle.query(move |rid| ops::rewind_preview_line(agent, rid, &at).unwrap_or_default(), QUERY_TIMEOUT).await;
             match outcome.and_then(|v| ops::rewind_files(&v)) {
@@ -289,13 +312,13 @@ impl Manager {
     }
 
     /// Tira da conversa a mensagem `seq` e tudo o que veio depois e, com `files`, volta os arquivos que a CLI mudou desde
-    /// ela. Devolve o texto da mensagem. Termina mesmo se quem pediu desistir: a CLI já pode ter voltado.
-    pub async fn rewind(&self, id: Uuid, seq: u64, files: bool) -> Result<String> {
+    /// ela. Devolve a mensagem. Termina mesmo se quem pediu desistir: a CLI já pode ter voltado.
+    pub async fn rewind(&self, id: Uuid, seq: u64, files: bool) -> Result<RewoundMessage> {
         let mgr = self.clone();
         super::detached(async move { mgr.rewind_now(id, seq, files).await }).await
     }
 
-    async fn rewind_now(&self, id: Uuid, seq: u64, files: bool) -> Result<String> {
+    async fn rewind_now(&self, id: Uuid, seq: u64, files: bool) -> Result<RewoundMessage> {
         let task = off_runtime(|| self.get_task(id))?;
         self.need(&task, Feature::RewindConversation)?;
         if files {
@@ -313,7 +336,7 @@ impl Manager {
             return Err(ManagerError::Invalid("há mensagens na fila desta conversa; tire-as antes de voltar".into()));
         }
         let events = off_runtime(|| self.inner.store.events(id, None))?;
-        let target = target(&events, seq)?;
+        let (target, said) = target(&events, seq)?;
         let agent = task.spec.agent;
         let gone = || ManagerError::Invalid("a sessão da CLI fechou; tente de novo".into());
         let busy = self.live_occupy(id).ok_or_else(gone)?;
@@ -339,7 +362,7 @@ impl Manager {
             self.publish(BusMessage::TaskEvent(event));
             anyhow::Ok(())
         })?;
-        Ok(target.text)
+        Ok(said)
     }
 
     /// Os passos na CLI: os arquivos que voltaram e a sessão nova, na CLI em que voltar cria uma.
@@ -375,19 +398,19 @@ impl Manager {
     /// Abre uma tarefa com uma cópia da conversa de `id` e `prompt` como a mensagem seguinte. A original fica como está. As
     /// duas usam a mesma pasta. Termina mesmo se quem pediu desistir.
     pub async fn fork_task(&self, id: Uuid, prompt: String) -> Result<Task> {
-        self.fork_task_with(id, prompt, false).await
+        self.fork_task_with(id, prompt, Vec::new(), SubmitOptions::default()).await
     }
 
-    /// [`Manager::fork_task`]; `from_user`: o usuário escreveu a mensagem ([`Task::asked_by_user`]).
-    pub async fn fork_task_with(&self, id: Uuid, prompt: String, from_user: bool) -> Result<Task> {
+    /// [`Manager::fork_task`] com o que vai junto da mensagem. De `asked` só vale quem pediu (`from_user`, `origin`, `plugin`).
+    pub async fn fork_task_with(&self, id: Uuid, prompt: String, parts: Vec<MessagePart>, asked: SubmitOptions) -> Result<Task> {
         let mgr = self.clone();
-        super::detached(async move { mgr.fork_now(id, prompt, from_user).await }).await
+        super::detached(async move { mgr.fork_now(id, prompt, parts, asked).await }).await
     }
 
-    async fn fork_now(&self, id: Uuid, prompt: String, from_user: bool) -> Result<Task> {
+    async fn fork_now(&self, id: Uuid, prompt: String, parts: Vec<MessagePart>, asked: SubmitOptions) -> Result<Task> {
         let task = off_runtime(|| self.get_task(id))?;
         self.need(&task, Feature::ForkConversation)?;
-        if prompt.trim().is_empty() {
+        if crate::model::is_blank(&prompt, &parts) {
             return Err(ManagerError::Invalid("escreva a mensagem que abre o novo ramo".into()));
         }
         if task.parent_id.is_some() || crate::assistant::is_conversation(&task) || crate::direct::is_direct(&task) {
@@ -424,7 +447,7 @@ impl Manager {
             (session, task)
         };
         spec.cwd = task.run_dir().to_owned();
-        spec.prompt = prompt;
+        (spec.prompt, spec.parts) = (prompt, parts);
         spec.isolated = false;
         (spec.after, spec.start_at, spec.repeat_daily, spec.auto_retry) = (None, None, false, 0);
         (spec.review_of, spec.review_with, spec.source) = (None, None, None);
@@ -432,7 +455,8 @@ impl Manager {
         spec.criteria.clear();
         let mut meta = std::collections::BTreeMap::from([(FORK_META.to_owned(), id.to_string())]);
         meta.extend(task.meta.get_key_value(SPACE_META).map(|(key, space)| (key.clone(), space.clone())));
-        let options = SubmitOptions { meta, shared_dirs, fork: !copies, settled: true, from_user, ..Default::default() };
+        let SubmitOptions { from_user, origin, plugin, .. } = asked;
+        let options = SubmitOptions { meta, shared_dirs, fork: !copies, settled: true, from_user, origin, plugin, ..Default::default() };
         off_runtime(|| self.submit_inner_with(spec, None, None, Some(session), options))
     }
 
@@ -462,8 +486,12 @@ mod tests {
         kinds.into_iter().enumerate().map(|(i, kind)| TaskEvent { task_id: Uuid::nil(), seq: i as u64, ts: chrono::Utc::now(), kind }).collect()
     }
 
+    fn said(text: &str, message_id: Option<&str>, by_tool: bool) -> EventKind {
+        serde_json::from_value(serde_json::json!({ "type": "user_message", "text": text, "message_id": message_id, "by_tool": by_tool })).unwrap()
+    }
+
     fn says(id: &str) -> EventKind {
-        EventKind::UserMessage { text: id.into(), attachments: Vec::new(), message_id: Some(id.into()), from: None, author: None, by_tool: false }
+        said(id, Some(id), false)
     }
 
     #[test]
@@ -473,7 +501,7 @@ mod tests {
             EventKind::Rewound { to: 1, files: Vec::new() },
             says("d"), EventKind::Delivery { items: Vec::new(), notes: Vec::new() }, says("e"),
         ]);
-        let d = target(&log, 4).unwrap();
+        let d = target(&log, 4).unwrap().0;
         assert_eq!((d.text.as_str(), d.later, d.last_id.as_deref()), ("d", 2, Some("e")));
         for gone in [0, 1, 2, 5, 99] {
             assert!(target(&log, gone).is_err(), "{gone}");
@@ -483,11 +511,11 @@ mod tests {
     /// No Antigravity e no Oh My Pi, o que desempata dois textos iguais é quantas mensagens vieram depois.
     #[test]
     fn resposta_lida_por_ferramenta_nao_desloca_a_mensagem_repetida() {
-        let text = |text: &str, by_tool| EventKind::UserMessage { text: text.into(), attachments: Vec::new(), message_id: None, from: None, author: None, by_tool };
+        let text = |text: &str, by_tool| said(text, None, by_tool);
         let log = events(vec![text("começa", false), text("continue", false), text("continue", false), text("a porta é 80", true)]);
         let listed = serde_json::json!({ "messages": [{ "text": "começa", "step": 0 }, { "text": "continue", "step": 1 }, { "text": "continue", "step": 2 }] });
         for (seq, step) in [(1, 1), (2, 2)] {
-            assert_eq!(ops::locate(AgentKind::Agy, &listed, &target(&log, seq).unwrap()), Some(step.into()), "{seq}");
+            assert_eq!(ops::locate(AgentKind::Agy, &listed, &target(&log, seq).unwrap().0), Some(step.into()), "{seq}");
         }
         assert!(target(&log, 3).is_err(), "não é um ponto de volta");
     }
@@ -506,7 +534,7 @@ mod tests {
             says("cancelada"), status(Cancelled),
             says("d"), status(Running),
         ]);
-        let b = target(&log, 3).unwrap();
+        let b = target(&log, 3).unwrap().0;
         assert_eq!((b.later, b.last_id.as_deref()), (2, Some("d")));
     }
 }

@@ -277,7 +277,8 @@ pub fn of_task(task: &Task, login: impl FnOnce() -> String) -> Option<Problem> {
     if task.status != crate::TaskStatus::Failed {
         return None;
     }
-    let given = task.title.as_deref().map(str::trim).filter(|title| !title.is_empty()).unwrap_or(&task.spec.prompt);
+    let prompt = task.spec.shown_prompt();
+    let given = task.title.as_deref().map(str::trim).filter(|title| !title.is_empty()).unwrap_or(&prompt);
     let title = crate::assistant::clip(given.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default(), 100);
     let kind = ProblemKind::TaskFailed { task: task.id, title, agent: task.spec.agent, cause: task.failure, interrupted: task.interrupted };
     // A interrompida continua de onde parou, na conversa dela: reenviar começaria do zero.

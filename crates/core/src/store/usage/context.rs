@@ -192,8 +192,11 @@ impl Store {
         let more_tasks = tasks.len() > limit;
         tasks.truncate(limit);
         for row in &mut tasks {
-            row.title = conn.query_row("SELECT coalesce(nullif(json_extract(data,'$.title'),''), substr(json_extract(data,'$.prompt'),1,120)) FROM tasks WHERE id = ?1",
-                [row.task_id.to_string()], |r| r.get(0)).optional()?.flatten();
+            let sql = format!(
+                "SELECT coalesce(nullif(json_extract(data,'$.title'),''), nullif(substr(json_extract(data,'$.prompt'),1,120),''), substr({},1,120)) FROM tasks WHERE id = ?1",
+                crate::store::search::CITED.replace("NEW.data", "data"),
+            );
+            row.title = conn.query_row(&sql, [row.task_id.to_string()], |r| r.get(0)).optional()?.flatten();
         }
         Ok(ContextHistory { tasks, more_tasks, turns: if task.is_some() { turns } else { Vec::new() } })
     }

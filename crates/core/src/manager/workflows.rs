@@ -56,9 +56,9 @@ pub(super) use folders::META_WORKTREE;
 pub(super) use review::META_REVIEW;
 pub use library::{WorkflowFile, WorkflowInfo};
 
-use super::{INTERRUPTED_SUMMARY, Manager, ManagerError, Result, SubmitOptions};
+use super::{INTERRUPTED_SUMMARY, Manager, ManagerError, MessageOptions, Result, SubmitOptions};
 use crate::levels::ModelLevel;
-use crate::model::{Autonomy, BusMessage, Project, Task, TaskSpec, TaskStatus};
+use crate::model::{Autonomy, BusMessage, MessageOrigin, Project, Task, TaskSpec, TaskStatus};
 use crate::store::off_runtime;
 use crate::store::WorkflowRunFilter;
 use crate::workflows::flow::{self, Condition};
@@ -1356,7 +1356,7 @@ impl Manager {
              o refaça, só responda de novo no formato pedido.\n\n{}",
             answer_format(step, agent).unwrap_or_default()
         );
-        match self.send_message(task.id, message) {
+        match self.send_message_with(task.id, message, MessageOptions::by_workflow()) {
             Ok(_) => {
                 tracing::info!(run = %row.run, step = %row.step, correction = row.corrections, "resposta fora do formato pedida de novo");
                 Ok(true)
@@ -1851,7 +1851,7 @@ impl Manager {
             (META_STEP.to_owned(), row.step.clone()),
             (META_NAME.to_owned(), run.label().to_owned()),
         ]);
-        let mut options = SubmitOptions { client_ref: Some(row_client_ref(run.id, &row)), ..SubmitOptions::default() };
+        let mut options = SubmitOptions { client_ref: Some(row_client_ref(run.id, &row)), origin: Some(MessageOrigin::Workflow), ..SubmitOptions::default() };
         row.worktrees.clear();
         match folder {
             Folder::Project => {}
@@ -2056,6 +2056,7 @@ impl Manager {
             panels: false,
             account: None,
             chosen_by: None,
+            parts: Vec::new(),
         })
     }
 

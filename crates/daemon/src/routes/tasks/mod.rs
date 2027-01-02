@@ -241,8 +241,9 @@ async fn create_task(
     if work_id.is_some() && !caller.is_master() {
         return Err(forbidden("só o token mestre atribui uma execução a um item").into());
     }
-    let spec: TaskSpec = serde_json::from_value(body)
+    let mut spec: TaskSpec = serde_json::from_value(body)
         .map_err(|e| error(StatusCode::UNPROCESSABLE_ENTITY, &format!("corpo inválido: {e}")))?;
+    spec.parts = caller.accept_parts(spec.parts)?;
     // Um comando nosso trabalha sobre uma conversa, e a CLI não o conhece.
     if av_core::adapters::split_command(&spec.prompt).and_then(|(name, _)| av_core::chat_commands::split_name(name)).is_some_and(|(prefix, _)| prefix == av_core::chat_commands::PREFIX) {
         return Err(error(StatusCode::BAD_REQUEST, "um comando do agent-vision roda numa conversa que já começou: mande uma mensagem antes").into());
@@ -260,7 +261,7 @@ async fn create_task(
     if let Some((key, value)) = origin_meta(&caller) {
         meta.insert(key, value);
     }
-    let options = SubmitOptions { meta, client_ref, attachments, work_id, from_user: caller.is_master(), ..SubmitOptions::default() };
+    let options = SubmitOptions { meta, client_ref, attachments, work_id, from_user: caller.is_master(), origin: caller.origin(), plugin: caller.plugin(), ..SubmitOptions::default() };
     let (task, created) = super::off_runtime(move || s.manager.submit_with(spec, options)).await??;
     let status = if created { StatusCode::CREATED } else { StatusCode::OK };
     Ok((status, Json(task)).into_response())

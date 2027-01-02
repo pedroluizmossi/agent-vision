@@ -171,7 +171,8 @@ pub fn detect<'a>(events: impl IntoIterator<Item = &'a EventKind>) -> Vec<Conver
     let mut out = Vec::new();
     for event in events {
         match event {
-            EventKind::UserMessage { text, .. } => out.extend(links_in(text, LinkOrigin::Cited)),
+            // O endereço de uma referência conta como o escrito: foi o usuário quem a citou.
+            EventKind::UserMessage { text, parts, .. } => out.extend(links_in(&crate::model::compose(text, parts), LinkOrigin::Cited)),
             EventKind::ToolCall { id: Some(id), name, input, .. } => {
                 let kinds = creates(name, input);
                 if !kinds.is_empty() {
@@ -240,7 +241,7 @@ mod tests {
     }
 
     fn user(text: &str) -> EventKind {
-        EventKind::UserMessage { text: text.into(), attachments: Vec::new(), message_id: None, from: None, author: None, by_tool: false }
+        EventKind::said(text)
     }
 
     #[test]

@@ -713,7 +713,7 @@ impl Manager {
             "{}\n\n---\nAjuste pedido por quem coordena. A tentativa anterior ({}) já foi mesclada: o código dela está \
              na pasta. Faça só o ajuste abaixo e declare de novo a entrega com finish_work_item.\n\n{message}\n\n\
              Resumo da tentativa anterior:\n{summary}",
-            child.spec.prompt, &child.id.simple().to_string()[..8],
+            child.spec.full_prompt(), &child.id.simple().to_string()[..8],
         );
         self.check_tree_tasks(self.tree(caller)?.iter().filter(|t| t.parent_id.is_some()), "na árvore")?;
         let again = self.retry_inner(child.id, false, std::collections::BTreeMap::new(), Some(prompt), true, false)?;

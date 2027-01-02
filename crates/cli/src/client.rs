@@ -589,6 +589,8 @@ impl Client {
     /// Pede ao bot (`POST /api/bots/{id}/run`, origem `manual`); sem `project`, o projeto da casa do bot.
     pub async fn bot_run(&self, id: Uuid, prompt: &str, project: Option<Uuid>) -> anyhow::Result<Task> {
         let body = av_core::bots::BotRunInput {
+            parts: Vec::new(),
+            origin: None,
             prompt: prompt.to_owned(),
             project_id: project,
             source: av_core::bots::RunSource::Manual,

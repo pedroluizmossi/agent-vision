@@ -155,6 +155,7 @@ pub(crate) mod tests {
             skills: None,
             account: None,
             chosen_by: None,
+            parts: Vec::new(),
         }
     }
 
@@ -370,6 +371,9 @@ pub(crate) mod tests {
             fork: false,
             message_id: None,
             prompt: "e agora?".into(),
+            parts: Vec::new(),
+            origin: None,
+            plugin: None,
             resume: Some("sess-9".into()),
             orchestration: None,
             attachments: vec![],
@@ -641,6 +645,9 @@ mod token_tests {
             fork: false,
             message_id: None,
             prompt: "o que tem na tela?".into(),
+            parts: Vec::new(),
+            origin: None,
+            plugin: None,
             resume: Some("sess-9".into()),
             orchestration: None,
             attachments: vec![

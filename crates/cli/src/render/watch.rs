@@ -80,8 +80,8 @@ pub fn watch_frame(
         let doing = pad(&doing, WATCH_ACTIVITY);
         let doing = if doing.starts_with('→') { paint(color, &doing, |s| s.cyan().to_string()) } else { doing };
         let prompt = match depth {
-            0 => one_line(&t.spec.prompt, WATCH_PROMPT),
-            d => format!("{}↳ {}", "  ".repeat(d - 1), one_line(&t.spec.prompt, WATCH_PROMPT.saturating_sub(2 * d))),
+            0 => one_line(&t.spec.shown_prompt(), WATCH_PROMPT),
+            d => format!("{}↳ {}", "  ".repeat(d - 1), one_line(&t.spec.shown_prompt(), WATCH_PROMPT.saturating_sub(2 * d))),
         };
         out.push_str(&format!(
             "{:<8}  {status}  {:<11}  {:>7}  {:>10}  {doing}  {prompt}\n",
@@ -126,6 +126,6 @@ pub fn watch_status_line(t: &Task, now: DateTime<Utc>) -> String {
         elapsed_at(t, now),
         cost_text(t.cost_usd),
         if t.parent_id.is_some() { "↳ " } else { "" },
-        one_line(&t.spec.prompt, 80),
+        one_line(&t.spec.shown_prompt(), 80),
     )
 }

@@ -590,7 +590,7 @@ impl Manager {
         }
         let message = task_pull::failures_message(pull).ok_or_else(|| invalid("nenhum check do pull request falhou"))?;
         let mgr = self.clone();
-        blocking_op(move || mgr.send_message_with(id, message, MessageOptions::default())).await
+        blocking_op(move || mgr.send_message_with(id, message, MessageOptions { origin: Some(crate::model::MessageOrigin::User), ..Default::default() })).await
     }
 
     /// As tarefas que a vigia do daemon consulta: com pull request aberto e a worktree de pé, ou com ele mesclado e o CI ainda

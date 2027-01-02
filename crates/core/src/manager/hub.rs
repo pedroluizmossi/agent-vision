@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 
 use uuid::Uuid;
 
-use crate::model::{Autonomy, Project, Task, TaskSpec, TerminalOrigin};
+use crate::model::{Autonomy, MessageOrigin, Project, Task, TaskSpec, TerminalOrigin};
 
 use super::{Delegation, Manager, ManagerError, Result, SubmitOptions};
 
@@ -231,6 +231,8 @@ impl Manager {
             parent_id: None,
             context: false,
             continue_id: None,
+            parts: Vec::new(),
+            origin: Some(MessageOrigin::Agent),
         };
         // Da contagem até a marca da sessão: chamadas em paralelo não furam o limite.
         let _claim = self.inner.claims.lock(caller.origin.project);

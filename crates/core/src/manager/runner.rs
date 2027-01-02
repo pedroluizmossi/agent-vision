@@ -1037,11 +1037,9 @@ impl Runner {
                     let crate::panels::Refused { problems, panels, attempt, max } = self.turn.panel.clone().expect("conferido acima");
                     EventKind::PanelRefused { problems, panels, attempt, max }
                 }
-                _ => EventKind::UserMessage {
-                    text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone(), message_id: self.turn.message_id.clone(),
-                    from: None, author: self.turn.author.clone(), by_tool: false,
-                },
+                _ => self.turn.event(),
             });
+            self.turn.compose();
             if let Some(author) = &self.turn.author {
                 self.turn.prompt = told(author, self.task.parent_id, &self.turn.prompt);
             }
@@ -1989,7 +1987,7 @@ impl Runner {
                 if let Some(effort) = &item.effort {
                     self.change_effort(Some(effort.clone()).filter(|e| !e.is_empty()));
                 }
-                self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from, author: item.author, by_tool: false });
+                self.emit(item.into_event(Some(uuid.clone())));
             }
             Entry::Mail(event) => {
                 self.emit(event);
@@ -2027,8 +2025,9 @@ impl Runner {
     fn fit(&self, handle: &LiveHandle, spec: &TaskSpec, program: &Path, item: &QueuedMessage, effort: Option<String>) -> Option<Fit> {
         // A conversa já começou: na CLI em que a função e as instruções vão na primeira mensagem, elas não se repetem.
         let resume = self.turn.resume.clone().or_else(|| self.task.session_id.clone());
-        let prompt = item.author.as_ref().map_or_else(|| item.text.clone(), |author| told(author, self.task.parent_id, &item.text));
-        let turn = Turn { prompt, attachments: item.attachments.clone(), resume, ..self.turn.clone() };
+        let text = item.composed();
+        let prompt = item.author.as_ref().map_or_else(|| text.clone(), |author| told(author, self.task.parent_id, &text));
+        let turn = Turn { prompt, parts: Vec::new(), origin: item.origin, plugin: item.plugin.clone(), attachments: item.attachments.clone(), resume, ..self.turn.clone() };
         let spec = TaskSpec { effort, ..spec.clone() };
         let next = self.mgr.live_invocation(self.task.id, &spec, program.to_path_buf(), &turn, &self.tuning);
         match adapters::live::reconcile(spec.agent, &handle.current(), &next) {
@@ -2120,7 +2119,7 @@ impl Runner {
             lt.steer = Some(Steer { uuid: uuid.clone(), turn, accepted: None });
         }
         self.change_effort(effort);
-        self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from, author: item.author, by_tool: false });
+        self.emit(item.into_event(Some(uuid.clone())));
         if noted {
             self.told = Some(marks);
         }
@@ -2626,10 +2625,8 @@ impl Runner {
         // O pedido que a CLI não chegou a receber continua sendo de quem o escreveu: fora do log ele sumiria da conversa, e
         // «Repetir a última mensagem» mandaria a anterior. Sem `message_id`: a CLI não tem como voltar a ele.
         if !self.cli_turn && !self.recovering && !self.turn.by_daemon() {
-            self.emit(EventKind::UserMessage {
-                text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone(), message_id: None, from: None,
-                author: self.turn.author.clone(), by_tool: false,
-            });
+            self.turn.message_id = None;
+            self.emit(self.turn.event());
         }
         if status == TaskStatus::Failed {
             self.log_failure(summary.as_deref());

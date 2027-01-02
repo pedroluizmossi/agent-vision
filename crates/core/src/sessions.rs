@@ -37,7 +37,7 @@ use std::sync::{LazyLock, Mutex};
 use std::io::Read;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::command_results::own_text;
+use crate::message_reader::without_commands;
 use crate::model::{AgentKind as Agent, ToolPatch};
 use crate::store::{MARK_END, MARK_START};
 
@@ -302,7 +302,7 @@ fn read_index(path: &Path, agent: Agent, roots: &Roots, unreadable: &mut usize) 
 }
 
 fn preview(text: &str) -> Option<String> {
-    let text = own_text(text).trim();
+    let text = without_commands(text).trim();
     if text.is_empty() || text.starts_with('<') {
         return None;
     }
@@ -702,7 +702,7 @@ fn active_line(event: ConversationEvent) -> Option<crate::session_stats::ActiveL
     use crate::session_stats::{ActiveLine, ActiveLineKind as Kind};
     let (kind, text) = match event.kind {
         ConversationKind::UserMessage { text } => {
-            let text = own_text(&text).trim();
+            let text = without_commands(&text).trim();
             if let Some(rest) = text.strip_prefix("<agent-message from=\"") {
                 let (from, rest) = rest.split_once('"')?;
                 let body = rest.split_once('>')?.1.trim_end().trim_end_matches("</agent-message>");
@@ -1281,7 +1281,7 @@ fn snippet(text: &[char], ranges: &[(usize, usize)]) -> String {
 /// das ferramentas usadas.
 fn searchable_texts(events: Vec<ConversationEvent>) -> impl Iterator<Item = String> {
     events.into_iter().filter_map(|event| match event.kind {
-        ConversationKind::UserMessage { text } => Some(own_text(&text).to_owned()),
+        ConversationKind::UserMessage { text } => Some(without_commands(&text).to_owned()),
         ConversationKind::Message { text } => Some(text),
         ConversationKind::ToolCall { name, .. } => Some(name),
         _ => None,
@@ -2568,7 +2568,10 @@ mod tests {
     #[test]
     fn o_resultado_dos_comandos_fica_fora_do_titulo_do_mural_e_da_busca() {
         let root = tempfile::tempdir().unwrap();
-        let text = "Arrume isto\n\n<command-results>\nO usuário executou comandos.\n[{\"output\": \"zebra\"}]\n</command-results>";
+        let commands: crate::model::MessagePart = serde_json::from_value(serde_json::json!({
+            "type": "commands", "results": [{ "command": "ls", "cwd": "/p", "status": "succeeded", "exit_code": 0, "output": "zebra", "truncated": false }],
+        })).unwrap();
+        let text = crate::model::compose("Arrume isto", &[commands]);
         let line = serde_json::json!({ "type": "user", "sessionId": "c1", "cwd": "/projeto", "message": { "content": text } }).to_string() + "\n";
         let reader = claude_reader(root.path(), &[("-projeto", "c1", line.clone())]);
         let projects = vec!["/projeto".to_owned()];

@@ -204,10 +204,11 @@ async fn contexto_da_conversa_vai_no_pedido() {
     s.at(parent.id, 1, TaskStatus::Completed).await;
 
     let run = s.mgr.bot_run(revisor, BotRunInput { context: true, ..ask("revise", parent.id) }).unwrap();
-    assert!(run.spec.prompt.starts_with("revise\n\n---\n\nContexto da conversa"), "{}", run.spec.prompt);
-    assert!(run.spec.prompt.contains("**Usuário:** conversa sobre a porta 8080"), "{}", run.spec.prompt);
+    assert_eq!(run.spec.prompt, "revise");
+    let whole = run.spec.full_prompt();
+    assert!(whole.starts_with("revise\n\n---\n\nContexto da conversa") && whole.contains("**Usuário:** conversa sobre a porta 8080"), "{whole}");
     let plain = s.mgr.bot_run(revisor, ask("olhe", parent.id)).unwrap();
-    assert_eq!(plain.spec.prompt, "olhe");
+    assert_eq!(plain.spec.full_prompt(), "olhe");
     // Sem tarefa que pede, não há conversa.
     assert!(s.mgr.bot_run(revisor, BotRunInput { prompt: "x".into(), context: true, ..BotRunInput::default() }).is_err());
 }
