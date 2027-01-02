@@ -148,8 +148,9 @@ O topo do chat identifica o agent, o estado e o modelo usado. O botão ao lado d
   quando não é a principal, a autonomia e a duração do turno medida pelo daemon. O tempo ao lado da resposta
   vem da CLI e pode diferir do tempo do turno. Passe o mouse sobre o diretório para ver o
   caminho completo. Os botões ao lado do diretório e do branch copiam esses valores.
-- **Contexto e custo**: a barra do contexto ocupado na janela do modelo, o custo da conversa (com o das subtarefas,
-  quando ela delega) e os tokens. Com um modelo só, tokens, cache e turnos ficam num bloco; com vários, os totais
+- **Contexto e custo**: a barra do contexto ocupado e, embaixo dela, [o que ocupa o contexto](#o-que-ocupa-o-contexto). Em
+  **Gasto até agora** ficam o custo da conversa (com o das subtarefas, quando ela delega) e os tokens acumulados: é a soma de todos
+  os turnos, e não o tamanho da conversa. Com um modelo só, tokens, cache e turnos ficam num bloco; com vários, os totais
   ficam à vista e **Por modelo (N)** abre o detalhe de cada um. A sessão local mostra o que o índice do histórico
   traz (ver [Sessões](sessoes.md)). Os tokens acumulados aparecem com os valores exatos.
   Quando a CLI informa o contexto usado sem o limite, o painel mostra o consumo sem calcular uma porcentagem.
@@ -203,6 +204,26 @@ estreitas o painel cobre a conversa.
 Essas listas mostram só as suas conversas (`chat_kind` `panel`): as antigas do bot de ajuda e as do assistente do
 planejamento ficam nas telas delas. Veja como [transformar a conversa em tarefa](#transformar-uma-conversa-em-tarefa).
 
+## O que ocupa o contexto
+
+Em **Detalhes → Contexto e custo**, abra **O que ocupa**. A seção começa fechada e só busca os dados quando você a abre; aberta, ela se
+atualiza no fim de cada turno.
+
+- **Os tipos**: mensagens, ferramentas, skills, prompt do sistema, regras e memória, MCP. Abra um tipo para ver os maiores itens. A barra
+  de cima passa a separar as mensagens do resto. É a estimativa da CLI no fim do último turno, e a soma pode não bater com o total.
+- **Compactar** manda o `/compact` da CLI, que resume as mensagens; o resto continua igual. O app pergunta antes, porque isso abre um
+  turno e gasta do seu plano. Com o agent trabalhando, o pedido espera na fila. O botão só aparece se a CLI oferece o comando.
+- **Novo chat** começa outra conversa no mesmo projeto.
+- **Contexto por turno**: a linha mostra o tamanho da conversa no fim de cada turno, e a tracejada, o limite. Na compactação a linha cai, com
+  uma marca embaixo. Um turno sem medida interrompe a linha. Até três saltos bem acima do crescimento típico ficam em destaque. Passe o
+  mouse ou, com o foco no gráfico, use as setas, **Page Up**, **Page Down**, **Home** e **End** para ler qualquer turno. Com um ou dois
+  turnos, uma frase substitui o gráfico.
+
+A partir de 80% e de 95% do limite, um aviso escrito aparece junto com a cor. O Codex informa só o tamanho do contexto, sem dizer o que
+ocupa. Nas outras CLIs, a composição falta nos turnos de antes de o app guardá-la e quando a CLI não responde.
+
+Para comparar tarefas, use o bloco [Contexto da tela Uso](uso.md#contexto).
+
 ## No campo da conversa
 
 - **/** no campo vazio (ou **+ → Comandos de barra**) abre os comandos de barra e as skills que a CLI do agent informou na sessão. O
@@ -216,8 +237,8 @@ planejamento ficam nas telas delas. Veja como [transformar a conversa em tarefa]
 
   No Codex, no Oh My Pi e no Antigravity, o menu depende da [sessão viva](../../conceitos/ciclo-da-tarefa.md#sessão-viva).
 - O **anel** na linha abaixo do campo mostra quanto da janela do modelo a conversa ocupa. Ele muda de cor a partir de
-  80% e de 95%. Clique para ver os tokens e os limites do plano da conta que responde, quando a CLI os informa;
-  **Ver tudo** abre a tela de uso.
+  80% e de 95%. Clique para ver os tokens, os três tipos que mais [ocupam o contexto](#o-que-ocupa-o-contexto) e os limites do plano da
+  conta que responde, quando a CLI os informa. **Ver detalhes** abre a seção no painel Detalhes, e **Ver tudo**, a tela de uso.
 - **Alt+M** alterna a próxima mensagem entre **Total** e **Somente leitura**, como o Shift+Tab do
   Claude Code (o Shift+Tab continua voltando o foco). O
   atalho muda em Configurações → Atalhos.
