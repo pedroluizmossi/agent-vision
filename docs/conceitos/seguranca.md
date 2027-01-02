@@ -338,7 +338,7 @@ A exclusão local não revoga a chave no provedor. Se houve exposição, revogue
   liberação. Em cada pedido ela confere de novo se a tarefa foi pedida por aquele central, se o projeto segue liberado e se a ação é permitida; publicar,
   mesclar, descartar e apagar conferem outra vez logo antes do efeito. Aquele central é o id **e o certificado** dele. O central manda o id do projeto,
   nunca um caminho.
-- **Trocar commits é uma permissão própria, `code`** (decisão [0127](../contribuir/decisoes/0127-passos-de-workflow-em-outra-maquina.md)): ela dá ao central o
+- **Trocar commits é uma permissão própria, `code`** (decisão [0128](../contribuir/decisoes/0128-passos-de-workflow-em-outra-maquina.md)): ela dá ao central o
   histórico do projeto. É conferida a cada pedaço e de novo antes de gravar, e, negada, o que já tinha chegado é apagado. Só o central pede, e a máquina
   só empacota o trabalho de uma tarefa dele, parada. Dos dois lados, o pacote tem teto, é lido só pela libgit2 e é conferido numa pasta à parte
   (tamanho, SHA-256, cada objeto e tudo o que o commit alcança) antes de entrar. Entram objetos e uma referência em `refs/agent-vision/`: nenhuma

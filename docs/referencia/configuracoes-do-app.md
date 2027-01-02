@@ -11,9 +11,10 @@ keywords: [configurações, settings]
 # Configurações do app
 
 Todas as opções da janela **Configurações** (ícone de engrenagem no cabeçalho), aba por aba, com o valor
-padrão. As preferências do app ficam no navegador, em `av.settings` (`app/src/lib/user-settings.ts`,
-`DEFAULT_SETTINGS`); as opções marcadas **(daemon)** ficam no banco do daemon e valem para qualquer
-cliente.
+padrão. O daemon guarda as preferências, iguais no app instalado e no navegador, e cada janela tem uma cópia
+(`av.settings` no `localStorage`) para abrir e funcionar com ele parado. As opções marcadas **(daemon)** são
+configurações do próprio daemon e valem para qualquer cliente. As regras estão na
+[ADR 0127](../contribuir/decisoes/0127-preferencias-no-daemon.md).
 
 - As preferências do app valem e são gravadas na hora, sem botão de salvar.
 - A lateral reúne as opções em nove áreas: **CLIs**, **Conversa**, **Trabalho**, **Ferramentas**, **Aparência**, **App**, **Extensões**, **Segurança** e **Sistema**. Cada área abre as suas páginas logo abaixo (como **Aparência → Tipografia** ou **App → Notificações**). Arraste o canto inferior direito para redimensionar a janela: com menos largura, a lista vira uma faixa de ícones com abas de tópico no alto e, na janela estreita, cada página ocupa a janela inteira, com **Voltar** para a lista. A prévia em **Aparência** e em **Conversa** acompanha o tema, as fontes e o rosto da CLI padrão.
@@ -29,6 +30,28 @@ cliente.
 
 As opções que dependem de outra preferência somem da seção enquanto ela está desligada. A busca
 continua encontrando essas opções. Ao reativar a preferência, o app recupera as escolhas anteriores.
+
+## Compartilhado ou local
+
+Quase tudo é **compartilhado**: vale no app instalado e no navegador, e uma mudança aparece nas outras janelas
+na hora. Um campo novo é compartilhado por padrão; só fica de fora quando entra numa das duas listas de
+`app/src/lib/user-settings.ts`:
+
+| Campos | Onde | Por quê |
+| --- | --- | --- |
+| `detailsOpen`, `planOpen` | Local (`LOCAL_KEYS`) | Abertura de painéis da conversa: mudam com um clique na tela. |
+| `detailWidth`, `subtaskWidth` | Local (`LOCAL_KEYS`) | Largura de painéis da conversa: depende do tamanho da janela. |
+| `terminalGpu` | Local (`LOCAL_KEYS`) | Contorna um problema de desenho daquele navegador ou do CEF. |
+| `agent`, `defaultModels`, `claudeAccount` | Daemon (`RUN_KEYS`) | Padrões de execução ([0065](../contribuir/decisoes/0065-escolha-de-execucao.md)); ficam à parte, com as regras deles. |
+
+O lugar dos ícones das faixas, de janelas de ferramentas e de telas de plugin (`stripePlaces`), também é
+compartilhado, sem controle nesta janela: muda-se arrastando o ícone. O que está aberto é de cada janela.
+
+Um campo local só muda na janela em que você mexeu. Outra aba do mesmo endereço o pega na próxima abertura.
+
+**Com o daemon parado**, uma mudança vale na hora nesta janela e chega ao daemon e às outras quando ele volta.
+Trocar ou excluir a foto de fundo pede o daemon. Se ele não conseguir gravar, o app avisa uma vez e tenta de
+novo.
 
 ## CLIs
 
@@ -347,8 +370,10 @@ Escolher outra cor para a área central mantém esse fundo nas telas sem alterar
 
 O fundo começa em **Gradiente**. Para uma cor uniforme, selecione **Sólido**. Para usar uma foto, clique em
 **Escolher imagem** e selecione um PNG, JPEG ou WebP de até 12 MB. O app guarda uma cópia de até 2560 pixels
-no lado maior no IndexedDB local. Voltar ao gradiente ou restaurar os ajustes mantém a foto disponível.
-**Excluir imagem** remove a cópia local e preserva o arquivo original.
+no lado maior no daemon, igual em todas as janelas, e uma cópia local no
+IndexedDB para abrir mais rápido. Voltar ao gradiente ou restaurar os ajustes mantém a foto disponível.
+**Excluir imagem** apaga a foto compartilhada e a cópia local e preserva o arquivo original; a cópia antiga da
+chave `glass`, de antes da migração, continua guardada sem ser exibida.
 
 ### Tipografia
 

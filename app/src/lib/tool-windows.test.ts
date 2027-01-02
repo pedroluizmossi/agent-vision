@@ -1,5 +1,17 @@
-import { beforeEach, expect, test } from "vitest";
-import { LAYOUT_KEY, defaultLayout, isVisible, readLayout, stripeAt, toolWindows, windowsAt } from "./tool-windows";
+import { beforeEach, expect, test, vi } from "vitest";
+import {
+  LAYOUT_KEY,
+  defaultLayout,
+  isVisible,
+  placesOf,
+  readLayout,
+  readPlaces,
+  samePlaces,
+  stripeAt,
+  toolWindows,
+  windowsAt,
+  type StripePlaces,
+} from "./tool-windows";
 
 beforeEach(() => {
   localStorage.clear();
@@ -114,4 +126,120 @@ test("um layout antigo, com a janela de plugins inteira em outra posição, deix
   expect(at("left")).toEqual(["projects", "explorer/files", "browser/panel", "excalidraw/board", "todo/agenda"]);
   expect(toolWindows.get()).toMatchObject({ visible: { left: "pluginsLeft" }, maximized: "pluginsLeft" });
   expect(readLayout(JSON.parse(JSON.stringify(toolWindows.get())))).toEqual(toolWindows.get());
+});
+
+test("applyPlaces muda lado e ordem e mantém aberta a janela no lado novo", () => {
+  const base = defaultLayout();
+  toolWindows.show("console");
+  expect(toolWindows.get().visible).toEqual({ left: "projects", right: null, bottom: "console" });
+  toolWindows.applyPlaces({
+    ...placesOf(base),
+    windows: { ...base.windows, console: { anchor: "right", order: 0, mode: "docked" } },
+  });
+  const layout = toolWindows.get();
+  expect(layout.visible).toEqual({ left: "projects", right: "console", bottom: null });
+  expect(windowsAt(layout, "right")[0]).toBe("console");
+  expect(layout.windows.console).toEqual({ anchor: "right", order: 0, mode: "docked" });
+});
+
+test("na disputa pelo mesmo lado, fica a janela que já estava aberta lá", () => {
+  const base = defaultLayout();
+  toolWindows.show("workItems");
+  expect(toolWindows.get().visible).toEqual({ left: "projects", right: "workItems", bottom: null });
+  toolWindows.applyPlaces({
+    ...placesOf(base),
+    windows: {
+      ...base.windows,
+      projects: { anchor: "right", order: 0, mode: "docked" },
+      workItems: { anchor: "right", order: 1, mode: "docked" },
+    },
+  });
+  expect(toolWindows.get().visible).toEqual({ left: null, right: "workItems", bottom: null });
+});
+
+test("sem quem já estava no lado, a disputa fica com a primeira janela na ordem das posições", () => {
+  const base = defaultLayout();
+  toolWindows.show("workItems");
+  toolWindows.applyPlaces({
+    ...placesOf(base),
+    windows: {
+      ...base.windows,
+      projects: { anchor: "bottom", order: 0, mode: "docked" },
+      workItems: { anchor: "bottom", order: 1, mode: "docked" },
+    },
+  });
+  expect(toolWindows.get().visible).toEqual({ left: null, right: null, bottom: "projects" });
+});
+
+test("aplicar o mesmo lugar não grava nem avisa", () => {
+  toolWindows.show("console");
+  const places = placesOf(toolWindows.get());
+  const setItem = vi.spyOn(localStorage, "setItem");
+  const heard = vi.fn();
+  const off = toolWindows.onPlaced(heard);
+  toolWindows.applyPlaces(places);
+  expect(setItem).not.toHaveBeenCalled();
+  expect(heard).not.toHaveBeenCalled();
+  off();
+});
+
+test("onPlaced avisa depois de mover, e não em applyPlaces, show ou hide", () => {
+  const heard: StripePlaces[] = [];
+  const off = toolWindows.onPlaced((places) => heard.push(places));
+  toolWindows.show("console");
+  toolWindows.hide("console");
+  const base = defaultLayout();
+  toolWindows.applyPlaces({
+    ...placesOf(base),
+    windows: { ...base.windows, console: { anchor: "left", order: 0, mode: "docked" } },
+  });
+  expect(heard).toEqual([]);
+  toolWindows.move("projects", "right", 0);
+  expect(heard).toHaveLength(1);
+  expect(heard[0]).toEqual(placesOf(toolWindows.get()));
+  toolWindows.move("projects", "right", 0);
+  expect(heard).toHaveLength(1);
+  off();
+});
+
+test("onPlaced avisa em setMode e reset quando o lugar muda", () => {
+  const heard = vi.fn();
+  const off = toolWindows.onPlaced(heard);
+  toolWindows.setMode("help", "docked");
+  expect(heard).toHaveBeenCalledTimes(1);
+  toolWindows.reset();
+  expect(heard).toHaveBeenCalledTimes(2);
+  toolWindows.reset();
+  expect(heard).toHaveBeenCalledTimes(2);
+  off();
+});
+
+test("readPlaces recusa lixo e descarta janela desconhecida", () => {
+  expect(readPlaces(null)).toBeNull();
+  expect(readPlaces("lixo")).toBeNull();
+  expect(readPlaces({})).toBeNull();
+  expect(readPlaces({ windows: "lixo" })).toBeNull();
+  expect(readPlaces({ windows: [] })).toBeNull();
+  const places = readPlaces({
+    windows: {
+      projects: { anchor: "right", order: 5, mode: "docked" },
+      sumiu: { anchor: "left", order: 0, mode: "docked" },
+    },
+  });
+  expect(places?.windows.sumiu).toBeUndefined();
+  expect(places?.windows.projects).toEqual({ anchor: "right", order: 5, mode: "docked" });
+  expect(places?.windows.console).toEqual(defaultLayout().windows.console);
+  expect(places).not.toHaveProperty("visible");
+});
+
+test("samePlaces compara pelo conteúdo, sem depender da ordem das chaves", () => {
+  const a = placesOf(defaultLayout());
+  const reversed = Object.fromEntries(
+    Object.entries(a.windows).reverse().map(([id, state]) => [id, { mode: state.mode, order: state.order, anchor: state.anchor }]),
+  );
+  expect(samePlaces(a, { screens: { ...a.screens }, homes: { ...a.homes }, windows: reversed })).toBe(true);
+  expect(samePlaces(a, {
+    ...a,
+    windows: { ...a.windows, console: { ...a.windows.console!, order: 99 } },
+  })).toBe(false);
 });

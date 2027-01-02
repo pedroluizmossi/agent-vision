@@ -77,7 +77,7 @@ pub enum RemotePermission {
     Worktree,
     /// Publicar o pull request, com o login do provedor que está na máquina.
     Publish,
-    /// Trocar commits do projeto com o central, para os passos de um workflow (ADR 0127). Só entram objetos e uma referência própria: nenhuma
+    /// Trocar commits do projeto com o central, para os passos de um workflow (ADR 0128). Só entram objetos e uma referência própria: nenhuma
     /// branch muda.
     Code,
 }

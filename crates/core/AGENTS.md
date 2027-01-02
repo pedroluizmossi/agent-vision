@@ -78,6 +78,8 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `schedules.rs` + `manager/schedules.rs` + `store/schedules.rs` (ADR 0034): agendamentos do app (bot ou tarefa).
   O cálculo das datas é puro, na hora local recebida por parâmetro (teste o horário de verão); o disparo leva
   `client_ref` da hora marcada, para a queda do daemon não abrir duas tarefas.
+- `app_settings.rs` + `manager/app_settings.rs` (ADR 0127): as preferências da interface e a foto de fundo. **O daemon não conhece os campos**: só junta os que
+  vieram e avisa (`AppSettingsChanged`). Regra sobre um campo é do app.
 - `manager/avatars.rs`: avatares de presets e bots. Imagem enviada só PNG, JPEG ou WebP, conferida pelos bytes,
   em `<dados>/avatars`; arte e ícone são do app (`app/src/assets/avatars`, `lib/avatars.ts`).
 - `orchestration.rs`: a tabela `TOOLS` é a fonte única do JSON Schema do MCP e da extensão do Oh My Pi.

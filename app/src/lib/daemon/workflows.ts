@@ -47,7 +47,7 @@ export const useWorkflowRun = (id: string) =>
 
 /**
  * A parte de outra máquina no passo de que a tarefa é, se ela só guarda o trabalho feito lá: nasce sem sessão, e não se conversa com ela
- * (ADR 0127). `undefined`: a execução ainda não respondeu. `null`: é uma tarefa como as outras, ou a de quem revisa.
+ * (ADR 0128). `undefined`: a execução ainda não respondeu. `null`: é uma tarefa como as outras, ou a de quem revisa.
  */
 export function useKeptWork(task: Pick<Task, "meta" | "session_id">): StepRemote | null | undefined {
   const run = task.meta?.[WORKFLOW_RUN_META];

@@ -3,6 +3,7 @@
 
 pub mod adapters;
 pub mod agent_folder;
+pub mod app_settings;
 pub mod awake;
 pub mod benchmarks;
 pub mod bundle;

@@ -248,6 +248,8 @@ export type { CodeModeSetting, CompactionLimit, CompactionSetting, InheritedLimi
 import type { BuildCleanup, BuildReport, CloseWhenMerged, HistoryReport, HistoryRetention, WorktreeIncludeSetting } from "@/bindings/core";
 export type { BuildCleanup, BuildReport, CloseWhenMerged, HistoryReport, HistoryRetention, WorktreeIncludeSetting };
 export type { CacheTtl, WarmOutcome };
+import type { AppSettings, AppWallpaper, AppWallpaperSaved } from "@/bindings/core";
+export type { AppSettings, AppWallpaper, AppWallpaperSaved };
 import type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults } from "@/bindings/core";
 export type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults };
 import type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder } from "@/bindings/core";
@@ -1844,6 +1846,15 @@ export const api = {
   /** `onlyIfUnset`: os padrões que este app guardava no navegador, que não passam por cima dos do daemon. */
   saveRunDefaults: (defaults: RunDefaults, onlyIfUnset = false) =>
     request<SavedRunDefaults>("/run-defaults", { method: "PUT", body: JSON.stringify({ defaults, ...(onlyIfUnset ? { only_if_unset: true } : {}) }) }),
+  /** As preferências da interface, iguais em todas as janelas (ADR 0127). Use por `lib/settings-sync.ts`. */
+  appSettings: () => request<AppSettings>("/app-settings"),
+  /** `onlyIfUnset`: só os campos que o daemon ainda não tem. */
+  saveAppSettings: (set: Record<string, unknown>, onlyIfUnset = false) =>
+    request<AppSettings>("/app-settings", { method: "PUT", body: JSON.stringify({ set, only_if_unset: onlyIfUnset }) }),
+  appWallpaper: () => request<AppWallpaper>("/app-wallpaper"),
+  saveAppWallpaper: (data: string, onlyIfUnset = false) =>
+    request<AppWallpaperSaved>("/app-wallpaper", { method: "PUT", body: JSON.stringify({ data, only_if_unset: onlyIfUnset }) }),
+  removeAppWallpaper: () => request<AppWallpaperSaved>("/app-wallpaper", { method: "DELETE" }),
   /** Com que CLI, conta, modelo e esforço uma tarefa enviada agora rodaria, e de onde sai cada um. */
   runChoice: ({ cwd, presetId, agent }: { cwd?: string | null; presetId?: string | null; agent?: AgentKind | null }) => {
     const params = new URLSearchParams();

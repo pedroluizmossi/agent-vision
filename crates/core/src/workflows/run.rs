@@ -364,7 +364,7 @@ pub struct WorkflowStepRun {
     pub remote: Option<StepRemote>,
 }
 
-/// Em que pé está um passo que roda em outra máquina (ADR 0127).
+/// Em que pé está um passo que roda em outra máquina (ADR 0128).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]

@@ -5,6 +5,7 @@ import i18next from "i18next";
 import { QueryClient, notifyManager, queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { knownTask, notifyRemote, notifyWorkflow, notifyWorkItemChanges, taskNotices } from "@/lib/notify";
 import { api, isIdle, type BusMessage, type TaskEvent, type TaskPartial, type ToolsReport } from "@/api";
+import { appSettingsChanged } from "@/lib/app-settings";
 import { takeEarlySocket } from "@/lib/early";
 import { refreshTaskCommands } from "@/lib/command-results";
 import { COMMS_KEY, refreshComms } from "@/lib/comms";
@@ -343,6 +344,8 @@ export function useDaemonSync(): Connection {
         watch();
         tellPresence(presence.looking());
         setConnection("online");
+        // O que mudou, aqui ou em outra janela, enquanto não havia daemon.
+        appSettingsChanged();
       };
       ws.onopen = () => {
         opened();
@@ -399,6 +402,7 @@ export function useDaemonSync(): Connection {
           void qc.invalidateQueries({ queryKey: ["run-defaults"] });
           void qc.invalidateQueries({ queryKey: ["run-choice"] });
         }
+        else if (bus.kind === "app_settings_changed") appSettingsChanged();
         else if (bus.kind === "preferences_changed") void qc.invalidateQueries({ queryKey: ["agent-preferences"] });
         else if (bus.kind === "limits_updated") {
           qc.setQueryData<AgentLimits[]>(keys.limits, (list) =>
@@ -438,6 +442,7 @@ export function useDaemonSync(): Connection {
           notifyWorkItemChanges(bus.data.changes, (change) => changeText(change, i18next.t));
         }
         else if (bus.kind === "resync" && bus.data) {
+          appSettingsChanged();
           resync(qc, bus.data.seqs, recover);
           remote.resync();
         }

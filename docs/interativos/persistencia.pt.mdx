@@ -11,7 +11,7 @@
   <Sample label="Subtarefa" source="crates/core/src/store/deliveries.rs" values={["start_turn", "task_deliveries", "Manager"]}>
     O vínculo inclui o turno da filha. Assim o daemon distingue duas respostas da mesma subtarefa em turnos diferentes.
   </Sample>
-  <Sample label="Tema" source="app/src/lib/user-settings.ts" values={["Tema claro", "localStorage", "Interface"]}>
-    A preferência pertence a este cliente. Abrir o mesmo daemon em outro navegador pode mostrar as mesmas tarefas com outra aparência.
+  <Sample label="Tema" source="app/src/lib/settings-sync.ts" values={["Tema claro", "settings · app_settings", "Interface"]}>
+    O daemon guarda a preferência e avisa as outras janelas. Cada uma tem uma cópia no localStorage, para abrir com a mesma aparência mesmo com ele parado.
   </Sample>
 </Compare>

@@ -46,7 +46,7 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
   expect(success).toHaveBeenCalledWith("Notificação de teste", expect.anything());
   fireEvent.change(dialog.getByRole("spinbutton", { name: "Avisar quando uma tarefa passar de (US$)" }), { target: { value: "2.5" } });
 
-  expect(JSON.parse(localStorage.getItem("av.settings")!)).toMatchObject({
+  expect(loadUserSettings()).toMatchObject({
     notifications: true,
     notifyCompleted: false,
     notifyFailed: true,

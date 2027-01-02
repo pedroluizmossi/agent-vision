@@ -1,4 +1,4 @@
-//! Os passos que rodam em outra máquina (ADR 0127), do lado do motor: o que o daemon precisa buscar e levar pela ligação. **O core não conhece a
+//! Os passos que rodam em outra máquina (ADR 0128), do lado do motor: o que o daemon precisa buscar e levar pela ligação. **O core não conhece a
 //! rede**: a ligação com cada máquina pergunta o que há para fazer ([`Manager::code_next`]) e conta como foi ([`Manager::code_done`]), como na fila
 //! das tarefas remotas.
 

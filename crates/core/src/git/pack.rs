@@ -1,4 +1,4 @@
-//! Commits que vão de um repositório a outro num pacote do git (ADR 0127), só com a libgit2.
+//! Commits que vão de um repositório a outro num pacote do git (ADR 0128), só com a libgit2.
 //!
 //! # Regras
 //!

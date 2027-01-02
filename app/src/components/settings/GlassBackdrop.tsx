@@ -4,7 +4,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Field, FieldLabel, FieldDescription } from "@ui-sdk/react/field";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { GLASS_BACKDROPS, isOneOf } from "@/lib/user-settings";
-import { observeWallpaper, storeWallpaper, wallpaper } from "@/lib/glass-wallpaper";
+import { observeWallpaper, storeWallpaper, wallpaperRemove } from "@/lib/glass-wallpaper";
 import type { CustomProps } from "./custom";
 
 export function GlassBackdrop({ settings, update, label, description }: CustomProps) {
@@ -20,7 +20,7 @@ export function GlassBackdrop({ settings, update, label, description }: CustomPr
     setFailed(false);
     try {
       if (file) await storeWallpaper(file);
-      else await wallpaper(null);
+      else await wallpaperRemove();
       if (file || settings.glassBackdrop === "image") update({ glassBackdrop: file ? "image" : "gradient" });
     } catch {
       setFailed(true);

@@ -15,7 +15,7 @@
 //! - O terminal que um desses comandos abriu fica **escondido** até alguém se conectar a ele. Escondido, o [`Pty`] responde quem
 //!   é o terminal no lugar do xterm ([`DEVICE_QUERY`]), e ele fecha sozinho depois de [`HIDDEN_IDLE`] sem uso ([`watch`]).
 //! - A TUI de um agent abre direto (sem shell), pelo caminho que o `Manager` achou no `PATH`. No Windows,
-//!   o atalho padrão do npm abre pelo Node ou executável. Outros lotes só aceitam argumentos simples
+//!   o atalho padrão do npm abre pelo Node, pelo Bun ou pelo executável. Outros lotes só aceitam argumentos simples
 //!   (`av_core::process::check_pty_args`): o `cmd.exe` leria aspas, `&` e `%` como sintaxe, e o PTY não
 //!   tem as proteções do `Command` do Rust.
 //! - **Perguntas ao terminal:** quem reconecta recebe o scrollback sem as perguntas que outro cliente já recebeu (posição

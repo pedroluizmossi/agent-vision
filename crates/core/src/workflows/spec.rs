@@ -788,7 +788,7 @@ pub struct AgentStep {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree: Option<bool>,
     /// A máquina em que o passo roda (nome, id ou o começo dele), ou uma entrada que a diga (`{{ inputs.maquina }}`). Sem o campo ou vazio, roda
-    /// aqui ([ADR 0127]).
+    /// aqui ([ADR 0128]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub machine: Option<String>,
     /// O projeto de lá, se o nome não é o mesmo daqui. Aceita uma entrada, como `machine`.

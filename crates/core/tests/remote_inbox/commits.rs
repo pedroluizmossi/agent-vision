@@ -1,4 +1,4 @@
-//! Os commits que o central manda e busca (ADR 0127), com o repositório dele ao lado do da máquina.
+//! Os commits que o central manda e busca (ADR 0128), com o repositório dele ao lado do da máquina.
 
 use av_core::git::pack::{self, Expected, Pack, Partial};
 use base64::Engine;

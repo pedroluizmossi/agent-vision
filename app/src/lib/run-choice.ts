@@ -4,14 +4,12 @@ import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient, 
 import { useMemo } from "react";
 import { api, type AccountInfo, type AgentKind, type RunChoice, type RunDefaults, type SavedRunDefaults } from "@/api";
 import { useAgents } from "@/lib/daemon/agents";
-import { DEFAULT_SETTINGS, type UserSettings } from "@/lib/user-settings";
+import { DEFAULT_SETTINGS, RUN_KEYS, type UserSettings } from "@/lib/user-settings";
 
 export const RUN_DEFAULTS_KEY = ["run-defaults"] as const;
 export const RUN_CHOICE_KEY = ["run-choice"] as const;
 
-/** Os campos de `UserSettings` que moram no daemon. */
-export const RUN_SETTING_KEYS = ["agent", "defaultModels", "claudeAccount"] as const satisfies readonly (keyof UserSettings)[];
-type RunSettings = Pick<UserSettings, (typeof RUN_SETTING_KEYS)[number]>;
+type RunSettings = Pick<UserSettings, (typeof RUN_KEYS)[number]>;
 
 export const runDefaultsQuery = queryOptions({ queryKey: RUN_DEFAULTS_KEY, queryFn: () => api.runDefaults(), retry: false, staleTime: Infinity });
 
@@ -35,7 +33,7 @@ export function toDefaults(current: RunDefaults, patch: Partial<RunSettings>): R
 export function splitSettings(patch: Partial<UserSettings>): { run: Partial<RunSettings> | null; local: Partial<UserSettings> } {
   const local = { ...patch };
   const run: Record<string, unknown> = {};
-  for (const key of RUN_SETTING_KEYS) {
+  for (const key of RUN_KEYS) {
     if (key in patch) run[key] = patch[key];
     delete local[key];
   }

@@ -865,6 +865,7 @@ pub(crate) fn router_parts(
         .merge(routes::settings::routes())
         .merge(routes::presets::routes())
         .merge(routes::preferences::routes())
+        .merge(routes::app_settings::routes())
         .merge(routes::avatars::routes())
         .merge(routes::projects::routes())
         .merge(routes::sessions::routes())

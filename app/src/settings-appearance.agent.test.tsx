@@ -1,8 +1,22 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import * as glassWallpaper from "@/lib/glass-wallpaper";
+import type * as AppSettings from "@/lib/app-settings";
 import { loadUserSettings } from "@/lib/user-settings";
 import { agent, check, openSettings, openTab, option, renderApp, resetSettingsTest, run, setupDaemon } from "@/test/settings-app";
+
+// As preferências ficam na cópia local, como no resto dos testes; só a foto chega ao daemon.
+vi.mock("@/lib/app-settings", async (original) => {
+  const actual = await original<typeof AppSettings>();
+  const offline = async () => { throw new actual.SettingsError("offline", "sem daemon nos testes"); };
+  return {
+    ...actual,
+    settingsAccess: () => ({
+      read: offline, merge: offline, fill: offline, wallpaperRead: offline,
+      wallpaperReplace: async () => ({ version: "v1", written: true }),
+      wallpaperRemove: async () => ({ version: "v2", written: true }),
+    }),
+  };
+});
 
 afterEach(resetSettingsTest);
 
@@ -263,7 +277,7 @@ test("os temas de vidro compartilham ajustes locais de fundo, transparência, de
 
 test("a foto que termina de salvar com as configurações reabertas pode ser excluída sem reabrir a tela", async () => {
   const photo = new File(["foto"], "fundo.png", { type: "image/png" });
-  let stored: Blob | undefined;
+  const stored = new Map<string, unknown>();
   vi.stubGlobal("indexedDB", {
     open() {
       const request = {
@@ -274,9 +288,9 @@ test("a foto que termina de salvar com as configurações reabertas pode ser exc
             const tx = {
               oncomplete: () => {},
               objectStore: () => ({
-                get: () => ({ result: stored }),
-                put: (blob: Blob) => { stored = blob; },
-                delete: () => { stored = undefined; },
+                get: (key: string) => ({ result: stored.get(key) }),
+                put: (value: unknown, key: string) => { stored.set(key, value); },
+                delete: (key: string) => { stored.delete(key); },
               }),
             };
             queueMicrotask(() => tx.oncomplete());
@@ -288,12 +302,13 @@ test("a foto que termina de salvar com as configurações reabertas pode ser exc
       return request;
     },
   });
-  let finish!: () => void;
-  const pending = new Promise<void>(resolve => { finish = resolve; });
-  vi.spyOn(glassWallpaper, "storeWallpaper").mockImplementation(async () => {
-    await pending;
-    await glassWallpaper.wallpaper(photo);
-  });
+  let finish!: (bitmap: unknown) => void;
+  vi.stubGlobal("createImageBitmap", vi.fn(() => new Promise(resolve => { finish = resolve; })));
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+  if (!HTMLCanvasElement.prototype.toBlob) {
+    Object.defineProperty(HTMLCanvasElement.prototype, "toBlob", { configurable: true, writable: true, value: () => undefined });
+  }
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(callback => callback(new Blob(["foto"], { type: "image/webp" })));
 
   await openSettings();
   openTab("Aparência");
@@ -306,16 +321,18 @@ test("a foto que termina de salvar com as configurações reabertas pode ser exc
   openTab("Aparência");
   expect(screen.queryByRole("button", { name: "Excluir imagem" })).toBeNull();
 
-  finish();
+  finish({ width: 2000, height: 1000, close: vi.fn() });
   await screen.findByRole("button", { name: "Excluir imagem" });
   await waitFor(() => expect(document.documentElement.style.getPropertyValue("--av-photo")).toContain("blob:"));
   expect(screen.getByRole("radio", { name: "Imagem", checked: true })).toBeTruthy();
+  expect(stored.get("shared")).toMatchObject({ version: "v1", photo: expect.any(Blob) });
 
   await run({ ref: "Excluir imagem", action: "press" });
   await waitFor(() => expect(loadUserSettings().glassBackdrop).toBe("gradient"));
   expect(screen.queryByRole("button", { name: "Excluir imagem" })).toBeNull();
   expect(document.documentElement.style.getPropertyValue("--av-photo")).toBe("");
-  expect(stored).toBeUndefined();
+  expect(stored.has("glass")).toBe(false);
+  await waitFor(() => expect(stored.get("shared")).toEqual({ version: "v2", photo: null }));
 });
 
 test("a busca de fontes filtra a lista e a barra de tamanho grava com o teclado", async () => {

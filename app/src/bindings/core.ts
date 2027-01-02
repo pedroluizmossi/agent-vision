@@ -254,6 +254,37 @@ message?: string,
 ignored_at?: string, created_at: string, };
 
 /**
+ * `GET` e `PUT /api/app-settings`: as preferências depois da operação.
+ */
+export type AppSettings = { 
+/**
+ * Já havia preferências gravadas **antes** da operação.
+ */
+saved: boolean, settings: Record<string, unknown>, 
+/**
+ * Muda a cada gravação; `null` enquanto nada foi gravado.
+ */
+version: string | null, 
+/**
+ * A versão da foto; também muda quando ela é removida. `null`: nunca houve uma.
+ */
+wallpaper: string | null, };
+
+/**
+ * `GET /api/app-wallpaper`. Sem foto, `type` e `data` são `null`.
+ */
+export type AppWallpaper = { version: string | null, type: string | null, 
+/**
+ * A imagem em base64.
+ */
+data: string | null, };
+
+/**
+ * `PUT` e `DELETE /api/app-wallpaper`. `written: false`: já havia uma escolha, e o pedido era só para quando não houvesse.
+ */
+export type AppWallpaperSaved = { version: string, written: boolean, };
+
+/**
  * Por que o trabalho revisado espera a pessoa. A tela o diz no idioma dela; [`AskReason::text`] é o texto do daemon.
  */
 export type AskReason = { "kind": "ready" } | { "kind": "approved" } | { "kind": "rejected", rounds: number, } | { "kind": "not_opened", detail: string, } | { "kind": "not_finished" } | { "kind": "no_verdict" } | { "kind": "deleted" } | { "kind": "fix_failed", detail: string, } | { "kind": "fix_not_sent", detail: string, };
@@ -625,7 +656,7 @@ skipped: number, dry_run: boolean, };
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "bots_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "preferences_changed" } | { "kind": "machines_changed" } | { "kind": "remote_task_updated", "data": RemoteTask } | { "kind": "remote_task_events", "data": { id: string, events: Array<TaskEvent>, } } | { "kind": "remote_task_partial", "data": TaskPartial } | { "kind": "remote_task_deleted", "data": string } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "task_commands", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "bots_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "app_settings_changed" } | { "kind": "preferences_changed" } | { "kind": "machines_changed" } | { "kind": "remote_task_updated", "data": RemoteTask } | { "kind": "remote_task_events", "data": { id: string, events: Array<TaskEvent>, } } | { "kind": "remote_task_partial", "data": TaskPartial } | { "kind": "remote_task_deleted", "data": string } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "task_commands", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
@@ -4058,7 +4089,7 @@ tip: string | null,
 waiting: string | null, };
 
 /**
- * Em que pé está um passo que roda em outra máquina (ADR 0127).
+ * Em que pé está um passo que roda em outra máquina (ADR 0128).
  */
 export type StepRemotePhase = "sending" | "running" | "receiving" | "done";
 
