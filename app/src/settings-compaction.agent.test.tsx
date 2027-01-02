@@ -70,14 +70,30 @@ test("o medidor conta até o limite, diz a origem e leva à configuração", () 
   const task = (context: Task["context"]) => ({ agent: "claude_code" as const, context });
   const view = render(<ContextMeter task={task({ used: 300_000, window: 1_000_000, limit: { tokens: 600_000, inherited: true } })} />);
   expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("50");
-  expect(screen.getByText("Compacta em 600 mil · herdado do Claude Code")).toBeTruthy();
+  expect(screen.getByText("Compacta em 600 mil").title).toMatch(/^Compacta em 600\smil · herdado do Claude Code$/);
   fireEvent.click(screen.getByRole("button", { name: "Mudar" }));
   expect(open).toHaveBeenCalledWith("app.settings", { field: "compaction", agent: "claude_code", solo: true });
 
   view.rerender(<ContextMeter task={task({ used: 300_000, window: 1_000_000, limit: { tokens: 400_000, inherited: false } })} />);
-  expect(screen.getByText("Compacta em 400 mil · definido no agent-vision")).toBeTruthy();
-  // O padrão da CLI não é conhecido: vale a janela, sem nota.
+  expect(screen.getByText("Compacta em 400 mil").title).toMatch(/^Compacta em 400\smil · definido no agent-vision$/);
+  // O padrão da CLI não é conhecido: vale a janela.
   view.rerender(<ContextMeter task={task({ used: 300_000, window: 1_000_000 })} />);
   expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("30");
+  expect(screen.getByText("Conta até a janela do modelo.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Mudar" })).toBeNull();
+});
+
+test("perto do limite e quase cheio, o medidor avisa por escrito, com o corte no número que ele mostra", () => {
+  const show = (used: number, limit = true, settings?: object) => {
+    if (settings) localStorage.setItem("av.settings", JSON.stringify(settings));
+    const context = { used, window: 1_000, ...(limit && { limit: { tokens: 1_000, inherited: true } }) };
+    const view = render(<ContextMeter task={{ agent: "claude_code", context }} />);
+    const text = view.container.textContent!;
+    view.unmount();
+    return text;
+  };
+  expect(show(794)).not.toContain("limite.");
+  expect(show(795)).toContain("Perto do limite. O Claude Code compacta sozinho quando chegar lá.");
+  expect(show(950)).toContain("Quase cheio. O Claude Code deve compactar já na próxima resposta.");
+  expect(show(950, false)).toContain("Quase cheio. Resta pouco da janela do modelo.");
 });

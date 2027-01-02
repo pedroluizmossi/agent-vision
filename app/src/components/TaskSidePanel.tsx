@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
 import type { Task, TaskEvent } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
+import { useContextAsk } from "@/lib/context-details";
 import { dateTime, shortId } from "@/lib/format";
 import { pluginOrigin } from "@/lib/task-origin";
 import { timeoutLabel } from "@/lib/timeout";
@@ -41,6 +42,7 @@ export function TaskSidePanel({
   const { t } = useTranslation();
   // "conversation", de antes de a conversa ficar sempre no centro, vira "details".
   const [storedView, setView] = usePersistentState<TaskPanelView>("av.taskView", "details");
+  useContextAsk(task.id, "panel", () => setView("details"));
   const view: TaskPanelView = PANEL_VIEWS.includes(storedView) ? storedView : "details";
   // Trocar de conversa remonta a tela inteira. A conversa aparece primeiro, e o conteúdo daqui (o pedaço mais pesado depois
   // dela) entra num render que não segura esse quadro; a moldura já ocupa o lugar, e nada muda de posição.

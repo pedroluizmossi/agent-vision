@@ -16,7 +16,7 @@ import { BotOriginMeta } from "./bots/BotOrigin";
 import { ChatBackground } from "./ChatBackground";
 import { ConversationDetails } from "./ConversationDetails";
 import { Meta } from "./DetailMeta";
-import { ContextMeter } from "./DetailSections";
+import { ConversationContext } from "./ConversationContext";
 import { TaskDuration, TreeDuration } from "./LiveTime";
 import { TaskModelUsage } from "./TaskModelUsage";
 import { cacheHitPercent } from "./TokenBreakdown";
@@ -55,6 +55,9 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
   const treeCost = branch.reduce((sum, other) => sum + (taskCost(other, costMode) ?? 0), 0);
   const treeEstimated = costMode === "equivalent" && branch.some((other) => (other.api_equivalent_usd ?? 0) > 0);
   const cacheHit = detailTokens && task.tokens ? cacheHitPercent(task.tokens) : null;
+  const apiEquivalent = task.api_equivalent_usd != null && (costMode === "spent" || split);
+  const belowCost = below.some((other) => taskCost(other, costMode) != null);
+  const spent = !!shownCost || split || apiEquivalent || belowCost || (detailTokens && !!(task.tokens || task.usage_by_model?.length));
 
   return (
     <ConversationDetails cwd={task.cwd} worktree={task.worktree} agentFolder={task.agent_folder} messages={messages} taskId={task.id} led={led} running={task.status === "running"} subagentsAlive={alive} stopSubagentsIn={has(task.agent, "stop_background") ? task.id : undefined}
@@ -99,7 +102,12 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
       </>}
       pull={<TaskPullCard task={task} />}
       usage={<>
-        <ContextMeter task={task} />
+        <ConversationContext task={task} messages={messages} />
+        {spent && <section aria-labelledby="conversation-spent" className="border-line mt-1 flex flex-col gap-2 border-t pt-3">
+        <div className="text-xs">
+          <h4 id="conversation-spent" className="text-fg font-semibold">{t("task.spentSoFar")}</h4>
+          <p className="text-muted-fg">{t("task.spentSoFarHint")}</p>
+        </div>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
           {shownCost && <Meta label={t("task.cost")} value={costMode === "spent" ? spentText : shownCost} />}
           {split && <Meta label={t("task.spent")} value={spentText} />}
@@ -113,14 +121,15 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
               }
             />
           )}
-          {task.api_equivalent_usd != null && (costMode === "spent" || split) && (
-            <Meta label={t("task.apiEquivalent")} value={t("task.apiEquivalentValue", { cost: cost(task.api_equivalent_usd) })} wide />
+          {apiEquivalent && (
+            <Meta label={t("task.apiEquivalent")} value={t("task.apiEquivalentValue", { cost: cost(task.api_equivalent_usd!) })} wide />
           )}
-          {below.some((other) => taskCost(other, costMode) != null) && (
+          {belowCost && (
             <Meta label={t("task.treeCost")} value={`${treeEstimated ? "~" : ""}${cost(treeCost)}`} />
           )}
           {detailTokens && <TaskModelUsage task={task} />}
         </dl>
+        </section>}
       </>}
     >
       {children}

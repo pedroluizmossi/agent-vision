@@ -32,6 +32,7 @@ export {
   useUsage,
   useContextTasks,
   useContextTurns,
+  useConversationContext,
 } from "./daemon/usage";
 export {
   useProjects,

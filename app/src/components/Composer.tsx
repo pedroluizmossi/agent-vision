@@ -542,6 +542,7 @@ export function Composer({
         </MessageBox>}
         <ConversationLine
           task={task}
+          messages={messages}
           folder={task.agent_folder ? basename(task.agent_folder.dir) : project?.name ?? basename(task.cwd)}
           autonomy={running || ownMode ? task.autonomy : options.autonomy ?? task.autonomy}
           onAutonomy={running || blocked || ownMode ? undefined : (autonomy) => setOptions({ ...options, autonomy })}
@@ -638,8 +639,9 @@ function ModelSwitchConfirm({ open, onClose }: { open: boolean; onClose: (confir
  * O que vale na conversa: pasta e branch em que o agent está e autonomia do próximo envio (ou o nível e o registro do assistente); à direita, o modelo com o ícone do
  * agent e o anel de uso ({@link ConversationUsage}). O modelo que respondeu só aparece se não for o escolhido.
  */
-function ConversationLine({ task, folder, autonomy, onAutonomy, model }: {
+function ConversationLine({ task, messages, folder, autonomy, onAutonomy, model }: {
   task: Task;
+  messages: ReadonlyArray<UIMessage>;
   folder: string;
   autonomy: Autonomy;
   onAutonomy?: (value: Autonomy) => void;
@@ -669,7 +671,7 @@ function ConversationLine({ task, folder, autonomy, onAutonomy, model }: {
       <span className="ms-auto inline-flex min-w-0 items-center gap-1">
         {answered && <span title={t("task.context.modelHint")}>{t("task.context.answered", { model: answered })}</span>}
         {model || <span className="inline-flex items-center gap-1 px-1"><AgentFace agent={task.agent} size="xs" />{AGENT_LABEL[task.agent]}</span>}
-        <ConversationUsage task={task} />
+        <ConversationUsage task={task} messages={messages} />
       </span>
     </ComposerLine>
   );

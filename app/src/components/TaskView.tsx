@@ -29,6 +29,7 @@ import { cx } from "@/lib/cx";
 import { CallInStatusLine } from "@/lib/turn-status";
 import { useCallInLine, useTurnLine } from "@/hooks/use-turn-line";
 import { useConversationDetailsOpen } from "@/lib/layout";
+import { useContextAsk } from "@/lib/context-details";
 import { useReadingPoint } from "@/hooks/use-reading-point";
 import { useScrollToEnd } from "@/hooks/use-scroll-to-end";
 import { useTranscriptWidth } from "@/hooks/use-transcript-width";
@@ -159,6 +160,11 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
     closeSubagent();
     setBeside(id);
   }, [closeSubagent]);
+  // O painel Detalhes divide o lugar com a subtarefa e o subagente abertos ao lado.
+  useContextAsk(task.id, "view", () => {
+    setBeside(undefined);
+    if (subagents.opened) closeSubagent();
+  });
   const openSubtask = (id: string) => {
     if (subtaskOpen === "beside") openBeside(id);
     else void navigate({ to: "/tasks/$taskId", params: { taskId: id }, search: (s) => s });

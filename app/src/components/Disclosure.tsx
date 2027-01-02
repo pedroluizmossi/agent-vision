@@ -4,8 +4,10 @@ import { ChevronRightIcon } from "lucide-react";
 import { cx } from "@/lib/cx";
 
 /** Um trecho que abre e fecha, no lugar do `<details>`. Fechado, o conteúdo não é montado. */
-export function Disclosure({ summary, className, triggerClassName = "p-0", onOpenChange, children }: {
+export function Disclosure({ summary, className, triggerClassName = "p-0", open, onOpenChange, children }: {
   summary: ReactNode;
+  /** Quem usa guarda o estado; sem ele, começa fechado e se guarda sozinho. */
+  open?: boolean;
   className?: string;
   /** O texto e o espaçamento do título. */
   triggerClassName?: string;
@@ -13,7 +15,7 @@ export function Disclosure({ summary, className, triggerClassName = "p-0", onOpe
   children: ReactNode;
 }) {
   return (
-    <Collapsible className={className} onOpenChange={onOpenChange}>
+    <Collapsible className={className} open={open} onOpenChange={onOpenChange}>
       <CollapsibleTrigger className={cx(
         "group/disclosure flex h-auto w-full min-w-0 cursor-pointer justify-start gap-2 border-0 bg-transparent text-start whitespace-normal shadow-none",
         triggerClassName,

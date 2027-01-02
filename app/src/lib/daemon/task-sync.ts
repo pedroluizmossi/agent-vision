@@ -122,12 +122,18 @@ export function upsertTask(qc: QueryClient, task: Task) {
   }
 }
 
-/** O prazo da CLI para dizer o que ocupa o contexto (`CONTEXT_TIMEOUT`, 500 ms no daemon), com folga para a gravação. */
+/** O que a CLI costuma levar para dizer o que ocupa o contexto, com folga para a gravação. */
 const COMPOSITION_MS = 700;
 
-/** A composição entra no histórico depois do fim do turno, sem aviso: os turnos da tarefa relêem mais uma vez, se estão abertos. */
+/**
+ * A composição entra no histórico depois do fim do turno, sem aviso: os turnos da tarefa relêem mais uma vez, se estão abertos. O
+ * contexto da própria conversa só relê aqui: uma vez por turno dela, e nunca pelo turno de outra.
+ */
 function rereadComposition(qc: QueryClient, task: string) {
-  setTimeout(() => void qc.invalidateQueries({ queryKey: ["usage-context", "turns", task] }), COMPOSITION_MS);
+  setTimeout(() => {
+    void qc.invalidateQueries({ queryKey: ["usage-context", "turns", task] });
+    void qc.invalidateQueries({ queryKey: keys.conversationContext(task) });
+  }, COMPOSITION_MS);
 }
 
 /** Se a tarefa entra numa lista que pediu os chats (`WITH_CHATS`) ou só as tarefas comuns. */

@@ -14,6 +14,16 @@ export function contextCeiling(context: Task["context"]): number | undefined {
   return context?.limit?.tokens ?? context?.window;
 }
 
+export type ContextLevel = "ok" | "near" | "full";
+
+/** Quanto do teto está ocupado, arredondado como a tela mostra, e se já é hora de avisar. `null`: sem teto conhecido. */
+export function contextFill(context: Task["context"]): { percent: number; level: ContextLevel } | null {
+  const ceiling = contextCeiling(context);
+  if (!context || !ceiling) return null;
+  const percent = Math.min(100, Math.round((context.used / ceiling) * 100));
+  return { percent, level: percent >= 95 ? "full" : percent >= 80 ? "near" : "ok" };
+}
+
 /** O Antigravity vem sem conta nem modelo; o Claude Code, com um limite por conta e por modelo. */
 export const inheritedKey = (l: InheritedLimit) => [l.account, l.model, l.source].join("|");
 

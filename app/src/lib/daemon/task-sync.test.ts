@@ -109,6 +109,28 @@ test("o turno que termina relê o contexto mais uma vez, para a composição que
   expect(reads.slice(4).sort()).toEqual(["tasks", "turns c2"]);
 });
 
+test("o contexto da conversa aberta relê uma vez quando o turno dela acaba, e não a cada mudança nem pelo turno de outra", async () => {
+  vi.useFakeTimers();
+  const { qc } = client();
+  let reads = 0;
+  const close = new QueryObserver(qc, {
+    queryKey: keys.conversationContext("c1"), queryFn: () => { reads += 1; return []; }, staleTime: Infinity, initialData: [],
+  }).subscribe(() => {});
+  for (const id of ["c1", "c2"]) qc.setQueryData(keys.task(id), chat({ id }));
+  upsertTask(qc, chat({ id: "c1", cost_usd: 1, context: { used: 10 } }));
+  upsertTask(qc, chat({ id: "c1", cost_usd: 2, context: { used: 20 } }));
+  upsertTask(qc, chat({ id: "c2", status: "completed", finished_at: "2026-12-20T12:00:00Z" }));
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(reads).toBe(0);
+  upsertTask(qc, chat({ id: "c1", status: "completed", finished_at: "2026-12-20T12:00:00Z" }));
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(reads).toBe(1);
+  close();
+  upsertTask(qc, chat({ id: "c1", status: "completed", turns: 2, finished_at: "2026-12-20T13:00:00Z" }));
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(reads).toBe(1);
+});
+
 test("a tarefa desvinculada ou levada a outro item sai da lista do item antigo", () => {
   const { qc } = client();
   const key = keys.sourceTasks("a", "github", ["12", "13"]);
