@@ -1,5 +1,6 @@
 //! Ações sobre o turno e a sessão da CLI: mensagens, fila, cancelar, reenviar, permissões, segundo plano e subagentes.
 
+use av_core::model::{MessageOrigin, MessagePart};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -70,8 +71,10 @@ pub(super) struct MessageBody {
     /// Com `queue` e um turno em andamento, entra nele em vez de esperar o fim (ADR 0073).
     #[serde(default)]
     enter_turn: bool,
-    /// O `seq` da mensagem que esta repete, com o mesmo texto: ela continua sendo de quem a escreveu (ADR 0114).
+    /// O `seq` da mensagem que esta repete: o texto, as partes e quem a escreveu saem do log, e `text` e `parts` daqui não valem (ADR 0114).
     resend: Option<u64>,
+    #[serde(default)]
+    parts: Vec<MessagePart>,
 }
 
 /// Um comando da CLI (`/compact`), que só vale sozinho. Um caminho (`/home/ana`) não é um.
@@ -83,8 +86,9 @@ pub(super) async fn send_message(
     State(s): State<AppState>,
     caller: Caller,
     Path(id): Path<Uuid>,
-    Json(body): Json<MessageBody>,
+    Json(mut body): Json<MessageBody>,
 ) -> ApiResult {
+    let said = if body.resend.is_none() { caller.accept_parts(std::mem::take(&mut body.parts))? } else { Vec::new() };
     // Como ao criar a tarefa: o anexo é arquivo gravado pelo daemon, e só o token mestre o usa.
     if !body.attachments.is_empty() && !caller.is_master() {
         return Err(crate::scopes::forbidden("só o token mestre anexa arquivos").into());
@@ -100,7 +104,7 @@ pub(super) async fn send_message(
         return Err(denied.into());
     }
     if body.resend.is_none() && body.panel.is_none()
-        && let Some(task) = crate::chat_commands::intercept(&s, &caller, id, &body.text, !body.attachments.is_empty(), body.autonomy).await?
+        && let Some(task) = crate::chat_commands::intercept(&s, &caller, id, &body.text, !body.attachments.is_empty() || !said.is_empty(), body.autonomy).await?
     {
         return Ok((StatusCode::ACCEPTED, Json(task)).into_response());
     }
@@ -110,24 +114,43 @@ pub(super) async fn send_message(
     if body.panel.as_ref().is_some_and(|panel| !panel.is_valid()) {
         return Err(error(StatusCode::BAD_REQUEST, "painel inválido").into());
     }
+    let repeated = match body.resend {
+        Some(seq) => {
+            let found = blocking(&s.manager, move |m| m.sent_message(id, seq)).await?;
+            let sent = found.ok_or_else(|| error(StatusCode::BAD_REQUEST, &format!("o evento {seq} não é uma mensagem desta conversa")))?;
+            if !caller.may_repeat(&sent.parts) {
+                return Err(crate::scopes::forbidden("esta mensagem leva partes que só o usuário ou outro plugin manda").into());
+            }
+            Some(sent)
+        }
+        None => None,
+    };
     let (from_user, pending) = (caller.is_master(), s.terminals.reports.clone());
+    let (origin, plugin) = (caller.origin(), caller.plugin());
     // Numa ida só, fora do runtime: se o cliente desistir, o que vem depois do envio ainda é feito.
     let send = move |m: &av_core::Manager| {
         let attachments = m.resolve_attachments(id, &body.attachments)?;
         let before = if body.panel.is_some() { m.get_task(id)?.queue.last().map(|q| q.id) } else { None };
         // Só uma mensagem do próprio usuário leva o resultado dos comandos que ele executou pela conversa (ADR 0068).
-        // O autor sai do log, nunca do cliente.
-        let author = body.resend.map(|seq| m.author_of(id, seq, &body.text)).transpose()?.flatten();
-        // Repetir o que o assistente escreveu não torna o pedido do usuário (`asked_by_user`), como no envio original.
-        let from_user = from_user && author.is_none();
-        let taken = if from_user && body.panel.is_none() && !is_cli_command(&body.text) { pending.take(id) } else { None };
-        let note = taken.as_ref().map(Taken::note);
+        let (text, mut parts, author, origin, plugin) = match repeated {
+            // O usuário repete a mensagem como ela foi. Sem a origem no log, quem a escreveu a diz; senão, é de quem repete.
+            Some(sent) if from_user => {
+                let (origin, plugin) = if sent.origin.is_some() || sent.author.is_some() { (sent.origin, sent.plugin) } else { (origin, plugin) };
+                (sent.text, sent.parts, sent.author, origin, plugin)
+            }
+            Some(sent) => (sent.text, sent.parts, sent.author, origin, plugin),
+            None => (body.text, said, None, origin, plugin),
+        };
+        // Repetir o que o assistente, um agent ou um plugin escreveu não torna o pedido do usuário (`asked_by_user`), como no envio original.
+        let from_user = from_user && author.is_none() && origin.is_none_or(|origin| origin == MessageOrigin::User);
+        let taken = if from_user && body.panel.is_none() && !is_cli_command(&text) { pending.take(id) } else { None };
+        parts.extend(taken.as_ref().map(Taken::part));
         let mut task = if body.queue {
-            let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, note, from_user, author, ..Default::default() };
-            m.queue_message_opts(id, body.text, options)?
+            let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, parts, origin, plugin, from_user, author, ..Default::default() };
+            m.queue_message_opts(id, text, options)?
         } else {
-            let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user, from: None, author };
-            m.send_message_with(id, body.text, options)?
+            let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, parts, origin, plugin, from_user, from: None, author };
+            m.send_message_with(id, text, options)?
         };
         match taken {
             Some(taken) => taken.sent(&task.queue),
@@ -183,12 +206,22 @@ pub(super) struct RewindBody {
 }
 
 pub(super) async fn rewind_task(State(s): State<AppState>, Path((id, seq)): Path<(Uuid, u64)>, Json(body): Json<RewindBody>) -> ApiResult {
-    Ok(Json(json!({ "text": s.manager.rewind(id, seq, body.files).await? })).into_response())
+    Ok(Json(s.manager.rewind(id, seq, body.files).await?).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ForkBody {
+    text: String,
+    #[serde(default)]
+    parts: Vec<MessagePart>,
 }
 
 /// Uma tarefa nova com uma cópia da conversa.
-pub(super) async fn fork_task(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>, Json(body): Json<TextBody>) -> ApiResult {
-    Ok((StatusCode::CREATED, Json(s.manager.fork_task_with(id, body.text, caller.is_master()).await?)).into_response())
+pub(super) async fn fork_task(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>, Json(body): Json<ForkBody>) -> ApiResult {
+    let parts = caller.accept_parts(body.parts)?;
+    let asked = av_core::SubmitOptions { from_user: caller.is_master(), origin: caller.origin(), plugin: caller.plugin(), ..Default::default() };
+    Ok((StatusCode::CREATED, Json(s.manager.fork_task_with(id, body.text, parts, asked).await?)).into_response())
 }
 
 /// A decisão sobre um pedido de permissão.
@@ -242,21 +275,25 @@ pub(super) struct AnswerBody {
     effort: Option<String>,
     #[serde(default)]
     enter_turn: bool,
+    #[serde(default)]
+    parts: Vec<MessagePart>,
 }
 
 /// Responde a uma pergunta que o agent deixou (`question_create`): `{option}` com a letra ou `{text}`. Devolve a tarefa. Só
 /// o token mestre: quem responde é o usuário, e não um plugin nem outro agent.
 pub(super) async fn answer_question(
     State(s): State<AppState>,
+    caller: Caller,
     Path((id, number)): Path<(Uuid, u32)>,
     Json(body): Json<AnswerBody>,
-) -> Response {
+) -> ApiResult {
+    let said = caller.accept_parts(body.parts)?;
     let pending = s.terminals.reports.clone();
     let answer = move |m: &av_core::Manager| {
         let taken = pending.take(id);
-        let note = taken.as_ref().map(Taken::note);
+        let parts = said.into_iter().chain(taken.as_ref().map(Taken::part)).collect();
         let attachments = m.resolve_attachments(id, &body.attachments)?;
-        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user: true, from: None, author: None };
+        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, parts, origin: caller.origin(), plugin: None, from_user: true, from: None, author: None };
         let task = m.answer_question_with(id, number, &body.answer, options)?;
         match taken {
             Some(taken) => taken.sent(&task.queue),
@@ -264,7 +301,7 @@ pub(super) async fn answer_question(
         }
         Ok(task)
     };
-    respond(blocking(&s.manager, answer).await)
+    Ok(respond(blocking(&s.manager, answer).await))
 }
 
 /// O usuário não vai responder à pergunta. Devolve a tarefa. Só o token mestre, como em [`answer_question`].

@@ -105,6 +105,8 @@ fn task(n: u128, parent: Option<u128>, status: TaskStatus, cost: Option<f64>, pr
     }))
     .unwrap();
     Task {
+        origin: None,
+        origin_plugin: None,
         origin_dir: None,
         id: Uuid::from_u128(n),
         spec,

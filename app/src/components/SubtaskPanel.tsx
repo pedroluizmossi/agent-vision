@@ -6,7 +6,7 @@ import { Button } from "@ui-sdk/react/button";
 import type { Task } from "@/api";
 import { subtaskWidth } from "@/lib/detail-layout";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
-import { taskHeading } from "@/lib/task-name";
+import { taskHeading, taskRequest } from "@/lib/task-name";
 import { DetailsPanel } from "./ConversationDetails";
 import { StatusBadge } from "./StatusBadge";
 
@@ -44,7 +44,7 @@ export function SubtaskPanel({ task, label, onClose }: { task: Task; label?: str
       resize={{ label: t("conversationNav.resizeSubtask"), value: settings.subtaskWidth, clamp: subtaskWidth, save: (next) => update({ subtaskWidth: next }) }}
       selector={
         <div className="flex min-w-0 items-center gap-2">
-          <h2 className="min-w-0 flex-1 truncate text-sm font-medium" title={task.prompt}>{title}</h2>
+          <h2 className="min-w-0 flex-1 truncate text-sm font-medium" title={taskRequest(task)}>{title}</h2>
           <StatusBadge status={task.status} />
         </div>
       }

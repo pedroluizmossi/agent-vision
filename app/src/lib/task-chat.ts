@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { isIdle, type Attachment, type Autonomy, type Task, type TaskEvent } from "@/api";
-import type { MessageAuthor } from "@/bindings/core";
+import type { MessageAuthor, MessagePart } from "@/bindings/core";
 import { agentStartup } from "./agent-startup";
 import { useAnswerQuestion, useSendMessage, useTaskPartialMode } from "@/lib/daemon";
 import { isCommand } from "@/lib/slash-commands";
-import { splitCommandResults } from "@/lib/command-results";
-import { splitScreen, withScreen } from "@/lib/screen-line";
+import { lastScreen, type PartOf, returnable } from "@/lib/message";
 import { useUserSettings } from "@/lib/settings-context";
-import { useHeldScreen } from "@/lib/task-workspace";
 import { createTranscript, messageText, metadataOf, updateTranscript, userHistory, type TranscriptMessage } from "@/lib/transcript";
 
 /** Opções de um envio imediato: valem do turno em diante. */
@@ -80,8 +78,9 @@ export function answeredAsChosen(
 /** O último pedido do usuário, para repeti-lo depois de um turno que não concluiu. */
 export interface LastRequest {
   text: string;
+  parts: MessagePart[];
   attachments: Attachment[];
-  /** De quem é e o `seq` dele, se não foi o usuário que o escreveu: repetido, ele continua sendo de quem era. */
+  /** O pedido no log, de onde o daemon o copia inteiro. Ausente nas tarefas antigas, que não gravaram o primeiro. */
   resend?: Resend;
 }
 
@@ -89,16 +88,30 @@ export interface LastRequest {
  * A mensagem do assistente ou de um bot que a conversa acabou de tirar ao voltar até ela, com o texto dela no campo: mandada
  * sem edição, ela continua de quem a escreveu.
  */
-export function rewoundMessage(events: readonly TaskEvent[] | undefined): { text: string; resend: Resend } | null {
+export function rewoundMessage(events: readonly TaskEvent[] | undefined): { text: string; parts: MessagePart[]; resend: Resend } | null {
   const back = events?.findLast((event) => event.type === "rewound" || event.type === "user_message");
   if (back?.type !== "rewound") return null;
   const said = events!.find((event) => event.seq === back.to);
-  return said?.type === "user_message" && said.author ? { text: said.text, resend: { seq: said.seq, author: said.author } } : null;
+  return said?.type === "user_message" && said.author ? { text: said.text, parts: returnable(said.parts), resend: { seq: said.seq, author: said.author } } : null;
 }
 
+/** A mensagem que o daemon repete: texto, partes e quem a escreveu saem do log. */
 export interface Resend {
   seq: number;
-  author: MessageAuthor;
+  author?: MessageAuthor;
+}
+
+/** O que acompanha o texto de um envio. */
+export interface SendExtra {
+  parts?: MessagePart[];
+  /** O número da pergunta registrada que esta mensagem responde. */
+  question?: number;
+  resend?: Resend;
+  /**
+   * A tela em que o usuário está. Não vai com um comando, com a resposta a uma pergunta nem numa repetida, e a mesma tela não se
+   * repete a cada mensagem: só vai de novo quando muda, ou quando saiu da conversa com uma volta.
+   */
+  screen?: PartOf<"screen"> | null;
 }
 
 /**
@@ -120,7 +133,6 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
   const lastRequest = useMemo(() => lastUserRequest(base), [base]);
   const send = useSendMessage();
   const answer = useAnswerQuestion();
-  const held = useHeldScreen(task);
   const { messageDuringTurn } = useUserSettings();
   // Envio otimista: exibe a bolha do usuário e o estado rodando na hora, até o `user_message` real chegar do daemon.
   const [optimistic, setOptimistic] = useState<{
@@ -156,14 +168,13 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
     history,
     lastRequest,
     sending: send.isPending || answer.isPending,
-    /**
-     * `question`: o número da pergunta registrada que esta mensagem responde. `decorate` junta ao texto o que acompanha a mensagem
-     * (a tela atual), menos num comando, na resposta a uma pergunta, numa repetida de outro autor e na que já leva a tela em que foi escrita.
-     */
-    send: async (written: string, attachments: Attachment[] = [], options: TurnOptions = {}, question?: number, resend?: Resend, decorate?: (text: string) => string) => {
-      const bare = question != null || !!resend || written.trimStart().startsWith("/") || !!splitScreen(splitCommandResults(written).text).screen;
-      const line = bare ? null : held.take(written);
-      const text = line ? withScreen(written, line) : bare || !decorate ? written : decorate(written);
+    send: async (text: string, attachments: Attachment[] = [], options: TurnOptions = {}, { parts: own = [], question, resend, screen }: SendExtra = {}) => {
+      // A pergunta que o campo responde é a de agora, não a de uma resposta que voltou a ele.
+      const parts = question == null ? [...own] : own.filter((part) => part.type !== "answer");
+      const bare = question != null || !!resend || text.trimStart().startsWith("/") || parts.some((part) => part.type === "screen");
+      if (screen && !bare && lastScreen([...base.filter((m) => m.role === "user"), ...(task.queue ?? [])])?.line !== screen.line) parts.push(screen);
+      const asked = question == null ? undefined : task.questions?.find((q) => q.number === question);
+      const shown: MessagePart[] = asked ? [{ type: "answer", number: asked.number, question: asked.text }, ...parts] : parts;
       if (!running) {
         setOptimistic({
           taskId: task.id,
@@ -175,7 +186,8 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
             metadata: {
               at: new Date().toISOString(),
               ...(attachments.length ? { attachments } : {}),
-              ...(resend && { author: resend.author }),
+              ...(shown.length ? { sent: shown } : {}),
+              ...(resend?.author ? { author: resend.author } : { origin: "user" }),
             },
           } as TranscriptMessage,
         });
@@ -185,7 +197,7 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
           id: task.id,
           text,
           ...(attachments.length ? { attachments: attachments.map((a) => a.name) } : {}),
-          ...(resend && { resend: resend.seq }),
+          ...(resend ? { resend: resend.seq } : parts.length ? { parts } : {}),
           // Na fila só o esforço vai com a mensagem.
           ...(running ? (options.effort === undefined ? {} : { effort: options.effort }) : options),
           // Um comando da CLI só vale como mensagem própria: no meio do turno ele seria só texto.
@@ -195,7 +207,6 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
         return await send.mutateAsync({ ...message, ...(running ? { queue: true } : {}) });
       } catch (err) {
         setOptimistic(null);
-        if (line) held.keep(line, written);
         throw err;
       }
     },
@@ -210,7 +221,8 @@ function lastUserRequest(messages: ReadonlyArray<TranscriptMessage>): LastReques
   const seq = Number(last.id.slice(2));
   return {
     text: messageText(last),
+    parts: returnable(meta?.sent),
     attachments: meta?.attachments ?? [],
-    ...(meta?.author && Number.isInteger(seq) && { resend: { seq, author: meta.author } }),
+    ...(seq > 0 && { resend: { seq, ...(meta?.author && { author: meta.author }) } }),
   };
 }

@@ -987,3 +987,47 @@ mod tests {
         assert!(tail(&vec![b'x'; 5 * READ][..]).await.len() <= 2 * READ);
     }
 }
+
+#[cfg(all(test, unix))]
+mod review_order {
+    use super::*;
+    use crate::model::{EventKind, MessagePart, compose};
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn o_contexto_da_revisao_vem_depois_das_partes_e_fora_do_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let (project, received) = (dir.path().join("app"), dir.path().join("recebido"));
+        std::fs::create_dir(&project).unwrap();
+        let repo = git2::Repository::init(&project).unwrap();
+        let sig = git2::Signature::now("Teste", "teste@example.com").unwrap();
+        let tree = repo.find_tree(repo.index().unwrap().write_tree().unwrap()).unwrap();
+        repo.commit(Some("HEAD"), &sig, &sig, "primeiro", &tree, &[]).unwrap();
+        let bin = av_fake_cli::sh(&dir.path().join("claude"), &format!(
+            r#"cat > '{}'; echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok"}}'"#, received.display()));
+        let worktrees = dir.path().join("worktrees");
+        let limits = crate::manager::Limits { live_sessions: 0, ..Default::default() };
+        let mgr = Manager::build(crate::Store::in_memory().unwrap(), [(crate::AgentKind::ClaudeCode, bin)].into(), worktrees.clone(), limits).unwrap();
+        let task = |parent: Option<Uuid>| -> Task {
+            serde_json::from_value(json!({ "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "p", "cwd": project, "autonomy": "full", "status": "completed",
+                "created_at": chrono::Utc::now(), "parent_id": parent, "session_id": null })).unwrap()
+        };
+        let lead = task(None);
+        let mut child = task(Some(lead.id));
+        child.worktree = Some(git::create_worktree(&project, &worktrees.join("av-teste"), "teste").unwrap());
+        mgr.inner.store.save_task(&lead).unwrap();
+        mgr.inner.store.save_task(&child).unwrap();
+
+        let parts: Vec<MessagePart> = serde_json::from_value(json!([{ "type": "reference", "kind": "git", "label": "", "text": "Git (local)" }])).unwrap();
+        let spec = crate::model::TaskSpec { prompt: "confira".into(), parts: parts.clone(), review_of: Some(child.id), ..lead.spec.clone() };
+        let review = mgr.submit_inner_with(spec, None, Some(&lead), None, Default::default()).unwrap();
+        for _ in 0..500 {
+            if mgr.get_task(review.id).unwrap().status.is_idle() { break }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let sent = std::fs::read_to_string(&received).unwrap();
+        let expected = format!("{}\n\n{}", compose("confira", &parts), review_form::how_to_finish());
+        assert!(sent.trim_end().starts_with(expected.trim_end()), "{sent}");
+        let said = mgr.events(review.id, None).unwrap().into_iter().find_map(|e| match e.kind { EventKind::UserMessage { text, parts, .. } => Some((text, parts)), _ => None });
+        assert_eq!(said, Some(("confira".to_owned(), parts)), "o log guarda só o que foi escrito");
+    }
+}

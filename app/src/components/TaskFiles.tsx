@@ -177,7 +177,7 @@ export interface FilesContext {
   scope: FileScope;
   changes: Changes;
   available: boolean;
-  workspace: Omit<Workspace, "message">;
+  workspace: Omit<Workspace, "message" | "parts">;
   update: WorkspaceUpdate;
   /** O que a conversa editou fora do que `changes` cobre: a pasta compartilhada ou outro repositório. */
   edited?: EditedEntry[];

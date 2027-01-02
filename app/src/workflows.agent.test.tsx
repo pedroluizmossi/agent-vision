@@ -175,7 +175,7 @@ test("rodar pede o projeto e as entradas obrigatórias, e leva para a execução
   expect((await agent.act({ steps: [{ ref: "Projeto", action: "setValue", args: ["p-loja"] }] })).ok).toBe(true);
   await waitFor(() => expect(submit.disabled).toBe(false));
   fireEvent.click(submit);
-  await waitFor(() => expect(run).toHaveBeenCalledWith("propor", "p-loja", { pedido: "Cobrar frete" }, []));
+  await waitFor(() => expect(run).toHaveBeenCalledWith("propor", "p-loja", { pedido: "Cobrar frete" }, [], []));
   await screen.findByRole("region", { name: "Confirmação: Você confirma" });
   expect(router.state.location.search).toEqual({ tab: "runs", run: "r1" });
 });
@@ -419,7 +419,22 @@ test("a execução mostra o gasto por passo e no total, e roda de novo com o que
   await waitFor(() => expect((upload.mock.calls[0]?.[0] as File | undefined)?.name).toBe("tela.txt"));
   await waitFor(() => expect((dialog.getByRole("button", { name: "Rodar" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(dialog.getByRole("button", { name: "Rodar" }));
-  await waitFor(() => expect(run).toHaveBeenCalledWith("propor", "p-loja", { pedido: "Cobrar frete" }, ["nova-tela.txt"]));
+  await waitFor(() => expect(run).toHaveBeenCalledWith("propor", "p-loja", { pedido: "Cobrar frete" }, ["nova-tela.txt"], []));
+});
+
+test("o que foi citado no pedido aparece na execução, e rodar de novo o leva sem exigir texto", async () => {
+  const part = { type: "reference" as const, kind: "item" as const, label: "#42 Frete errado", text: "Item 42 de GitHub: Frete errado" };
+  const other = { ...part, label: "#43 Cupom", text: "Item 43 de GitHub: Cupom" };
+  runs = [{ ...splitRun(), run: { ...waiting.run, status: "succeeded", finished_at: now, waiting_since: null, inputs: { pedido: "" }, parts: [part, other] } }];
+  const run = vi.spyOn(api, "runWorkflow").mockResolvedValue({ ...waiting.run, id: "r2" });
+  renderApp("/workflows?tab=runs");
+  const article = within(await screen.findByRole("article", { name: "Propor e aplicar" }));
+  expect(within(article.getByRole("list", { name: "Foi com a mensagem" })).getAllByRole("listitem")).toHaveLength(2);
+  fireEvent.click(await article.findByRole("button", { name: "Rodar de novo" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Rodar Propor e aplicar" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Remover #43 Cupom" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Rodar" }));
+  await waitFor(() => expect(run).toHaveBeenCalledWith("propor", "p-loja", { pedido: "" }, [], [part]));
 });
 
 test("desfazer com uma parte em edição volta também o que o campo mostra", async () => {

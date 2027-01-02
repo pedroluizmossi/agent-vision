@@ -60,7 +60,7 @@ fn bot_source_text(task: &Task) -> String {
 
 /// O título da tarefa, ou o começo do pedido.
 fn task_title(task: &Task, max: usize) -> String {
-    one_line(task.title.as_deref().filter(|t| !t.trim().is_empty()).unwrap_or(&task.spec.prompt), max)
+    one_line(task.title.as_deref().filter(|t| !t.trim().is_empty()).unwrap_or(&task.spec.shown_prompt()), max)
 }
 
 /// `av bot runs`: as execuções do bot, com estado, origem, quando, custo e título.

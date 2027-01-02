@@ -166,3 +166,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0125](0125-comandos-da-conversa-e-o-que-falta-expor.md) | Comandos da conversa, e o que faltava expor aos plugins (proposta) | 2027-01-01 |
 | [0127](0127-preferencias-no-daemon.md) | As preferências da interface moram no daemon, com uma cópia em cada janela | 2027-01-01 |
 | [0128](0128-o-arroba-cita-issues-prs-e-itens-de-plugin.md) | O `@` cita issues, pull requests e itens de plugins (proposta) | 2027-01-02 |
+| [0130](0130-a-mensagem-em-partes.md) | A mensagem guarda o que foi escrito e o que foi junto em partes, com quem pediu | 2027-01-02 |

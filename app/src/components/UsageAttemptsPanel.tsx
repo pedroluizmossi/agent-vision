@@ -8,17 +8,18 @@ import { Button } from "@ui-sdk/react/button";
 import { api, type UsageAttempt, type UsageHistoryScope } from "@/api";
 import { useTasks } from "@/lib/daemon";
 import { basename, dateTime, elapsed, shortId } from "@/lib/format";
+import type { Origin } from "@/lib/origin";
 import { usageHistoryRange } from "@/lib/usage-history";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 import { Disclosure } from "@/components/Disclosure";
 
 const PAGE = 30;
 
-export function UsageAttemptsPanel({ source, days }: { source: UsageHistoryScope["source"]; days: number }) {
+export function UsageAttemptsPanel({ source, days, origin }: { source: UsageHistoryScope["source"]; days: number; origin?: Origin }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const { from } = usageHistoryRange(source, days)();
-  const scope = useMemo<UsageHistoryScope>(() => ({ source, from, to: new Date().toISOString() }), [source, from]);
+  const scope = useMemo<UsageHistoryScope>(() => ({ source, from, to: new Date().toISOString(), ...(origin && { origin }) }), [source, from, origin]);
   const query = useInfiniteQuery({
     queryKey: ["usage-attempts", scope],
     queryFn: ({ pageParam }) => api.usageAttempts(scope, pageParam, PAGE),

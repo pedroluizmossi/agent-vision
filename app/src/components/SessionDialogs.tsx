@@ -1,3 +1,7 @@
+import { useProjects } from "@/lib/daemon";
+import { projectOf } from "@/lib/projects";
+import { useContextDraft } from "./ContextChips";
+import { useFileMention } from "./ComposerParts";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation } from "@tanstack/react-query";
@@ -51,9 +55,13 @@ export function AsideDialog({ task, quote, close }: { task: Task; /** Um trecho 
 export function ForkDialog({ task, close, opened }: { task: Task; close: () => void; opened: (task: Task) => void }) {
   const { t } = useTranslation();
   const [message, setMessage] = useState("");
-  const fork = useMutation({ mutationFn: (text: string) => api.forkTask(task.id, text), onSuccess: opened });
+  const project = projectOf(task.origin_dir ?? task.cwd, useProjects().data ?? []);
+  const context = useContextDraft({ projectId: project?.id, taskId: task.id });
+  const mention = useFileMention(project?.id, message, setMessage, undefined, undefined, context);
+  const fork = useMutation({ mutationFn: async (text: string) => api.forkTask(task.id, text, await context.resolve()), onSuccess: opened });
+  const ready = (message.trim() !== "" || context.hasItems) && !context.over && !fork.isPending;
   // Com o pedido em andamento o diálogo não fecha: o ramo nasce de qualquer jeito, e a tela vai para ele.
-  const submit = () => { if (message.trim() && !fork.isPending) fork.mutate(message.trim()); };
+  const submit = () => { if (ready) fork.mutate(message.trim()); };
   return (
     <Dialog open onOpenChange={(next) => { if (!next && !fork.isPending) close(); }}>
       <DialogBackdrop />
@@ -61,14 +69,16 @@ export function ForkDialog({ task, close, opened }: { task: Task; close: () => v
         <DialogTitle>{t("fork.title")}</DialogTitle>
         <DialogDescription>{t("fork.hint")}</DialogDescription>
         <Field>
-          <FieldLabel>{t("fork.message")}</FieldLabel>
-          <Textarea autoFocus rows={4} value={message} onValueChange={setMessage} submitShortcut="mod+enter" onSubmit={submit} />
+          <span className="flex items-center justify-between gap-2"><FieldLabel>{t("fork.message")}</FieldLabel>{mention.picker}</span>
+          {context.chips}
+          <Textarea ref={mention.ref} autoFocus rows={4} value={message} onBlur={mention.onBlur} submitShortcut="mod+enter" onSubmit={submit}
+            onValueChange={(value) => { mention.detect(value); setMessage(value); }} />
         </Field>
         {fork.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("fork.opening")}</p>}
         {fork.isError && <p role="alert" className="text-failed text-sm">{t("fork.error")}: {fork.error.message}</p>}
         <div className="flex justify-end gap-2">
           <DialogClose disabled={fork.isPending}>{t("task.cancel")}</DialogClose>
-          <Button onClick={submit} disabled={!message.trim() || fork.isPending}>{t("fork.open")}</Button>
+          <Button onClick={submit} disabled={!ready}>{t("fork.open")}</Button>
         </div>
       </DialogContent>
     </Dialog>

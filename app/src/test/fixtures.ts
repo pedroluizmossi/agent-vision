@@ -1,4 +1,5 @@
 import type { ActiveSession, IntegrationInfo, Job, SystemInfo, Task, TaskCounts, UsageRow, WorkItem } from "@/api";
+import type { MessagePart } from "@/bindings/core";
 import type { LocalSession } from "@/lib/sessions";
 
 // Valores padrão dos campos que o daemon sempre envia (os tipos vêm do Rust, `app/src/bindings/core.ts`).
@@ -113,7 +114,8 @@ export const systemInfoDefaults: SystemInfo = {
   env_set: [],
 };
 
-/** O bloco que o daemon junta à mensagem com o resultado dos comandos (`crates/daemon/src/terminal/report.rs`). */
-export const commandBlock = (...commands: string[]) =>
-  `<command-results>\nO usuário executou comandos.\n${JSON.stringify(commands.map((command) => (
-    { command, cwd: "/p", status: "failed", exit_code: 1, output: "saída do terminal", truncated: false })), null, 2)}\n</command-results>`;
+/** A parte com o resultado dos comandos, como o daemon a junta à mensagem. */
+export const commandsPart = (...commands: string[]): MessagePart => ({
+  type: "commands",
+  results: commands.map((command) => ({ command, cwd: "/p", status: "failed", exit_code: 1, output: "saída do terminal", truncated: false })),
+});

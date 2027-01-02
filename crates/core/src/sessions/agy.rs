@@ -283,15 +283,13 @@ fn arguments(args: &Value) -> Value {
 pub(super) fn push(row: &Value, pending: &mut VecDeque<String>, out: &mut Vec<ConversationKind>) {
     match row["type"].as_str() {
         Some("USER_INPUT") => {
-            if let Some(kind) = row["content"].as_str().and_then(|c| message_text(user_request(c), true)) {
-                out.push(kind);
-            }
+            out.extend(row["content"].as_str().and_then(|c| said::said(user_request(c), By::Unknown)));
         }
         Some("PLANNER_RESPONSE") => {
             if let Some(text) = row["thinking"].as_str().filter(|t| !t.trim().is_empty()) {
                 out.push(ConversationKind::Thinking { text: text.trim().to_owned() });
             }
-            if let Some(kind) = row["content"].as_str().and_then(|c| message_text(c, false)) {
+            if let Some(kind) = row["content"].as_str().and_then(agent_text) {
                 out.push(kind);
             }
             let step = row["step_index"].as_u64().unwrap_or(0);
@@ -337,7 +335,7 @@ mod tests {
             push(&serde_json::from_str(line).unwrap(), &mut pending, &mut out);
         }
         let summary: Vec<String> = out.iter().map(|k| match k {
-            ConversationKind::UserMessage { text } => format!("user: {text}"),
+            ConversationKind::UserMessage { text, .. } => format!("user: {text}"),
             ConversationKind::Message { text } => format!("agent: {}", text.lines().next().unwrap_or_default()),
             ConversationKind::Thinking { .. } => "thinking".into(),
             ConversationKind::Script { id, title } => format!("script {id} {title}"),

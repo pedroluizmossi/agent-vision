@@ -305,12 +305,16 @@ Com `context_items`, o plugin acrescenta itens ao [`@` da conversa](../guias/app
 `context/get` recebe `{"project": …, "id": "pagina/42"}` na prévia e no envio, e devolve o texto:
 
 ```json
-{"title": "Decisão do login", "text": "Senha vazia é recusada…"}
+{"title": "Decisão do login", "text": "Senha vazia é recusada…", "url": "https://docs.exemplo.com/42",
+ "fields": [{"label": "Autor", "value": "Ana"}, {"label": "Estado", "value": "Aprovada"}]}
 ```
 
 - `id` volta como você o mandou, com até 300 caracteres e sem controle. `title` é obrigatório, e `detail` é uma linha curta. O item fora do formato
   ou com `id` repetido sai da lista, com o motivo no log do plugin. Valem os 20 primeiros.
 - `text` é obrigatório. Ele entra na mensagem como dado, sem segredos, com até 8.000 caracteres: ponha o mais importante antes.
+- `url` (só `https`) e `fields` são opcionais e servem à tela: o endereço abre a partir da conversa, e os campos aparecem nos detalhes da
+  referência. Valem 8 campos, com valor de até 500 caracteres. O agent não os lê: repita em `text` o que ele precisa saber. Um campo ou
+  endereço fora do formato some sem derrubar o item.
 - O menu guarda a resposta por um minuto. Um erro em `context/list` só tira o seu grupo do menu. Em `context/get`, ele impede o envio.
 
 ### Conferir a configuração

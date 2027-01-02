@@ -316,13 +316,16 @@ test("@assistente numa conversa comum chama o assistente, e os pedidos dele apar
   vi.spyOn(api, "tasks").mockResolvedValue([plain]);
   const helper: Task = { ...chat, id: "99999999-2222-3333-4444-555555555555", parent_id: plain.id, meta: { "assistant.role": "scoped" } };
   const ask = vi.spyOn(api, "askAssistant").mockResolvedValue(helper);
+  const cited = { type: "reference", kind: "item", label: "#7 Login", text: "Estado: open" };
+  localStorage.setItem("av.workspace", JSON.stringify({ v: 1, items: { [plain.id]: { parts: [{ kind: "part", part: cited }], touched: 1 } } }));
   const send = vi.spyOn(api, "sendMessage");
   renderApp(`/chat/${plain.id}`);
   const field = await screen.findByRole("textbox", { name: "Continuar a conversa" });
   fireEvent.input(field, { target: { value: "@assistente delegue a correção do login" } });
   expect(await screen.findByText(/age só no projeto desta conversa/)).toBeTruthy();
   fireEvent.submit(field.closest("form")!);
-  await waitFor(() => expect(ask).toHaveBeenCalledWith(plain.id, "delegue a correção do login"));
+  await waitFor(() => expect(ask).toHaveBeenCalledWith(plain.id, "delegue a correção do login", [cited]));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Ver prévia de #7 Login" })).toBeNull());
   expect(send).not.toHaveBeenCalled();
 });
 
@@ -711,7 +714,7 @@ test("o fim de um pedido aprovado é uma linha que abre, e não o texto cru do d
   const text = '[agent-vision] O usuário aprovou: Cadastrar o projeto Loja em /home/dev/loja.\n\nResultado:\n{"id":"abc"}';
   vi.spyOn(api, "events").mockResolvedValue([
     { task_id: chat.id, seq: 1, ts: "2026-12-14T00:00:01Z", type: "user_message", text: "cadastra a loja" },
-    { task_id: chat.id, seq: 2, ts: "2026-12-14T00:01:00Z", type: "user_message", text },
+    { task_id: chat.id, seq: 2, ts: "2026-12-14T00:01:00Z", type: "user_message", text, origin: "system", parts: [{ type: "notice", kind: "approved", subject: "Cadastrar o projeto Loja em /home/dev/loja" }] },
   ] as never);
   renderApp(`/chat/${chat.id}`);
   const row = await screen.findByRole("button", { name: /Aprovado · Cadastrar o projeto Loja/ });

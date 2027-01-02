@@ -18,7 +18,8 @@ import {
   type SubtaskEntry,
 } from "@/lib/project-conversation";
 import { useUserSettings } from "@/lib/settings-context";
-import { taskName } from "@/lib/task-name";
+import { portable, type PastPrompt } from "@/lib/message";
+import { taskName, taskRequest } from "@/lib/task-name";
 import { useContextDraft } from "./ContextChips";
 import { ChatDetails } from "./ChatDetails";
 import { ChatView } from "./ChatView";
@@ -39,7 +40,7 @@ export function ProjectConversation({ projectId }: { projectId: string }) {
   const project = projects.data?.find((p) => p.id === projectId);
   const conversations = useProjectConversations(projectId);
   const open = useMemo(() => openConversations(conversations.data ?? []), [conversations.data]);
-  const history = useMemo(() => [...new Set((conversations.data ?? []).map((c) => c.prompt.trim()).filter(Boolean))], [conversations.data]);
+  const history = useMemo(() => (conversations.data ?? []).map((c) => ({ text: c.prompt.trim(), parts: portable(c.parts) })), [conversations.data]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   // Com um rascunho começado, voltar à tela mostra o começo da conversa em que ele está.
@@ -112,7 +113,7 @@ const startScope = (projectId: string) => `conversation:${projectId}`;
 /** O começo: a primeira mensagem abre a tarefa coordenadora na pasta do projeto, marcada como conversa. */
 function StartConversation({ project, history, onStarted }: {
   project: Project;
-  history: string[];
+  history: PastPrompt[];
   onStarted: (task: Task) => void;
 }) {
   const { t } = useTranslation();
@@ -130,30 +131,29 @@ function StartConversation({ project, history, onStarted }: {
   // Vai até o pedido ao bot voltar: a conversa já existe, e enviar de novo abriria outra.
   const [sending, setSending] = useDraftState(scope, "sending", false);
   const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, scope, { text: prompt, setText: setPrompt });
-  const keys = useHistoryKeys(history, prompt, setPrompt);
   // `@bot` na primeira mensagem: a conversa abre e o pedido vai ao bot (`useOpeningBot`).
   const bot = useOpeningBot(prompt);
-  const context = useContextDraft(project.id, undefined, scope);
+  const context = useContextDraft({ projectId: project.id, scope });
+  const keys = useHistoryKeys(history, prompt, setPrompt, context.recall);
   useDropEmptyDraft(scope, prompt !== "" || draft.pending.length > 0 || context.hasItems);
   const mention = useFileMention(project.id, prompt, setPrompt, undefined, bot.bots, context);
-  const canSend = prompt.trim() !== "" && !context.busy && !sending && !draft.uploading;
+  const canSend = (prompt.trim() !== "" || context.hasItems) && !context.over && !context.busy && !sending && !draft.uploading;
 
   const send = async () => {
     if (!canSend) return;
     setError(null);
-    if (bot.asked && context.hasItems) {
-      setError(t("context.bot"));
-      return;
-    }
     if (bot.asked && draft.ready.length > 0) {
       setError(t("bots.mention.noAttachments"));
       return;
     }
     setSending(true);
     try {
+      const parts = await context.resolve();
       const task = await submit.mutateAsync({
         agent,
-        prompt: context.hasItems ? await context.resolve(bot.opening) : bot.opening,
+        prompt: bot.opening,
+        // Com o `@bot`, o que foi citado vai no pedido a ele.
+        ...(parts.length && !bot.asked && { parts }),
         cwd: project.path,
         autonomy,
         // A coordenadora roda na pasta do projeto: quem trabalha isolado são as subtarefas.
@@ -164,7 +164,7 @@ function StartConversation({ project, history, onStarted }: {
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       });
       context.clear();
-      await bot.ask(task);
+      await bot.ask(task, parts);
       clearDraft(scope);
       onStarted(task);
     } catch (e) {
@@ -269,7 +269,7 @@ function SubtaskRow({ entry: { task, reason } }: { entry: SubtaskEntry }) {
         to="/tasks/$taskId"
         params={{ taskId: task.id }}
         search={(s) => s}
-        title={task.prompt}
+        title={taskRequest(task)}
         className="hover:bg-muted flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-sm"
       >
         <StatusDot status={task.status} />

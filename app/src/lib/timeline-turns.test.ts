@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { TaskEvent } from "@/api";
-import { commandBlock } from "@/test/fixtures";
+import { commandsPart } from "@/test/fixtures";
 import { buildTimeline, type TimelineStep } from "./timeline";
 import { buildTurns, groupQuick, longestStep, stripOf, turnsAt } from "./timeline-turns";
 
@@ -81,7 +81,7 @@ test("agrupa as chamadas rápidas seguidas, menos a que falhou, a que roda e a q
 
 test("o passo, o turno e a volta mostram o pedido sem o resultado dos comandos", () => {
   const events = log(
-    [0, user(`veja\n\n${commandBlock("ls")}`)], [1, result()], [5, user(commandBlock("cargo test"))], [6, result()],
+    [0, { ...user("veja"), parts: [commandsPart("ls")] }], [1, result()], [5, { ...user(""), parts: [commandsPart("cargo test")] }], [6, result()],
     [9, { type: "rewound", to: 1, files: [] }],
   );
   const { timeline, turns } = turnsOf(events);

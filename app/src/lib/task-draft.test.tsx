@@ -1,46 +1,30 @@
 import { act, render } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { Task } from "@/api";
-import { openFile, returnToDraft, TaskWorkspaceProvider, useHeldScreen, useTaskDraft, useTaskWorkspace, useTaskWorkspaceUpdate } from "./task-workspace";
+import { openFile, returnToDraft, TaskWorkspaceProvider, useTaskDraft, useTaskWorkspace, useTaskWorkspaceUpdate } from "./task-workspace";
 
-test("a linha da tela que voltou ao campo segue só com o texto dela", () => {
+test("a mensagem volta antes ou depois do que estava escrito, com os chips, que o rascunho guarda", () => {
   const task = { id: "volta", worktree: null } as Task;
-  const line = "[Tela atual: Início (/)]";
+  const reference = { type: "reference", target: { kind: "git" }, kind: "git", label: "", text: "Branch: main" } as const;
   let draft!: ReturnType<typeof useTaskDraft>;
-  let held!: ReturnType<typeof useHeldScreen>;
   let update!: ReturnType<typeof useTaskWorkspaceUpdate>;
   function Field() {
     draft = useTaskDraft(task);
-    held = useHeldScreen(task);
     update = useTaskWorkspaceUpdate(task);
     return null;
   }
-  const view = render(<TaskWorkspaceProvider><Field /></TaskWorkspaceProvider>);
-  const back = () => act(() => update((state) => returnToDraft({ ...state, message: "" }, `e isto?\n\n${line}`, "before")));
-  const write = (text: string) => act(() => draft.setText(text));
-  const take = (text: string) => { let got: string | null = null; act(() => { got = held.take(text); }); return got; };
-
-  back();
-  expect(draft.text).toBe("e isto?");
-  write("e isto aqui?");
-  // Ainda no campo: outro envio (repetir o pedido, um plugin) não a leva.
-  expect(take("outra coisa")).toBeNull();
-  write("");
-  expect(take("e isto aqui?")).toBe(line);
-  expect(take("e isto aqui?")).toBeNull();
-
-  // O envio falhou: a linha volta com o texto.
-  act(() => held.keep(line, "e isto aqui?"));
-  write("e isto aqui?");
-  write("");
-  expect(take("e isto aqui?\n\nReferências")).toBe(line);
-
-  // Apagou e começou outra mensagem: a tela antiga não vai.
-  back();
-  write("");
-  write("outro assunto");
-  write("");
-  expect(take("outro assunto")).toBeNull();
+  const open = () => render(<TaskWorkspaceProvider><Field /></TaskWorkspaceProvider>);
+  let view = open();
+  act(() => draft.setText("meio"));
+  act(() => update((state) => returnToDraft(state, { text: "e isto?", parts: [reference] }, "before")));
+  // A mesma referência não entra duas vezes, e um aviso nunca volta ao campo.
+  act(() => update((state) => returnToDraft(state, { text: "fim", parts: [reference, { type: "notice", kind: "denied", subject: "x" }] }, "after")));
+  expect(draft.text).toBe("e isto?\n\nmeio\n\nfim");
+  view.unmount();
+  view = open();
+  expect(draft.parts.items).toEqual([{ kind: "part", part: reference }]);
+  act(() => draft.parts.change(() => []));
+  expect(draft.parts.items).toEqual([]);
   view.unmount();
   localStorage.clear();
 });

@@ -255,6 +255,14 @@ pub struct BotRunInput {
     /// O pedido; pode ser vazio se a missão bastar.
     #[serde(default)]
     pub prompt: String,
+    /// O que vai junto do pedido. Quem recebe de um cliente confere antes ([`crate::model::accept`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<crate::model::MessagePart>>")]
+    pub parts: Vec<crate::model::MessagePart>,
+    /// Quem pediu. Sem ela, a execução que roda sozinha é automação.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub origin: Option<crate::model::MessageOrigin>,
     /// Onde roda; sem ele, o projeto da casa do bot (ou a origem do primeiro vínculo).
     #[serde(default)]
     #[ts(optional)]
@@ -297,7 +305,7 @@ const CONTEXT_CHARS: usize = 8_000;
 
 /// O contexto da conversa que pede ao bot (`BotRunInput::context`): as últimas mensagens do usuário e as respostas do
 /// agent, da mais antiga à mais nova, cada uma cortada em [`CONTEXT_MESSAGE_CHARS`] e o todo em [`CONTEXT_CHARS`].
-/// `None` sem mensagem.
+/// `None` sem mensagem. Vai como [`crate::model::MessagePart::Conversation`], que põe o título.
 pub fn conversation_context(events: &[crate::model::TaskEvent]) -> Option<String> {
     use crate::model::EventKind;
     let clip = |text: &str| {
@@ -309,9 +317,13 @@ pub fn conversation_context(events: &[crate::model::TaskEvent]) -> Option<String
     let mut size = 0;
     for event in events.iter().rev() {
         let entry = match &event.kind {
-            EventKind::UserMessage { text, author, .. } if !text.trim().is_empty() => {
+            EventKind::UserMessage { text, parts, author, .. } => {
+                let text = crate::model::compose(text, parts);
+                if text.trim().is_empty() {
+                    continue;
+                }
                 let who = author.as_ref().map_or_else(|| "Usuário".to_owned(), |author| author.label());
-                format!("**{who}:** {}", clip(text))
+                format!("**{who}:** {}", clip(&text))
             }
             EventKind::Message { text } if !text.trim().is_empty() => format!("**Agent:** {}", clip(text)),
             _ => continue,
@@ -326,10 +338,7 @@ pub fn conversation_context(events: &[crate::model::TaskEvent]) -> Option<String
         return None;
     }
     picked.reverse();
-    Some(format!(
-        "Contexto da conversa que fez o pedido (as últimas mensagens, como referência; o pedido é o que vem acima):\n\n{}",
-        picked.join("\n\n")
-    ))
+    Some(picked.join("\n\n"))
 }
 
 /// Quando um gatilho dispara.
@@ -508,12 +517,13 @@ pub struct RecentRun {
 
 impl RecentRun {
     pub fn of(task: &crate::model::Task) -> Self {
+        let prompt = task.spec.shown_prompt();
         let title = task
             .title
             .as_deref()
             .map(str::trim)
             .filter(|t| !t.is_empty())
-            .or_else(|| task.spec.prompt.lines().map(str::trim).find(|l| !l.is_empty()))
+            .or_else(|| prompt.lines().map(str::trim).find(|l| !l.is_empty()))
             .unwrap_or_default()
             .to_owned();
         Self {

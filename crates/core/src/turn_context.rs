@@ -18,7 +18,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::model::{AgentKind, EventKind, Task, TaskEvent, TaskStatus};
+use crate::model::{AgentKind, EventKind, MessageOrigin, Task, TaskEvent, TaskStatus};
 use crate::store::UsageProject;
 
 /// O que um grupo da composição é, com o mesmo nome em todas as CLIs.
@@ -224,6 +224,10 @@ pub struct ContextTurn {
     #[ts(type = "number | null")]
     pub growth: Option<i64>,
     pub break_reason: Option<ContextBreak>,
+    /// Quem pediu o turno, pelo uso dele. Ausente: não se sabe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub origin: Option<MessageOrigin>,
 }
 
 impl ContextTurn {
@@ -240,7 +244,7 @@ impl ContextTurn {
             },
             _ => Err(ContextBreak::Gap),
         };
-        Self { context, growth: compared.ok(), break_reason: compared.err() }
+        Self { context, growth: compared.ok(), break_reason: compared.err(), origin: None }
     }
 }
 

@@ -313,7 +313,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     spawn_auto_prune(manager.clone());
     spawn_history_retention(manager.clone());
     spawn_trim_changes(manager.clone());
-    spawn_context_backfill(manager.clone());
+    spawn_usage_backfill(manager.clone());
     spawn_session_scan(manager.clone(), config.session_scan_secs);
     spawn_session_watch(manager.clone(), config.session_watch_secs);
     match manager.resume_scheduled() {
@@ -519,14 +519,21 @@ fn spawn_history_retention(manager: Manager) {
     });
 }
 
-/// O contexto dos turnos de antes do histórico dele, refeito pelo log uma vez, com o daemon já atendendo.
-fn spawn_context_backfill(manager: Manager) {
+/// O que o histórico de uso passou a guardar depois, refeito uma vez, com o daemon já atendendo: o contexto dos turnos, pelo log, e a origem
+/// dos pedidos, pelo log e pelos arquivos das sessões.
+fn spawn_usage_backfill(manager: Manager) {
     tokio::task::spawn_blocking(move || {
         let started = std::time::Instant::now();
         match manager.backfill_turn_context() {
             Ok(0) => {}
             Ok(n) => tracing::info!("histórico de contexto: {n} turno(s) refeitos pelo log em {} ms", started.elapsed().as_millis()),
             Err(e) => tracing::warn!("histórico de contexto: o log antigo não foi lido: {e}"),
+        }
+        let started = std::time::Instant::now();
+        match manager.backfill_usage_origin() {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("histórico de uso: {n} linha(s) ganharam origem em {} ms", started.elapsed().as_millis()),
+            Err(e) => tracing::warn!("histórico de uso: a origem do uso antigo não foi lida: {e}"),
         }
     });
 }

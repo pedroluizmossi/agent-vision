@@ -375,8 +375,8 @@ async fn o_arroba_le_itens_de_plugin_e_o_pull_request_com_a_descricao() {
     let items = s.mgr.context_items(s.project, &notes, " login ").await.unwrap();
     assert_eq!((items.len(), items[0].id.as_str(), &fake.last("context/list")["query"]), (1, "p/1", &json!("login")));
     fake.respond("context/get", json!({ "title": "Decisão", "text": "Senha vazia é recusada." }));
-    assert_eq!(s.mgr.context_item_text(s.project, &notes, "p/1").await.unwrap(), "Notas · Decisão\n\nSenha vazia é recusada.");
-    assert!(s.mgr.context_item_text(s.project, &notes, "").await.is_err());
+    assert_eq!(s.mgr.context_item(s.project, &notes, "p/1").await.unwrap().text, "Notas · Decisão\n\nSenha vazia é recusada.");
+    assert!(s.mgr.context_item(s.project, &notes, "").await.is_err());
     // O GitHub está ligado, e não oferece itens ao `@`.
     assert!(s.mgr.context_items(s.project, &"github".parse().unwrap(), "").await.unwrap_err().to_string().contains("nenhum plugin"));
 

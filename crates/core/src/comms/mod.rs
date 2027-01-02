@@ -51,7 +51,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::model::{AgentKind, Delivery, DeliveryState, EventKind, MessageAuthor, Task, TaskEvent, TaskNote};
+use crate::model::{AgentKind, Delivery, DeliveryState, EventKind, MessageAuthor, MessageOrigin, Task, TaskEvent, TaskNote, summary};
 
 pub mod claude;
 pub mod codex;
@@ -855,7 +855,8 @@ fn handback_message(agent: AgentKind, r: &StoredEvent, reads: &[StoredEvent]) ->
 /// Rótulo de uma tarefa do av para a árvore: o nome que o usuário deu ou a primeira linha do pedido.
 pub(crate) fn task_label(task: &Task) -> String {
     let name = task.title.as_deref().filter(|name| !name.trim().is_empty());
-    let line = name.unwrap_or(&task.spec.prompt).lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim();
+    let prompt = task.spec.shown_prompt();
+    let line = name.unwrap_or(&prompt).lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim();
     let mut label: String = line.chars().take(120).collect();
     if line.chars().count() > 120 {
         label.push('…');
@@ -871,7 +872,7 @@ fn task_link(parent: &Task, child: &Task) -> AgentLink {
         confidence: Confidence::Exact,
         label: Some(task_label(child)),
         agent_type: Some(child.spec.agent.as_str().to_owned()),
-        prompt: Some(clip(&child.spec.prompt)),
+        prompt: Some(clip(&child.spec.shown_prompt())),
         prompt_state: ContentState::Text,
         created_at: Some(child.created_at),
     }
@@ -1001,22 +1002,21 @@ fn invoked_turn<'a>(events: &'a [TaskEvent], d: &Delivery) -> (Option<&'a TaskEv
     (opened, result)
 }
 
-/// Um texto que o próprio daemon mandou no lugar do usuário: retomada, aviso ou o resultado de uma ação aprovada.
-fn by_daemon(text: &str) -> bool {
-    // A `LIMIT_MESSAGE` também começa com a marca.
-    text == crate::manager::RESUME_MESSAGE || text.starts_with(DELIVERY_PREFIX) || text.starts_with("[agent-vision] ")
+/// O que o próprio daemon ou a CLI mandou no lugar do usuário: retomada, aviso ou o resultado de uma ação aprovada.
+fn by_daemon(origin: Option<MessageOrigin>) -> bool {
+    origin == Some(MessageOrigin::System)
 }
 
 /// A mensagem que o assistente ou um bot escreveu a uma tarefa que não delegou, da conversa dele para ela.
 pub fn authored_message(event: &TaskEvent) -> Option<AgentMessage> {
-    let EventKind::UserMessage { text, from: None, author: Some(author), .. } = &event.kind else { return None };
+    let EventKind::UserMessage { text, parts, from: None, author: Some(author), .. } = &event.kind else { return None };
     Some(AgentMessage {
         id: format!("authored:{}:{}", event.task_id, event.seq),
         from: Some(NodeRef::Task { id: author.task }),
         from_name: Some(author.name.clone()),
         to: Some(NodeRef::Task { id: event.task_id }),
         to_name: None,
-        body: Some(clip(text)),
+        body: Some(clip(&summary(text, parts))),
         content: ContentState::Text,
         status: MessageStatus::Read,
         confidence: Confidence::Exact,
@@ -1031,8 +1031,8 @@ pub fn authored_message(event: &TaskEvent) -> Option<AgentMessage> {
 
 /// O que o usuário mandou às tarefas da árvore e o que elas responderam a ele, em qualquer uma: é do usuário a mensagem
 /// que não abriu um turno invocado nem veio de outra tarefa, e vai para ele a resposta que não é relatório para o pai.
-/// A que o assistente ou um bot escreveu em nome dele ([`MessageAuthor`]) é de quem escreveu ([`authored_message`]). O log não diz
-/// quando foi um agendamento ou a API, nem quem escreveu antes da ADR 0114: esses contam como o usuário.
+/// A que o assistente ou um bot escreveu em nome dele ([`MessageAuthor`]) é de quem escreveu ([`authored_message`]), e a do daemon não
+/// é de ninguém. O que um agendamento, um workflow, um plugin ou a API pediu conta como o usuário, que os pôs ali.
 pub fn user_messages(events: &[TaskEvent], deliveries: &[Delivery]) -> Vec<AgentMessage> {
     let invoked: HashSet<(Uuid, u64)> = deliveries
         .iter()
@@ -1052,8 +1052,8 @@ pub fn user_messages(events: &[TaskEvent], deliveries: &[Delivery]) -> Vec<Agent
             }
             let task = Some(NodeRef::Task { id: e.task_id });
             let (from, to, text, tag) = match &e.kind {
-                EventKind::UserMessage { text, from: None, author: None, .. } if !by_daemon(text) => (None, task, text, MessageTag::User),
-                EventKind::Result { text: Some(text), .. } => (task, None, text, MessageTag::Reply),
+                EventKind::UserMessage { text, parts, origin, from: None, author: None, .. } if !by_daemon(*origin) => (None, task, summary(text, parts), MessageTag::User),
+                EventKind::Result { text: Some(text), .. } => (task, None, text.into(), MessageTag::Reply),
                 _ => return None,
             };
             Some(AgentMessage {
@@ -1062,7 +1062,7 @@ pub fn user_messages(events: &[TaskEvent], deliveries: &[Delivery]) -> Vec<Agent
                 from_name: None,
                 to,
                 to_name: None,
-                body: Some(clip(text)),
+                body: Some(clip(&text)),
                 content: ContentState::Text,
                 status: MessageStatus::Read,
                 confidence: Confidence::Exact,
@@ -1116,12 +1116,12 @@ pub fn invocation_messages(events: &[TaskEvent], deliveries: &[Delivery], notes:
             read_at: Some(at),
         };
         if let Some(event) = opened
-            && let EventKind::UserMessage { text, author, .. } = &event.kind
+            && let EventKind::UserMessage { text, parts, author, .. } = &event.kind
         {
             out.push(AgentMessage {
                 tag: Some(MessageTag::Instruction),
                 author: author.clone(),
-                ..message(format!("invoke:{}", d.id), d.parent, d.child, Some(clip(text)), event.ts)
+                ..message(format!("invoke:{}", d.id), d.parent, d.child, Some(clip(&summary(text, parts))), event.ts)
             });
         }
         // A instrução substituída por outra não tem relatório para o pai.
@@ -1141,14 +1141,14 @@ pub fn invocation_messages(events: &[TaskEvent], deliveries: &[Delivery], notes:
     }
     // As instruções que entraram num turno já aberto (`send`, ADR 0094).
     for event in events {
-        let EventKind::UserMessage { text, from: Some(from), author, .. } = &event.kind else { continue };
+        let EventKind::UserMessage { text, parts, from: Some(from), author, .. } = &event.kind else { continue };
         out.push(AgentMessage {
             id: format!("send:{}:{}", event.task_id, event.seq),
             from: Some(NodeRef::Task { id: *from }),
             from_name: None,
             to: Some(NodeRef::Task { id: event.task_id }),
             to_name: None,
-            body: Some(clip(text)),
+            body: Some(clip(&summary(text, parts))),
             content: ContentState::Text,
             status: MessageStatus::Read,
             confidence: Confidence::Exact,
@@ -1726,7 +1726,7 @@ mod tests {
         let (parent, child) = (Uuid::new_v4(), Uuid::new_v4());
         let at = |s: u32| ts("2026-12-02T10:00:00Z") + chrono::Duration::seconds(s.into());
         let event = |seq: u64, s: u32, kind: EventKind| TaskEvent { task_id: child, seq, ts: at(s), kind };
-        let user = |text: &str| EventKind::UserMessage { text: text.into(), attachments: Vec::new(), message_id: None, from: None, author: None, by_tool: false };
+        let user = |text: &str| EventKind::said(text);
         let result = |text: &str, is_error: bool| EventKind::Result {
             text: Some(text.into()), is_error, cost_usd: None, duration_ms: None, tokens: None, model: None, stop: None,
             by_model: Vec::new(), cumulative: Default::default(),
@@ -1771,7 +1771,7 @@ mod tests {
             ("invoke".into(), Some(MessageTag::Instruction), false, Some("sexta".into())),
             ("delivery".into(), None, true, Some("Pergunta: e agora?".into())),
         ]);
-        assert!([DELIVERY_PREFIX, "[agent-vision] O usuário aprovou: x.", crate::manager::RESUME_MESSAGE].iter().all(|text| by_daemon(text)));
+        assert!(by_daemon(Some(MessageOrigin::System)) && !by_daemon(Some(MessageOrigin::Agent)) && !by_daemon(None));
         // O resto é conversa com o usuário: o que ele escreveu no terminal e no app, e as respostas.
         let talk: Vec<_> = user_messages(&events, &deliveries).into_iter().map(|m| (m.tag, m.from.is_none(), m.body.unwrap())).collect();
         assert_eq!(talk, [

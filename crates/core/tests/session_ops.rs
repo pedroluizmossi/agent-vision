@@ -207,7 +207,7 @@ async fn voltar_no_claude_desfaz_os_arquivos_antes_da_conversa_e_reabre_no_ponto
     let preview = s.mgr.rewind_preview(id, at).await.unwrap();
     assert_eq!((preview.text.as_str(), preview.files), ("dois", Some(vec!["/p/a.txt".to_owned()])));
     assert_eq!(s.asked("rewind_conversation"), 0, "a prévia não muda nada");
-    assert_eq!(s.mgr.rewind(id, at, true).await.unwrap(), "dois");
+    assert_eq!(s.mgr.rewind(id, at, true).await.unwrap().text, "dois");
     assert_eq!(s.rewound(id), [(at, vec!["/p/a.txt".to_owned()])]);
     // O id que voltou é o que foi mandado com a mensagem.
     let asked = s.lines("asked");

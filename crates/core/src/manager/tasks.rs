@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::adapters::{self, Turn};
 use crate::git;
-use crate::model::{Autonomy, CancelledBy, Task, TaskSpec, TaskStatus, WaitReason, WorktreeState};
+use crate::model::{Autonomy, CancelledBy, MessageOrigin, Task, TaskSpec, TaskStatus, WaitReason, WorktreeState};
 
 use crate::store::deliveries::TurnStart;
 use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions};
@@ -31,7 +31,7 @@ impl Manager {
         // outra CLI (a comparação) é outra repetição.
         let account = |s: &TaskSpec| s.account.clone().or_else(|| self.default_account(s.agent));
         let same = |s: &TaskSpec| {
-            s.repeat_daily && s.start_at == Some(at) && s.prompt == spec.prompt && s.cwd == spec.cwd && s.agent == spec.agent
+            s.repeat_daily && s.start_at == Some(at) && s.prompt == spec.prompt && s.parts == spec.parts && s.cwd == spec.cwd && s.agent == spec.agent
                 && s.preset_id == spec.preset_id && s.model == spec.model && s.effort == spec.effort && account(s) == account(&spec)
                 && s.isolated == spec.isolated && s.base_branch == spec.base_branch
         };
@@ -44,7 +44,7 @@ impl Manager {
             tracing::warn!(task = %task.id, "não deu para copiar os anexos para a próxima repetição: {e}");
             Vec::new()
         });
-        let options = SubmitOptions { attachments, settled: true, ..Default::default() };
+        let options = SubmitOptions { attachments, settled: true, origin: Some(MessageOrigin::Automation), ..Default::default() };
         self.submit_inner_with(spec, None, None, None, options).map(drop)
     }
 
@@ -61,7 +61,7 @@ impl Manager {
             if self.inner.store.read_work(|conn| crate::store::work::resuming(conn, id)).unwrap_or(false) { continue; }
             // Continua o mesmo pedido, de quem ele for.
             let from_user = self.get_task(id).is_ok_and(|task| task.asked_by_user);
-            match self.send_message_with(id, RESUME_MESSAGE.to_owned(), super::MessageOptions { from_user, ..Default::default() }) {
+            match self.send_message_with(id, RESUME_MESSAGE.to_owned(), super::MessageOptions { from_user, ..super::MessageOptions::by_system(RESUME_MESSAGE) }) {
                 Ok(_) => resumed += 1,
                 Err(e) => tracing::warn!(task = %id, "não deu para continuar a tarefa interrompida: {e}"),
             }
@@ -81,6 +81,7 @@ impl Manager {
                 let seq = self.inner.store.last_seq(task.id)?;
                 let mut turn = Turn::first(&task.spec);
                 turn.attachments = self.first_attachments(task.id);
+                (turn.origin, turn.plugin) = (task.origin, task.origin_plugin.clone());
                 let gated = task.spec.start_at.is_none();
                 Ok(self.start(task.clone(), program, turn, seq, TurnStart { gated, asked_by_user: task.asked_by_user, ..TurnStart::default() })?)
             });
@@ -105,7 +106,7 @@ impl Manager {
 
     /// Delega uma nova tarefa e começa a executá-la imediatamente.
     pub fn submit(&self, spec: TaskSpec) -> Result<Task> {
-        self.submit_inner(spec, None, None, None)
+        self.submit_inner_with(spec, None, None, None, SubmitOptions::default())
     }
 
     /// Como [`Manager::submit`], com o que um cliente da API manda junto: `meta` inicial e
@@ -198,7 +199,8 @@ impl Manager {
         // O reenvio repete o primeiro pedido: depois de outro turno, a marca da tarefa já não é a dele.
         let from_user = from_user && prompt.is_none() && original.turns == 1 && original.asked_by_user;
         if let Some(prompt) = prompt {
-            original.spec.prompt = prompt;
+            // O que foi junto do pedido original já está no texto novo.
+            (original.spec.prompt, original.spec.parts) = (prompt, Vec::new());
         }
         if automatic {
             original.spec.auto_retry = original.spec.auto_retry.saturating_sub(1);
@@ -223,7 +225,8 @@ impl Manager {
         }
         crate::model::validate_meta(&meta).map_err(ManagerError::Invalid)?;
         let attachments = self.copy_first_attachments(id)?;
-        let options = SubmitOptions { meta, attachments, invoked, shared_dirs, settled: true, from_user, ..Default::default() };
+        let (origin, plugin) = (original.origin, original.origin_plugin.clone());
+        let options = SubmitOptions { meta, attachments, invoked, shared_dirs, settled: true, from_user, origin, plugin, ..Default::default() };
         let retried = self.submit_inner_with(original.spec, Some(id), parent.as_ref(), None, options)?;
         // O reenvio toma o lugar da original: ela não volta sozinha quando o limite renovar.
         if original.limit_resume.is_some() {
@@ -264,7 +267,7 @@ impl Manager {
         };
         let prompt = format!(
             "Revise as mudanças que a tarefa anterior fez nesta worktree (branch {}). O pedido era:\n\n{}\n\nDiff:\n```diff\n{}\n```\n\nAponte bugs, riscos e o que falta; {}não edite arquivos.{}\n\n{}",
-            wt.branch, task.spec.prompt, diff,
+            wt.branch, task.spec.full_prompt(), diff,
             if preset.autonomy == Autonomy::ReadOnly { "" } else { "rode os testes e os comandos que ajudarem a confirmar, mas " },
             criteria,
             crate::review_form::how_to_finish()
@@ -302,8 +305,10 @@ impl Manager {
             skills: None,
             account: None,
             chosen_by: None,
+            parts: Vec::new(),
         };
-        if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
+        let options = SubmitOptions { origin: Some(MessageOrigin::System), ..Default::default() };
+        if let Err(e) = self.submit_inner_with(spec, None, Some(task), None, options) {
             tracing::warn!(task = %task.id, "a revisão automática não começou: {e}");
         }
     }
@@ -549,7 +554,7 @@ impl Manager {
     /// O que o envio faz com o pedido antes de abrir a CLI: copia o preset, acrescenta critérios
     /// e instruções do projeto, normaliza a pasta. Usado no envio e na prévia.
     fn prepare_spec(&self, mut spec: TaskSpec, workspace: Option<(String, Vec<String>)>, parent: Option<&Task>, settled: bool) -> Result<TaskSpec> {
-        if spec.prompt.trim().is_empty() {
+        if crate::model::is_blank(&spec.prompt, &spec.parts) {
             return Err(ManagerError::Invalid("o prompt não pode ser vazio".into()));
         }
         spec.related = crate::model::normalize_related(spec.source.as_ref(), std::mem::take(&mut spec.related))
@@ -670,12 +675,13 @@ impl Manager {
             .resolve_binary(spec.agent)
             .unwrap_or_else(|| PathBuf::from(spec.agent.binary()));
         let spec = TaskSpec { panels: self.teaches_panels(None, &spec, &Default::default()), ..spec };
-        let turn = Turn {
+        let mut turn = Turn {
             asks_user: Self::speaks_to_user(None, &spec), code_mode: self.new_session_code_mode(spec.agent),
             // O id da tarefa ainda não existe, e nada é gravado.
             rules_dir: (spec.agent == crate::AgentKind::Agy).then(|| self.inner.attachments_dir.read().unwrap().join("<id>").display().to_string()),
             ..Turn::first(&spec)
         };
+        turn.compose();
         let invocation = adapters::build_invocation(&spec, program, &turn);
         Ok(crate::model::TaskPreview {
             instructions: spec.instructions.clone(),
@@ -688,17 +694,7 @@ impl Manager {
         })
     }
 
-    pub(super) fn submit_inner(
-        &self,
-        spec: TaskSpec,
-        retry_of: Option<Uuid>,
-        parent: Option<&Task>,
-        resume: Option<String>,
-    ) -> Result<Task> {
-        self.submit_inner_with(spec, retry_of, parent, resume, SubmitOptions::default())
-    }
-
-    /// [`Manager::submit_inner`] com `meta` e `client_ref` (já validados por quem chama). Só o envio
+    /// O envio, com `meta` e `client_ref` de `options` já validados por quem chama. Só o envio
     /// do cliente, o reenvio, a repetição diária (só os anexos) e a delegação de um item planejado passam
     /// algo aqui: revisão e as outras subtarefas nascem sem.
     pub(super) fn submit_inner_with(
@@ -808,6 +804,11 @@ impl Manager {
         let mut turn = Turn::first(&spec);
         turn.resume = resume.clone();
         turn.fork = options.fork;
+        // Sem dizer quem foi, a subtarefa e a tarefa de uma sessão do terminal são do agent que as delegou.
+        let origin = options.origin
+            .or(options.from_user.then_some(MessageOrigin::User))
+            .or((parent.is_some() || options.terminal.is_some()).then_some(MessageOrigin::Agent));
+        (turn.origin, turn.plugin) = (origin, options.plugin.clone());
         // Confere os anexos antes de criar a worktree; eles só mudam de pasta com a tarefa pronta.
         self.check_pending_attachments(&options.attachments)?;
         // Item que recusaria a execução não chega a ganhar worktree nem anexos.
@@ -898,6 +899,8 @@ impl Manager {
             dismissed_plan: None,
             // Gravada pelo começo do turno, abaixo.
             asked_by_user: false,
+            origin,
+            origin_plugin: options.plugin,
             terminal: options.terminal,
         };
         turn.attachments = self.claim_pending_attachments(id, &options.attachments)?;

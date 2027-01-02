@@ -64,7 +64,7 @@ test("tela de uso mostra totais, gráfico e tabela e troca o agrupamento", async
   expect(cells.length).toBe(365);
   expect(calendar.querySelector('[data-level="4"]')).toBeTruthy();
   // Um ano numa consulta só: período, período anterior e calendário.
-  expect(usage).toHaveBeenCalledWith(365);
+  expect(usage).toHaveBeenCalledWith(365, "tasks", undefined);
 
   const table = within(screen.getByRole("table"));
   expect(table.getByText("meu app")).toBeTruthy();
@@ -375,6 +375,7 @@ test("o histórico mostra entregas, cobertura e lista as tentativas ao abrir o b
       failed_spent_usd: 0.5, cancelled_spent_usd: 0.25, retry_spent_usd: null, accepted_work_items: 0,
       accepted_spent_usd: null, accepted_api_equivalent_usd: null, accepted_unpriced_observations: 0, accepted_without_usage: 0,
     },
+    by_origin: [],
   });
   const attempts = vi.spyOn(api, "usageAttempts").mockResolvedValue({
     more_attempts: false,
@@ -407,4 +408,35 @@ test("o histórico mostra entregas, cobertura e lista as tentativas ao abrir o b
   const [scope, offset] = attempts.mock.calls[0]!;
   expect(scope.source).toBe("tasks");
   expect(offset).toBe(0);
+});
+
+test("o gasto por origem soma o período, e clicar numa linha filtra a tela por ela", async () => {
+  mockBase();
+  const usage = vi.spyOn(api, "usage").mockResolvedValue(rows);
+  const hours = vi.spyOn(api, "hourActivity").mockResolvedValue([{ weekday: 1, hour: 9, count: 4 }]);
+  const spend = { api_equivalent_usd: null, tokens_in: 1000, tokens_out: 500, observations: 2, unpriced_observations: 0 };
+  const summary = vi.spyOn(api, "usageHistorySummary").mockResolvedValue({
+    work: [], coverage: [],
+    deliveries: {
+      completed_executions: 0, spent_usd: null, api_equivalent_usd: null, unpriced_observations: 0, attempts_without_usage: 0, failed_spent_usd: null, cancelled_spent_usd: null,
+      retry_spent_usd: null, accepted_work_items: 0, accepted_spent_usd: null, accepted_api_equivalent_usd: null, accepted_unpriced_observations: 0, accepted_without_usage: 0,
+    },
+    by_origin: [{ origin: "automation", spent_usd: 1, ...spend }, { origin: "user", spent_usd: 3, ...spend }, { origin: null, spent_usd: null, ...spend, unpriced_observations: 2 }, { origin: "other", spent_usd: null, ...spend, tokens_in: 3000 }],
+  });
+  renderUsage();
+  const panel = within(await screen.findByRole("region", { name: "Gasto por origem" }));
+  const row = (name: RegExp) => panel.getByRole("button", { name });
+  expect(panel.getAllByRole("button").map((button) => button.textContent)).toEqual([
+    expect.stringMatching(/^Você.*US\$\s3,00.*75%$/), expect.stringMatching(/^Automações.*US\$\s1,00.*25%$/), expect.stringMatching(/^Não se sabe5(?:,0)?\smil tokens.*—.*0%$/),
+  ]);
+  const before = hours.mock.calls.length;
+  fireEvent.click(row(/^Automações/));
+  await waitFor(() => expect(usage).toHaveBeenLastCalledWith(365, "tasks", "automation"));
+  await waitFor(() => expect(summary.mock.calls.some(([scope]) => scope.origin === "automation")).toBe(true));
+  expect(row(/^Automações/).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText(/ficam escondidas enquanto este filtro está ligado/)).toBeTruthy();
+  expect(hours.mock.calls).toHaveLength(before);
+  // O mesmo clique tira o filtro.
+  fireEvent.click(row(/^Automações/));
+  await waitFor(() => expect(screen.queryByText(/ficam escondidas enquanto/)).toBeNull());
 });

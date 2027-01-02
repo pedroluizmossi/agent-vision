@@ -14,12 +14,24 @@ import { snippetParts } from "@/lib/search";
 import { useSessionSearch } from "@/lib/sessions";
 import { taskName } from "@/lib/task-name";
 import { basename, relative, shortId } from "@/lib/format";
+import { type Origin, originOf } from "@/lib/origin";
 import type { Project } from "@/api";
+import type { TFunction } from "i18next";
+import type { SearchHit } from "@/bindings/core";
+import { OriginSelect } from "./OriginSelect";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 
 const KNOWN_KINDS = ["task", "user_message", "message", "result", "error", "tool_call"];
 
-export function SearchView({ q }: { q: string }) {
+/** De quem é o trecho: a mensagem que não é do usuário diz quem pediu. */
+function hitSource(t: TFunction, hit: SearchHit): string {
+  if (hit.author) return hit.author;
+  const origin = originOf(hit.origin);
+  if (hit.kind === "user_message" && origin !== "user" && origin !== "unknown") return t(`origin.one.${origin}`);
+  return t(`search.kind.${KNOWN_KINDS.includes(hit.kind) ? hit.kind : "other"}`);
+}
+
+export function SearchView({ q, origin }: { q: string; origin?: Origin }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [text, setText] = useState(q);
@@ -35,16 +47,16 @@ export function SearchView({ q }: { q: string }) {
     if (text === q) return;
     const timer = setTimeout(() => {
       sent.current = text.trim() ? text : "";
-      void navigate({ to: "/search", search: text.trim() ? { q: text } : {}, replace: true });
+      void navigate({ to: "/search", search: { ...(text.trim() && { q: text }), origin }, replace: true });
     }, 250);
     return () => clearTimeout(timer);
-  }, [text, q, navigate]);
+  }, [text, q, origin, navigate]);
   const scope = useScope();
-  const search = useSearch(q, scope.param);
+  const search = useSearch(q, scope.param, origin);
   const results = search.data ?? [];
   const now = Date.now();
   const { data: projects = [] } = useProjects();
-  const sessionSearch = useSessionSearch(q, scope.param);
+  const sessionSearch = useSessionSearch(origin ? "" : q, scope.param);
   const sessionHits = (sessionSearch.data ?? []).filter(({ session }) => scope.includes(projectOf(session.cwd, projects)?.id));
 
   return (
@@ -62,6 +74,7 @@ export function SearchView({ q }: { q: string }) {
           className="min-w-0 flex-1 border-0 bg-transparent shadow-none"
         />
       </label>
+      <OriginSelect value={origin} className="self-start" onChange={(next) => void navigate({ to: "/search", search: { ...(text.trim() && { q: text }), origin: next }, replace: true })} />
       {!q.trim() && <p className="text-muted-fg text-sm">{t("search.hint")}</p>}
       {search.isLoading && <p role="status" className="text-muted-fg text-sm">{t("search.searching")}</p>}
       {search.isError && <p role="alert" className="text-failed text-sm">{t("search.error")}</p>}
@@ -89,7 +102,7 @@ export function SearchView({ q }: { q: string }) {
               {hits.map((hit) => (
                 <span key={hit.seq} className="text-muted-fg flex gap-2 text-xs">
                   <span className="bg-muted shrink-0 rounded-sm px-1.5 py-px">
-                    {hit.author ?? t(`search.kind.${KNOWN_KINDS.includes(hit.kind) ? hit.kind : "other"}`)}
+                    {hitSource(t, hit)}{hit.cited && ` · ${t("search.cited")}`}
                   </span>
                   <Snippet text={hit.snippet} />
                 </span>
@@ -98,7 +111,9 @@ export function SearchView({ q }: { q: string }) {
           </li>
         ))}
       </ul>
-      {q.trim() && projects.length > 0 && (
+      {/* As sessões locais não dizem na busca quem pediu. */}
+      {q.trim() && projects.length > 0 && origin && <p className="text-muted-fg text-xs">{t("search.sessions.noOrigin")}</p>}
+      {q.trim() && projects.length > 0 && !origin && (
         <section aria-labelledby="search-sessions" className="flex flex-col gap-2">
           <h2 id="search-sessions" className="text-base font-semibold">{t("search.sessions.title")}</h2>
           <p className="text-muted-fg text-xs">{t("search.sessions.hint")}</p>

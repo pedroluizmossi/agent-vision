@@ -95,7 +95,7 @@ pub fn ps_prompt(t: &Task, width: usize) -> String {
     }
     let labels: String = t.labels.iter().map(|l| format!(" #{l}")).collect();
     let room = width.saturating_sub(prefix.chars().count() + labels.chars().count()).max(12);
-    format!("{prefix}{}{labels}", one_line(&t.spec.prompt, room))
+    format!("{prefix}{}{labels}", one_line(&t.spec.shown_prompt(), room))
 }
 
 /// O que a tarefa espera antes de começar (`--after`, `--at`), ou `None` se começa já.
@@ -250,7 +250,10 @@ pub fn task_detail(t: &Task, model_name: Option<&str>, asks: &[String]) {
     if let Some(p) = t.parent_id {
         row("delegada por", short(p));
     }
-    outln!("\n{}\n{}", "prompt:".dimmed(), strip(&t.spec.prompt));
+    outln!("\n{}\n{}", "prompt:".dimmed(), strip(&t.spec.shown_prompt()));
+    for line in av_core::model::attached(&t.spec.parts) {
+        outln!("{}", strip(&format!("- {line}")).dimmed());
+    }
     if let Some(s) = &t.summary {
         outln!("\n{}\n{}", "resultado:".dimmed(), strip(&av_core::panels::to_text(s)));
     }
@@ -306,7 +309,7 @@ fn tree_node(out: &mut String, tasks: &[Task], task: &Task, prefix: &str, last: 
     out.push_str(&format!(
         "{prefix}{connector}{id}  {status}  {}{role}  {cost}  {}\n",
         task.spec.agent.label(),
-        one_line(&task.spec.prompt, 60)
+        one_line(&task.spec.shown_prompt(), 60)
     ));
     let children: Vec<&Task> = tasks.iter().filter(|t| t.parent_id == Some(task.id)).collect();
     let n = children.len();
@@ -379,7 +382,7 @@ pub fn search_text(results: &[av_core::SearchResult], color: bool) -> String {
     let mut out = String::new();
     for result in results {
         let task = &result.task;
-        let prompt: String = strip(task.spec.prompt.lines().next().unwrap_or("")).chars().take(70).collect();
+        let prompt: String = strip(task.spec.shown_prompt().lines().next().unwrap_or("")).chars().take(70).collect();
         let _ = writeln!(out, "{}  {:<21}  {:<11}  {prompt}", short(task.id), status_text(task.status), task.spec.agent.label());
         for hit in &result.hits {
             // As marcas do achado são controles, que o `strip` tira junto com o que veio da CLI: trocadas antes por

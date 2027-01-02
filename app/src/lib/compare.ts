@@ -1,4 +1,5 @@
 import type { FileDiff, Task } from "@/api";
+import { sameParts } from "@/lib/message";
 
 /** Tarefas que valem comparar com `task`: reenvios ligados a ela e as do mesmo prompt. */
 export function compareCandidates(task: Task, tasks: Task[]): Task[] {
@@ -7,7 +8,7 @@ export function compareCandidates(task: Task, tasks: Task[]): Task[] {
     (other) =>
       other.id !== task.id &&
       !other.parent_id &&
-      (other.retry_of === task.id || task.retry_of === other.id || other.prompt.trim().toLowerCase() === prompt),
+      (other.retry_of === task.id || task.retry_of === other.id || (other.prompt.trim().toLowerCase() === prompt && sameParts(other.parts, task.parts))),
   );
 }
 

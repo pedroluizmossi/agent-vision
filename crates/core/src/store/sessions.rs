@@ -28,6 +28,24 @@ impl Store {
         self.conn().execute("UPDATE session_files SET mtime = ?2 WHERE id = ?1", params![id, mtime]).unwrap();
     }
 
+    /// O título de uma sessão cujo arquivo não mudou: a leitura dele pode ter mudado de versão.
+    pub(crate) fn keep_session_title(&self, agent: AgentKind, id: &str, title: Option<&str>) -> anyhow::Result<()> {
+        let args = params![agent.as_str(), id, title];
+        let changed = "agent = ?1 AND id = ?2 AND title IS NOT ?3";
+        if self.read().prepare_cached(&format!("SELECT EXISTS (SELECT 1 FROM session_files WHERE {changed})"))?.query_row(args, |r| r.get(0))? {
+            self.conn().execute(&format!("UPDATE session_files SET title = ?3 WHERE {changed}"), args)?;
+        }
+        Ok(())
+    }
+
+    /// O texto escrito e a origem de cada mensagem de uma tarefa, na ordem.
+    pub(crate) fn asked_in(&self, task: &str) -> anyhow::Result<Vec<(String, Option<crate::model::MessageOrigin>)>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare("SELECT json_extract(data,'$.text'), json_extract(data,'$.origin') FROM events WHERE task_id = ?1 AND json_extract(data,'$.type') = 'user_message' ORDER BY seq")?;
+        let rows = stmt.query_map([task], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?;
+        rows.map(|row| { let (text, origin) = row?; Ok((text, origin.and_then(|name| serde_json::from_value(name.into()).ok()))) }).collect()
+    }
+
     pub fn session_file(&self, agent: AgentKind, id: &str) -> anyhow::Result<Option<SessionFile>> {
         let conn = self.read();
         let row = conn

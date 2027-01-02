@@ -185,7 +185,7 @@ mod tests {
 
     fn plugin(scopes: &[&str]) -> Caller {
         Caller::Plugin {
-            id: "fluxo".into(),
+            id: "fluxo".into(), name: "Plugin de teste".into(),
             scopes: scopes.iter().map(|s| s.to_string()).collect(),
             max_autonomy: Autonomy::Full,
         }

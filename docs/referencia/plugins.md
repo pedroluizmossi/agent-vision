@@ -490,6 +490,19 @@ Nas rotas que criam ou continuam uma tarefa (`POST /api/tasks`, `/api/tasks/{id}
   escopo (cancelar, apagar, anotar), não só sobre as que criou. O que o limita é o escopo aprovado e o
   teto acima nas rotas que fazem um agent rodar.
 
+#### Mandar dados separados do texto
+
+Em `POST /api/tasks` e `/api/tasks/{id}/messages`, mande em `parts` o que acompanha o pedido, em vez de colar no texto:
+
+```json
+{"text": "Investigue este erro", "parts": [{"type": "plugin", "title": "TypeError em login.ts",
+  "text": "at entrar (login.ts:42)…", "url": "https://erros.exemplo.com/7", "fields": [{"label": "Vezes", "value": "31"}]}]}
+```
+
+A conversa mostra um cartão com o título, o endereço e os campos, e o agent recebe tudo como dado, não como instrução. O daemon grava o id e
+o nome do seu manifesto, mesmo que você mande outros. Um plugin só manda partes `plugin`, até 5 por mensagem (`403` com outro tipo); os
+limites estão em [Partes da mensagem](websocket.md#partes-da-mensagem).
+
 ## Ferramentas
 
 No SDK TypeScript, o quarto argumento de `callTool` recebe o contexto da chamada; nos SDKs Rust e Python, implemente `call_tool_in` (o `call_tool` sem contexto continua valendo). Para tarefas, inclui `autonomy`, `task_id` e `project_id`. Nos três SDKs, o `project` dos pedidos `work_items/*` traz em `config` a configuração efetiva do projeto. Confira as permissões em cada chamada, mesmo se a ferramenta estiver no catálogo.

@@ -179,7 +179,8 @@ impl Scope {
 
 /// O nome de uma tarefa ou de um chat para quem a acompanha.
 pub fn title(task: &Task) -> String {
-    let text = task.title.as_deref().or_else(|| task.spec.prompt.lines().find(|l| !l.trim().is_empty())).unwrap_or_default();
+    let prompt = task.spec.shown_prompt();
+    let text = task.title.as_deref().or_else(|| prompt.lines().find(|l| !l.trim().is_empty())).unwrap_or_default();
     assistant::clip(text.trim(), MAX_TITLE)
 }
 

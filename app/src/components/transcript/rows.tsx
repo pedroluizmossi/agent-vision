@@ -3,14 +3,14 @@
 import { Fragment, useMemo, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { BellIcon, BellRingIcon, CheckIcon, MessageCircleOffIcon, RotateCwIcon, ChevronRightIcon, ClockIcon, MessageSquareIcon, InboxIcon, InfoIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon, XIcon } from "lucide-react";
+import { BellIcon, BellRingIcon, CheckIcon, MessageCircleOffIcon, RotateCwIcon, ChevronRightIcon, ClockIcon, MessageSquareIcon, InboxIcon, InfoIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon, XIcon, type LucideIcon } from "lucide-react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { AGENT_LABEL, type DeliveryItem, type DeliveryNote, type Task, type TaskStatus, type TurnNote, type WatchItem } from "@/api";
 import { OpenBeside } from "@/components/SubtaskPanel";
 import { conversationRoute } from "@/lib/chats";
 import { cx } from "@/lib/cx";
 import { useProjects, useTask } from "@/lib/daemon";
-import type { DaemonNote } from "@/lib/daemon-notes";
+import type { NoticeKind } from "@/bindings/core";
 import { shortId, timeOfDay } from "@/lib/format";
 import { openExternal } from "@/lib/links";
 import { type Outcome, outcomeOf } from "@/lib/outcome";
@@ -116,12 +116,12 @@ export function DeliveryRow({ items, notes = [], taskLabel, taskFace }: {
   );
 }
 
-const OUTCOME_ICON = { approved: CheckIcon, approvedFailed: TriangleAlertIcon, denied: XIcon, expired: ClockIcon, ignored: MessageCircleOffIcon, resumed: RotateCwIcon, notice: InfoIcon };
+const OUTCOME_ICON: Record<NoticeKind, LucideIcon> = { approved: CheckIcon, approved_failed: TriangleAlertIcon, denied: XIcon, expired: ClockIcon, ignored: MessageCircleOffIcon, resumed: RotateCwIcon, task: TerminalIcon, notice: InfoIcon };
 
 const isStatus = (status: string | null | undefined): status is TaskStatus => !!status && Object.hasOwn(STATUS_TEXT, status);
 
 /** O fim de um pedido do assistente: o que o clique decidiu, numa linha, com a tarefa que ele abriu ou mudou a um clique. */
-export function OutcomeRow({ note, subject, text }: { note: Exclude<DaemonNote, "answer">; subject: string; text: string }) {
+export function OutcomeRow({ note, subject, text }: { note: NoticeKind; subject: string; text: string }) {
   const { t } = useTranslation();
   const Icon = OUTCOME_ICON[note];
   const outcome = useMemo(() => outcomeOf(text), [text]);
@@ -132,7 +132,7 @@ export function OutcomeRow({ note, subject, text }: { note: Exclude<DaemonNote, 
       <div className="flex items-center">
         <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-3 py-2 text-start text-xs">
           <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
-          <Icon aria-hidden className={cx("size-3.5 shrink-0", note === "approved" && "text-completed", note === "approvedFailed" && "text-failed")} />
+          <Icon aria-hidden className={cx("size-3.5 shrink-0", note === "approved" && "text-completed", note === "approved_failed" && "text-failed")} />
           <span className="min-w-0 truncate"><span className="font-medium">{t(`conversationNav.note.${note}`)}</span> · {subject}</span>
         </CollapsibleTrigger>
         {task && (
@@ -142,9 +142,9 @@ export function OutcomeRow({ note, subject, text }: { note: Exclude<DaemonNote, 
         )}
       </div>
       <CollapsiblePanel>
-        {note === "resumed" || note === "notice"
+        {note === "resumed" || note === "notice" || note === "task"
           ? <p className="border-line text-muted-fg border-t px-3 py-2 text-xs wrap-anywhere whitespace-pre-wrap">{text}</p>
-          : <OutcomeDetail outcome={outcome} subject={subject} task={task} failed={note === "approvedFailed"} />}
+          : <OutcomeDetail outcome={outcome} subject={subject} task={task} failed={note === "approved_failed"} />}
       </CollapsiblePanel>
     </Collapsible>
   );

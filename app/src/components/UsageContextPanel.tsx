@@ -1,4 +1,5 @@
 // O bloco Contexto da tela Uso: as tarefas cujo contexto mais cresce no período e, na escolhida, os turnos dela.
+import type { Origin } from "@/lib/origin";
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
@@ -21,14 +22,14 @@ const NEAR = 300;
 /** As colunas dos números, iguais no cabeçalho e nas linhas. */
 const COLUMNS = "@3xl:grid @3xl:grid-cols-[minmax(0,1fr)_3.5rem_5rem_6.5rem_9rem_6.5rem] @3xl:gap-x-3";
 
-export function UsageContextPanel({ days, project }: { days: number; project: string | undefined }) {
+export function UsageContextPanel({ days, project, origin }: { days: number; project: string | undefined; /** Só os turnos que esta origem pediu. */ origin?: Origin }) {
   const { t } = useTranslation();
   const [ref, seen] = useOnScreen<HTMLElement>(NEAR);
   // Depois de pedida, a lista fica: rolar para longe e voltar não a busca de novo.
   const [wanted, setWanted] = useState(false);
   if (seen && !wanted) setWanted(true);
   const { from } = usageHistoryRange("tasks", days)();
-  const query = useContextTasks(from, project, SHOWN, wanted);
+  const query = useContextTasks(from, project, SHOWN, wanted, origin);
   const [open, setOpen] = useState<string | null>(null);
   const tasks = query.data?.tasks ?? [];
   return (
@@ -51,7 +52,7 @@ export function UsageContextPanel({ days, project }: { days: number; project: st
           </div>
           <ol aria-label={t("usage.context.title")} className="divide-line @3xl:border-line divide-y @3xl:border-t">
             {tasks.map((task) => (
-              <TaskRow key={task.task_id} task={task} from={from} open={open === task.task_id}
+              <TaskRow key={task.task_id} task={task} from={from} origin={origin} open={open === task.task_id}
                 onToggle={() => setOpen((old) => (old === task.task_id ? null : task.task_id))} />
             ))}
           </ol>
@@ -63,7 +64,7 @@ export function UsageContextPanel({ days, project }: { days: number; project: st
   );
 }
 
-function TaskRow({ task, from, open, onToggle }: { task: ContextTask; from: string; open: boolean; onToggle: () => void }) {
+function TaskRow({ task, from, origin, open, onToggle }: { task: ContextTask; from: string; origin?: Origin; open: boolean; onToggle: () => void }) {
   const { t } = useTranslation();
   const detail = useId();
   const title = task.title?.split("\n", 1)[0] || shortId(task.task_id);
@@ -111,7 +112,7 @@ function TaskRow({ task, from, open, onToggle }: { task: ContextTask; from: stri
           <Figure label={t("usage.context.compactions")}>{count(task.compactions)}</Figure>
         </dl>
       </div>
-      {open && <div id={detail} className="border-line border-t px-3 py-3"><UsageContextDetail task={task} title={title} from={from} /></div>}
+      {open && <div id={detail} className="border-line border-t px-3 py-3"><UsageContextDetail task={task} title={title} from={from} origin={origin} /></div>}
     </li>
   );
 }

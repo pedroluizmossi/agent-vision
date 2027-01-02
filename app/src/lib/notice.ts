@@ -11,7 +11,7 @@ import { conversationRoute } from "@/lib/chats";
 import { keys } from "@/lib/daemon/cache";
 import { projectOf } from "@/lib/projects";
 import { hideSecrets } from "@/lib/secrets";
-import { taskName } from "@/lib/task-name";
+import { taskName, taskRequest } from "@/lib/task-name";
 import { plainText } from "@/lib/work-item-list";
 
 /** A tela de um aviso. Só dado: no app desktop ela vai com a notificação do sistema e volta com o clique. */
@@ -119,7 +119,7 @@ export function endingText(task: Task): string {
   if (task.status === "failed" && task.failure) {
     return `${i18next.t(`failure.${task.failure}.title`)} ${i18next.t(`failure.${task.failure}.hint`)}`;
   }
-  return noticeSnippet(task.summary ?? "") || noticeSnippet(task.prompt);
+  return noticeSnippet(task.summary ?? "") || noticeSnippet(taskRequest(task));
 }
 
 /** A pergunta que o aviso mostra: a mais nova das avisadas que ainda espera, ou a que o usuário já está respondendo (`answering`). */

@@ -161,7 +161,7 @@ impl Manager {
             // A subtarefa trabalha no mesmo item que o pai.
             source: parent.spec.source.clone(),
             related: Vec::new(),
-            // `submit_inner` copia do preset a função, as instruções e os limites.
+            // `submit_inner_with` copia do preset a função, as instruções e os limites.
             preset_id: preset.map(|p| p.id),
             instructions: None,
             delegates_to: None,
@@ -182,6 +182,7 @@ impl Manager {
             skills: None,
             account: None,
             chosen_by: None,
+            parts: Vec::new(),
         };
         // Uma tarefa planejada: a subtarefa responde por ela (`bind_work_execution` confere a coordenação).
         let submit = |isolated| self.submit_inner_with(spec(isolated), previous, Some(&parent), None,

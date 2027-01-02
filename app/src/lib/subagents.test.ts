@@ -39,8 +39,8 @@ test("extrai subagentes da CLI com estado, tipo e contagem de ferramentas filhas
 const call = (id: string, name: string, input: unknown): UIMessage["parts"][number] => ({ type: "tool-call", id, name, arguments: "{}", input, state: "input-complete" });
 const done = (toolCallId: string, content: string): UIMessage["parts"][number] => ({ type: "tool-result", toolCallId, content, state: "complete" });
 const report = (from: string): UIMessage => ({
-  id: "u1", role: "user", parts: [{ type: "text", content: `<agent-message from="${from}" kind="report">\nPRONTO-1\n</agent-message>` }],
-});
+  id: "u1", role: "user", parts: [{ type: "text", content: "" }], metadata: { sent: [{ type: "agent_note", from, body: "PRONTO-1", report: true }] },
+} as UIMessage);
 
 test("no Codex, a resposta imediata do spawn_agent não é o fim: ele acaba com o relatório final", () => {
   const spawn = msg([call("c1", "spawn_agent", { task_name: "eco" }), done("c1", '{"task_name":"/root/eco"}')]);

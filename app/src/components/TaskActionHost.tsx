@@ -1,3 +1,4 @@
+import { portable } from "@/lib/message";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { handoffBlock, handoffOf, openHandoff } from "@/lib/handoff";
 import { useTranslation } from "react-i18next";
@@ -20,9 +21,8 @@ import { openExternal } from "@/lib/links";
 import { refreshTaskCommands } from "@/lib/command-results";
 import { followUpPrompt } from "@/lib/follow-up";
 import { useUserSettings } from "@/lib/settings-context";
-import { splitScreen } from "@/lib/screen-line";
 import { descendants } from "@/lib/task-tree";
-import { taskName } from "@/lib/task-name";
+import { taskName, taskRequest } from "@/lib/task-name";
 import { taskTitle } from "@/lib/task-actions";
 import { useOpenTerminal } from "@/lib/terminals";
 import { RenameForm } from "./ConversationActions";
@@ -135,7 +135,7 @@ export function TaskActionHost() {
   handleData("task.copyChat", doExport("copy-chat"), "export");
   handleData("task.copyLink", doExport("link"), "export");
   handleData("task.copyId", (task) => copyText(task.id));
-  handle("task.copyPrompt", (task) => copyText(splitScreen(task.prompt).text));
+  handle("task.copyPrompt", (task) => copyText(taskRequest(task)));
   handleData("task.openEditor", (task) => api.openTaskInEditor(task.id).then(
     (r) => void toast.success(t("editor.opened"), { description: r.opened }), error("editor.error")));
   handle("task.openTerminal", (task) => track(`terminal:${task.id}`, () => terminal.mutateAsync({
@@ -156,7 +156,7 @@ export function TaskActionHost() {
   handle("task.continue", (task) => track(`continue:${task.id}`, async () => {
     // Sem worktree aberta não há diff para listar; a revisão falhar não impede continuar.
     const files = task.worktree?.state === "active" ? await api.taskReview(task.id).then((r) => r.files, () => []) : [];
-    runAction("tasks.delegate", { kind: "prefill", prompt: followUpPrompt(task, files, t), cwd: task.cwd });
+    runAction("tasks.delegate", { kind: "prefill", prompt: followUpPrompt(task, files, t), parts: portable(task.parts), cwd: task.cwd });
   }), "continue");
   handle("task.resume", (task) => track(`resume:${task.id}`, () => api.sendMessage(task.id, t("resume.message")))
     .then(() => {

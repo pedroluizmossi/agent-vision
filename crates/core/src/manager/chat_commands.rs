@@ -305,7 +305,7 @@ impl Manager {
     fn said_lately(&self, task: &Task) -> Result<String> {
         let events = self.inner.store.tail_messages(task.id, MAX_MESSAGES)?;
         Ok(conversation(events.into_iter().filter_map(|event| match event.kind {
-            EventKind::UserMessage { text, author, .. } => Some((author.map_or_else(|| "Usuário".into(), |a| a.label()), text)),
+            EventKind::UserMessage { text, parts, author, .. } => Some((author.map_or_else(|| "Usuário".into(), |a| a.label()), crate::model::compose(&text, &parts))),
             EventKind::Message { text } => Some((task.spec.agent.label().to_owned(), text)),
             _ => None,
         }).collect::<Vec<_>>().into_iter()))

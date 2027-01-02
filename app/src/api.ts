@@ -214,6 +214,7 @@ import type {
   WorktreeTriage,
 } from "@/bindings/core";
 import type { BenchmarkCache, ModelBenchmark } from "@/bindings/core";
+import type { Origin } from "@/lib/origin";
 import type { Collection, Featured, InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePage, PackagePlan, PackageRef, PageChange, PageCover, PageImage, PageShot, PlannedItem, StorePackage, StoreView } from "@/bindings/core";
 export type { Collection, Featured, InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePage, PackagePlan, PackageRef, PageChange, PageCover, PageImage, PageShot, PlannedItem, StorePackage, StoreView };
 export type { ContextBreak, ContextGroup, ContextHistory, ContextPart, ContextTask, ContextTurn };
@@ -225,8 +226,8 @@ export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandD
 import type { PendingApproval, Preference, ProjectOrigin, PullReport } from "@/bindings/core";
 import type { CodeDependent, CodeOverview, LibUse, ProjectCode } from "@/bindings/core";
 export type { CodeDependent, CodeOverview, LibUse, ProjectCode };
-import type { Feature, McpServer, McpState, RewindPreview } from "@/bindings/core";
-export type { Feature, McpServer, McpState, RewindPreview };
+import type { ContextRef, Feature, McpServer, McpState, MessagePart, MessageReference, RewindPreview, RewoundMessage } from "@/bindings/core";
+export type { ContextRef, Feature, McpServer, McpState, RewindPreview };
 export type { ItemColor, ItemIcon, ItemTexts } from "@/bindings/core";
 export type { PendingApproval, Preference, ProjectOrigin, PullReport };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
@@ -606,6 +607,8 @@ export type PermissionAnswer =
 
 /** O que acompanha uma mensagem (`POST /tasks/{id}/messages`). */
 export interface MessageOptions {
+  /** O que vai com o texto: referências, tela, comandos... */
+  parts?: MessagePart[];
   /** Nomes devolvidos por `uploadAttachment`. */
   attachments?: string[];
   /** Nova autonomia, do turno em diante (só no envio imediato). */
@@ -620,7 +623,7 @@ export interface MessageOptions {
   panel?: { id: string; values: unknown };
   /** Na fila, entra no turno em andamento assim que o agent puder ler (ADR 0073). */
   enter_turn?: boolean;
-  /** Repete a mensagem que tem este `seq`: o daemon mantém quem a escreveu (ADR 0114). */
+  /** Repete a mensagem que tem este `seq`: texto, partes e quem a escreveu saem do log (ADR 0114). */
   resend?: number;
 }
 
@@ -642,6 +645,8 @@ export interface TaskFilter {
   since?: string;
   /** Só tarefas com esta etiqueta. */
   label?: string;
+  /** Quem pediu (`unknown`: a tarefa não diz). */
+  origin?: Origin;
   /** Chats do painel: `true` só eles, `"all"` junto com as tarefas. Ausente: ficam de fora. */
   chat?: boolean | "all";
   /** Com `chat: true`, só os chats desta origem (`panel`: as conversas do usuário). */
@@ -1303,6 +1308,7 @@ export interface CommandReport {
 /** A mensagem que continua uma sessão local (`POST /sessions/{agent}/{id}/continue`). */
 export interface ContinueSessionInput {
   prompt: string;
+  parts?: MessagePart[];
   autonomy: Autonomy;
   chat?: boolean;
   /** Outra CLI: ela recebe o histórico da sessão como contexto. */
@@ -1521,14 +1527,18 @@ export interface UsageHistoryScope {
   source: "tasks" | "sessions" | "all";
   from: string;
   to: string;
+  /** Só o que foi pedido por esta origem. */
+  origin?: Origin;
 }
 
-export type UsageHistorySummary = Pick<UsageHistory, "deliveries" | "coverage" | "work">;
+const historyParams = ({ source, from, to, origin }: UsageHistoryScope, rest: Record<string, string> = {}) =>
+  new URLSearchParams({ source, from, to, ...(origin && { origin }), ...rest });
+
+export type UsageHistorySummary = Pick<UsageHistory, "deliveries" | "coverage" | "work" | "by_origin">;
 export type UsageAttemptsPage = Pick<UsageHistory, "attempts" | "more_attempts">;
 
 async function exportUsageHistory(scope: UsageHistoryScope): Promise<string> {
-  const { source, from, to } = scope;
-  const response = await send(`${base()}/stats/usage/export?${new URLSearchParams({ source, from, to })}`, {
+  const response = await send(`${base()}/stats/usage/export?${historyParams(scope)}`, {
     headers: await authHeaders(),
   });
   if (!response.ok) throw apiError(await response.text().catch(() => ""), response.status);
@@ -1680,9 +1690,6 @@ export interface ListedWorkItem extends WorkItem {
   plan_kind?: PlannedWorkKind;
 }
 
-export type ContextRef = { kind: "project_file"; projectId: string; path: string } | { kind: "git" } | { kind: "task"; id: string }
-  | { kind: "work_item"; provider: IntegrationProvider; id: string } | { kind: "pull"; number: number } | { kind: "plugin_item"; provider: IntegrationProvider; id: string };
-
 /** Um pull request do repositório do projeto (`GET /projects/{id}/pulls`). */
 export interface ProjectPull { number: number; title: string | null; branch: string }
 
@@ -1816,27 +1823,25 @@ export const api = {
     return request<TaskCounts>(`/tasks/counts${params ? `?${params}` : ""}`);
   },
   /** Uso dos últimos `days` dias, agrupado no fuso do navegador, com os ids para não repetir tarefas ao somar (`usageCounter`). */
-  usage: (days: number, source: UsageSource = "tasks") =>
+  usage: (days: number, source: UsageSource = "tasks", origin?: Origin) =>
     request<UsageRow[]>(
-      `/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}&subjects=true${source === "tasks" ? "" : `&source=${source}`}`,
+      `/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}&subjects=true${source === "tasks" ? "" : `&source=${source}`}${origin ? `&origin=${origin}` : ""}`,
     ),
   /**
    * O contexto por turno: as tarefas que mais crescem desde `from` e, com `task`, a série dela. `parts: "last"` traz só a composição do
    * último turno; sem ele, a de todos.
    */
-  contextHistory: ({ from, project, task, limit, parts }: { from?: string; project?: string; task?: string; limit?: number; parts?: "last" }) =>
+  contextHistory: ({ from, project, task, limit, parts, origin }: { origin?: Origin; from?: string; project?: string; task?: string; limit?: number; parts?: "last" }) =>
     request<ContextHistory>(`/stats/context?${new URLSearchParams({
-      ...(from ? { from } : {}), ...(project ? { project } : {}), ...(task ? { task } : {}), ...(limit ? { limit: String(limit) } : {}), ...(parts ? { parts } : {}),
+      ...(from ? { from } : {}), ...(project ? { project } : {}), ...(task ? { task } : {}), ...(limit ? { limit: String(limit) } : {}), ...(parts ? { parts } : {}), ...(origin && { origin }),
     })}`),
   exportUsageHistory,
-  usageHistorySummary: ({ source, from, to }: UsageHistoryScope) =>
-    request<UsageHistorySummary>(`/stats/usage/history?${new URLSearchParams({ source, from, to, limit: "1" })}`),
+  usageHistorySummary: (scope: UsageHistoryScope) =>
+    request<UsageHistorySummary>(`/stats/usage/history?${historyParams(scope, { limit: "1" })}`),
   /** Uma página das tentativas do histórico, da mais nova para a mais antiga. */
-  usageAttempts: ({ source, from, to }: UsageHistoryScope, offset: number, limit: number) =>
-    request<UsageAttemptsPage>(`/stats/usage/history?${new URLSearchParams({
-      source, from, to, offset: String(offset), limit: String(limit),
-    })}`),
-  purgeUsageHistory: (scope: UsageHistoryScope) =>
+  usageAttempts: (scope: UsageHistoryScope, offset: number, limit: number) =>
+    request<UsageAttemptsPage>(`/stats/usage/history?${historyParams(scope, { offset: String(offset), limit: String(limit) })}`),
+  purgeUsageHistory: (scope: Omit<UsageHistoryScope, "origin">) =>
     request<UsagePurged>("/stats/usage/purge", {
       method: "POST", body: JSON.stringify({ ...scope, confirm: true }),
     }),
@@ -1845,8 +1850,8 @@ export const api = {
     request<Job>("/stats/usage/recalculate", {
       method: "POST", body: JSON.stringify({ confirm: true }),
     }),
-  search: (q: string, limit = 50, signal?: AbortSignal, project?: string) =>
-    request<SearchResult[]>(`/search?${new URLSearchParams({ q, limit: String(limit), ...(project ? { project } : {}) })}`, { signal }),
+  search: (q: string, limit = 50, signal?: AbortSignal, project?: string, origin?: Origin) =>
+    request<SearchResult[]>(`/search?${new URLSearchParams({ q, limit: String(limit), ...(project && { project }), ...(origin && { origin }) })}`, { signal }),
   /** Apaga (ou, com `dryRun`, conta) tarefas encerradas há mais de `days` dias. */
   prune: (days: number, includeReview: boolean, dryRun: boolean) =>
     request<PruneReport>("/tasks/prune", {
@@ -2217,11 +2222,11 @@ export const api = {
   askAside: (id: string, text: string) =>
     request<{ answer: string }>(`/tasks/${id}/aside`, { method: "POST", body: JSON.stringify({ text }) }).then((r) => r.answer),
   rewindPreview: (id: string, seq: number) => request<RewindPreview>(`/tasks/${id}/rewind/${seq}`),
-  /** Tira da conversa a mensagem `seq` e o que veio depois; devolve o texto dela. */
+  /** Tira da conversa a mensagem `seq` e o que veio depois; devolve o que ela dizia. */
   rewindTask: (id: string, seq: number, files: boolean) =>
-    request<{ text: string }>(`/tasks/${id}/rewind/${seq}`, { method: "POST", body: JSON.stringify({ files }) }).then((r) => r.text),
+    request<RewoundMessage>(`/tasks/${id}/rewind/${seq}`, { method: "POST", body: JSON.stringify({ files }) }),
   /** Uma tarefa nova com uma cópia da conversa, aberta com `text`. */
-  forkTask: (id: string, text: string) => request<Task>(`/tasks/${id}/fork`, { method: "POST", body: JSON.stringify({ text }) }),
+  forkTask: (id: string, text: string, parts?: MessagePart[]) => request<Task>(`/tasks/${id}/fork`, { method: "POST", body: JSON.stringify({ text, ...(parts?.length && { parts }) }) }),
   uploadAttachment,
   uploadPendingAttachment,
   attachmentBlob,
@@ -2268,10 +2273,11 @@ export const api = {
   /** O que um plugin com `context_items` oferece ao `@`. */
   contextItems: (projectId: string, provider: IntegrationProvider, q: string) =>
     request<{ items: PluginContextItem[] }>(`/projects/${projectId}/context-items?${new URLSearchParams({ provider, q })}`).then((reply) => reply.items),
-  resolveContext: (projectId: string, refs: ContextRef[], taskId?: string) =>
-    request<{ items: { text: string }[] }>(`/projects/${projectId}/context`, {
+  /** Lê agora o que o usuário citou com `@`, pronto para ir na mensagem. `lang`: o idioma em que o agent lê a introdução. */
+  resolveContext: (projectId: string, refs: ContextRef[], { taskId, lang }: { taskId?: string; lang?: string } = {}) =>
+    request<{ items: MessageReference[] }>(`/projects/${projectId}/context`, {
       method: "POST",
-      body: JSON.stringify({ refs, task_id: taskId }),
+      body: JSON.stringify({ refs, task_id: taskId, lang }),
     }),
   projectFileIndex: (id: string) => request<{ files: string[]; truncated: boolean }>(`/projects/${id}/file-index`),
   projectFile: (id: string, path: string) =>
@@ -2475,8 +2481,8 @@ export const api = {
   editPlanProposal: (taskId: string, actionId: string, itemId: string, edit: PlanProposalEdit) =>
     request<AssistantAction>(`/tasks/${taskId}/assistant/actions/${actionId}/plan/${itemId}`, { method: "PUT", body: JSON.stringify(edit) }),
   /** Chama o assistente de dentro da conversa (`@assistente`): ele nasce como subtarefa dela e age só no projeto dela. */
-  askAssistant: (taskId: string, prompt: string) =>
-    request<Task>(`/tasks/${taskId}/assistant/ask`, { method: "POST", body: JSON.stringify({ prompt }) }),
+  askAssistant: (taskId: string, prompt: string, parts: MessagePart[] = []) =>
+    request<Task>(`/tasks/${taskId}/assistant/ask`, { method: "POST", body: JSON.stringify({ prompt, ...(parts.length && { parts }) }) }),
   /** O nível só desta conversa; `null` devolve ao padrão. */
   setAssistantConversationLevel: (taskId: string, level: AssistantLevel | null) =>
     request<Task>(`/tasks/${taskId}/assistant/level`, { method: "PUT", body: JSON.stringify({ level }) }),
@@ -2560,11 +2566,11 @@ export const api = {
   workflowTemplates: (language: "pt" | "en") => request<WorkflowTemplate[]>(`/workflow-templates?language=${language}`),
   /** Pergunta aos plugins ligados: sobe os que estão parados. */
   workflowTools: () => request<WorkflowTools>("/workflow-tools"),
-  /** `attachments`: arquivos do pedido, guardados antes por `uploadPendingAttachment`. */
-  runWorkflow: (name: string, project: string, inputs: Record<string, string>, attachments: string[] = []) =>
+  /** `attachments`: arquivos do pedido, guardados antes por `uploadPendingAttachment`. `parts`: o que vai com o pedido, na única entrada de texto obrigatória. */
+  runWorkflow: (name: string, project: string, inputs: Record<string, string>, attachments: string[] = [], parts: MessagePart[] = []) =>
     request<WorkflowRun>(`/workflows/${encodeURIComponent(name)}/run`, {
       method: "POST",
-      body: JSON.stringify({ project, inputs, ...(attachments.length ? { attachments } : {}) }),
+      body: JSON.stringify({ project, inputs, ...(attachments.length ? { attachments } : {}), ...(parts.length && { parts }) }),
     }),
   workflowRuns: (query: WorkflowRunQuery = {}) => {
     const params = new URLSearchParams(Object.entries(query).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])));

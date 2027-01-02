@@ -400,18 +400,24 @@ async fn chamado_de_outra_conversa_o_assistente_so_muda_o_projeto_dela() {
 
     // Fora de um projeto, ou de dentro de uma conversa do assistente, não há o que chamar.
     let loose = settled(&mgr, mgr.submit(spec(&folder(), "sem projeto")).unwrap().id).await;
-    assert!(mgr.assistant_ask(loose.id, "x").unwrap_err().to_string().contains("projeto cadastrado"));
+    assert!(mgr.assistant_ask(loose.id, "x", Vec::new()).unwrap_err().to_string().contains("projeto cadastrado"));
     let root = conversation(&mgr, None).await;
-    assert!(mgr.assistant_ask(root.id, "x").unwrap_err().to_string().contains("já é uma conversa do assistente"));
-    assert!(mgr.assistant_ask(chat.id, "  ").is_err());
+    assert!(mgr.assistant_ask(root.id, "x", Vec::new()).unwrap_err().to_string().contains("já é uma conversa do assistente"));
+    assert!(mgr.assistant_ask(chat.id, "  ", Vec::new()).is_err());
 
     // A conversa do assistente nasce como subtarefa de quem chamou, com a autonomia de quem chamou
     // e com o projeto no alcance.
-    let asked = mgr.assistant_ask(chat.id, "Delegue a correção do login").unwrap();
+    let asked = mgr.assistant_ask(chat.id, "Delegue a correção do login", Vec::new()).unwrap();
     assert_eq!((asked.parent_id, asked.spec.autonomy, asked.spec.cwd.as_str()), (Some(chat.id), Autonomy::Full, app.path.as_str()));
     assert!(asked.spec.chat && asked.title.as_deref() == Some("Assistente: Delegue a correção do login"), "{:?}", asked.title);
     assert!(Manager::uses_assistant_tools(&asked));
     let helper = settled(&mgr, asked.id).await;
+    // Uma referência sem texto escrito já é um pedido, e dá o título.
+    let parts = serde_json::from_value(json!([{ "type": "reference", "kind": "item", "label": "#7 Login", "text": "o item" }])).unwrap();
+    let cited = mgr.assistant_ask(chat.id, "", parts).unwrap();
+    assert_eq!((cited.spec.parts.len(), cited.spec.prompt.as_str()), (1, ""));
+    assert!(cited.title.as_deref().unwrap().starts_with("Assistente: #7 Login"), "{:?}", cited.title);
+    settled(&mgr, cited.id).await;
     // A mãe recebe o resultado como entrega (um turno a mais) e não ganha as ferramentas.
     let parent = settled(&mgr, chat.id).await;
     assert!(parent.turns >= 2 && !Manager::uses_assistant_tools(&parent), "{}", parent.turns);
@@ -579,7 +585,7 @@ async fn a_conversa_do_assistente_roda_com_a_autonomia_do_nivel() {
     // O `@assistente` não passa da autonomia da conversa que o chamou.
     let app = mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
     let caller = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": app.path, "autonomy": "full", "chat": true })).unwrap()).unwrap().id).await;
-    let scoped = settled(&mgr, mgr.assistant_ask(caller.id, "veja as tarefas").unwrap().id).await;
+    let scoped = settled(&mgr, mgr.assistant_ask(caller.id, "veja as tarefas", Vec::new()).unwrap().id).await;
     assert_eq!(scoped.spec.autonomy, Autonomy::Full);
 }
 
@@ -1254,7 +1260,7 @@ async fn o_servico_sobe_pelo_nivel_e_a_credencial_do_cofre_fica_com_o_usuario() 
     // Chamado de uma conversa do App, o serviço do Site pede o clique.
     let mother = mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": app.path, "autonomy": "full", "chat": true })).unwrap()).unwrap();
     settled(&mgr, mother.id).await;
-    let helper = mgr.assistant_ask(mother.id, "suba o site").unwrap();
+    let helper = mgr.assistant_ask(mother.id, "suba o site", Vec::new()).unwrap();
     settled(&mgr, helper.id).await;
     let reply = mgr.assistant_call(helper.id, "service_control", &json!({ "name": "Web", "project": "Site", "action": "start" })).await.unwrap();
     assert!(reply.contains("fora do projeto da conversa"), "{reply}");
@@ -1371,7 +1377,7 @@ async fn a_mencao_numa_conversa_so_leitura_nao_sobe_o_acesso_dela() {
     // A confirmação segura a execução: ela ainda não acabou quando é cancelada.
     mgr.create_workflow("mexer", "version: 3\nname: mexer\nsteps:\n  - {id: ok, type: confirm, message: \"Mexo?\"}\n  - {id: a, agent: claude, prompt: oi, permission: edit}\n").unwrap();
     let mother = settled(&mgr, mgr.submit(TaskSpec { cwd: app.path.clone(), ..spec(&folder(), "oi") }).unwrap().id).await;
-    let helper = settled(&mgr, mgr.assistant_ask(mother.id, "suba a API").unwrap().id).await;
+    let helper = settled(&mgr, mgr.assistant_ask(mother.id, "suba a API", Vec::new()).unwrap().id).await;
     assert_eq!(helper.spec.autonomy, Autonomy::ReadOnly);
     const ABOVE: &str = "mais acesso do que esta conversa tem";
 
@@ -1565,7 +1571,7 @@ async fn tarefa_na_worktree_de_outra_continua_do_projeto_para_o_assistente() {
     let inside = settled(&mgr, chat_in(&worktree, false)).await;
 
     // Chamado de dentro dela, o assistente sabe de que projeto é e acha a própria conversa que o chamou.
-    let helper = settled(&mgr, mgr.assistant_ask(inside.id, "veja esta conversa").unwrap().id).await;
+    let helper = settled(&mgr, mgr.assistant_ask(inside.id, "veja esta conversa", Vec::new()).unwrap().id).await;
     let detail = parsed(&mgr.assistant_call(helper.id, "conversation", &json!({ "id": inside.id })).await.unwrap());
     assert_eq!(detail["project"], json!(app.name), "{detail}");
     let listed = parsed(&mgr.assistant_call(helper.id, "conversations", &json!({ "type": "chat" })).await.unwrap());
@@ -1676,10 +1682,10 @@ echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
     assert_eq!((sent[0].to_name.as_deref(), sent[1].tag), (Some("Do usuário"), Some(MessageTag::Instruction)));
     assert_eq!(sides[1].iter().filter(|m| m.tag == Some(MessageTag::User)).count(), 1);
 
-    // Repetida pelo usuário depois de uma falha, ela continua de quem a escreveu; com outro texto, é dele.
+    // O log diz de quem ela é, para quem a repetir depois de uma falha.
     let seq = mgr.events(theirs.id, None).unwrap().into_iter().rev().find(|e| matches!(e.kind, EventKind::UserMessage { .. })).unwrap().seq;
-    assert!(mgr.author_of(theirs.id, seq, "Mescle o site").unwrap().is_some());
-    assert!(mgr.author_of(theirs.id, seq, "Outra coisa").unwrap().is_none());
+    let said = mgr.sent_message(theirs.id, seq).unwrap().unwrap();
+    assert!(said.text == "Mescle o site" && said.author.is_some() && said.origin == Some(av_core::MessageOrigin::Agent));
     let found = mgr.search("Mescle", 5, None).unwrap();
     assert!(found.iter().flat_map(|r| &r.hits).any(|h| h.kind == "user_message" && h.author.as_deref() == Some("Assistente")), "{found:?}");
     // O contexto que outro agent recebe também não a põe na boca do usuário.

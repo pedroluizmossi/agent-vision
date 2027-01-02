@@ -6,7 +6,7 @@ import { AppWindowIcon, FolderIcon, MessageSquareIcon } from "lucide-react";
 import { conversationRoute } from "@/lib/chats";
 import { useProjects, useTask } from "@/lib/daemon";
 import { screenAt } from "@/lib/screen-context";
-import type { ScreenLine } from "@/lib/screen-line";
+import type { PartOf } from "@/lib/message";
 import { validateRootSearch } from "@/router-search";
 
 const ICON = { task: MessageSquareIcon, project: FolderIcon, screen: AppWindowIcon };
@@ -14,7 +14,7 @@ const ROW = "text-muted-fg inline-flex max-w-[85%] min-w-0 items-center gap-1.5 
 const LINK = `${ROW} hover:text-fg no-underline hover:underline`;
 
 /** O que a mensagem citou pode não existir mais: aí fica só o nome, sem link. */
-export function ScreenLink({ screen }: { screen: ScreenLine }) {
+export function ScreenLink({ screen }: { screen: PartOf<"screen"> }) {
   const { t } = useTranslation();
   const task = useTask(screen.kind === "task" ? screen.target : "").data;
   const project = useProjects().data?.find((p) => screen.kind === "project" && p.id === screen.target);

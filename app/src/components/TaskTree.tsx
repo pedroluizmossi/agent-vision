@@ -10,7 +10,7 @@ import { useNow } from "@/hooks/use-now";
 import { duration, money } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { branchIds, buildTaskTree, countStatuses, type TaskTreeNode } from "@/lib/task-tree";
-import { taskName } from "@/lib/task-name";
+import { taskName, taskRequest } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
 import { StatusDot } from "./StatusBadge";
 import { TaskFace } from "./TaskFace";
@@ -84,10 +84,10 @@ function TaskTreeItem({ node, currentId }: { node: TaskTreeNode; currentId: stri
   ].filter(Boolean);
 
   return (
-    <TreeItem value={task.id} label={task.role || task.prompt}>
+    <TreeItem value={task.id} label={task.role || taskRequest(task)}>
       <TaskMenu task={task}><TreeItemLabel
         className="min-w-0 text-sm"
-        title={[t(`task.status.${task.status}`), ...details, task.prompt].join(" · ")}
+        title={[t(`task.status.${task.status}`), ...details, taskRequest(task)].join(" · ")}
         render={current ? undefined : <Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} />}
       >
         {branch && (

@@ -23,6 +23,7 @@ pub(crate) mod events;
 mod filter;
 mod history;
 mod lock;
+mod message_format;
 pub(crate) mod notes;
 pub(crate) mod plugin_usage;
 mod processes;
@@ -46,7 +47,7 @@ pub use filter::{StoreFilter, StoreSource};
 pub use search::{MARK_END, MARK_START, fts_query};
 pub(crate) use search::{Quoted, phrases};
 pub use sessions::{HotSessionFile, IndexedSession, SessionFile, SessionStatRow};
-pub use usage::{HistoryFilter, HistorySource, UsageAttribution, UsageHistory, UsageProject, UsagePurge, UsagePurged, UsageRecalculated};
+pub use usage::{HistoryFilter, HistorySource, UsageAttribution, UsageHistory, UsageOriginSpend, UsageProject, UsagePurge, UsagePurged, UsageRecalculated};
 pub use vault::{MAX_VAULT_EVENTS, VaultAction, VaultEvent, VaultName};
 pub use workflows::{MAX_WORKFLOW_RUNS, WorkflowRunFilter};
 pub(crate) use events::SubagentTrace;
@@ -104,6 +105,8 @@ impl Store {
         let conn = Connection::open(path)?;
         if copy {
             backup::before_migrations(&conn, path, version)?;
+        } else if message_format::pending(&conn)? {
+            tracing::warn!("as mensagens deste banco vão ser convertidas sem cópia de segurança: AV_DB_BACKUP a desliga");
         }
         let mut store = Self::init(conn)?;
         store._lock = Some(lock);
@@ -381,6 +384,7 @@ impl Store {
         workspaces::init(&conn)?;
         events::init(&conn)?;
         history::init(&conn)?;
+        message_format::init(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
         Ok(Self {

@@ -1,3 +1,4 @@
+import { taskRequest } from "@/lib/task-name";
 import { TaskMenu } from "@/components/menus/TaskMenu";
 import { memo, useId, useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -144,7 +145,7 @@ export const ExecutionRow = memo(function ExecutionRow({
               )}
             </div>
             <div className="flex min-w-0 flex-col gap-1 ps-6.5">
-              {task.role && <p className="text-muted-fg truncate" title={task.prompt}>{task.prompt}</p>}
+              {task.role && <p className="text-muted-fg truncate" title={taskRequest(task)}>{taskRequest(task)}</p>}
               <LabelList labels={task.labels} onPick={ops.label} />
               {tree.subtasks && tree.subtasks.length > 0 && <SubtaskSummary subtasks={tree.subtasks} />}
               {tree.summary && (

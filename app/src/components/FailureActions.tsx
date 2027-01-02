@@ -1,3 +1,4 @@
+import { portable } from "@/lib/message";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
@@ -48,6 +49,7 @@ export function FailureActions({ task, compact = false, title = "", className }:
     fresh: () => runAction("tasks.delegate", {
       kind: "prefill",
       prompt: t("failure.freshPrompt", { prompt: task.prompt, summary: task.summary ?? "" }),
+      parts: portable(task.parts),
       cwd: task.cwd,
     }),
     handoff: () => openHandoff(handoffOf(task)),

@@ -211,7 +211,7 @@ fn o_csv_ganha_linhas_e_colunas_no_fim_sem_mudar_as_de_antes() {
     assert!(lines[0].starts_with("kind;source;at_utc;day;") && lines[0].contains(";legacy;partial;context_start;context_peak;context_end;"));
     let columns = lines[0].split(';').count();
     assert!(lines.iter().all(|l| l.split(';').count() == columns), "{csv}");
-    assert!(lines[1].starts_with("attempt;task;") && lines[1].ends_with(&";".repeat(12)));
+    assert!(lines[1].starts_with("attempt;task;") && lines[1].ends_with(&";".repeat(13)) && lines[0].ends_with(";context_groups;origin"));
     assert_eq!(lines.iter().filter(|l| l.starts_with("context;task;")).count(), 2);
-    assert!(lines[2].contains(";130;130;130;30;;1000;;1;0;;false;") && lines[2].ends_with(r#""{""skills"":7}""#), "{}", lines[2]);
+    assert!(lines[2].contains(";130;130;130;30;;1000;;1;0;;false;") && lines[2].ends_with(r#""{""skills"":7}";"#), "{}", lines[2]);
 }

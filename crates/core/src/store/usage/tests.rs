@@ -14,7 +14,7 @@ fn turn(at: DateTime<Utc>, cost: Option<f64>) -> TurnUsage {
     TurnUsage { at, first_at: None, last_at: at, active_seconds: None, model: Some("modelo".into()), provider: None,
         plan: None, tokens: Some(tokens), money: UsageMoney::observed(UsageInput { agent: AgentKind::ClaudeCode,
               model: "modelo", tokens: &tokens, reported_usd: cost, subscription: false, price: None }),
-        attribution: UsageAttribution::default(), partial: false }
+        attribution: UsageAttribution::default(), partial: false, origin: None }
 }
 
 #[test]
@@ -244,7 +244,7 @@ fn historico_uso_cancelar_na_fila_nao_toma_o_uso_da_sessao_retomada() {
     let file = super::super::SessionFile { path: "/ausente/transcript.jsonl".into(), size: 100, mtime: 0, offset: 100,
         state: Default::default(), skipped: false, parent: None, root: None };
     let samples = [crate::session_stats::UsageSample { end: 100, at, model: Some("modelo".into()), provider: None,
-        plan: None, tokens: Some(TokenUsage { input: 7, ..Default::default() }), reported_usd: Some(0.1) }];
+        plan: None, tokens: Some(TokenUsage { input: 7, ..Default::default() }), reported_usd: Some(0.1), origin: None }];
     let update = SessionUpdate { expected_offset: 0, after_legacy: None, reject_legacy: false, chunk_at: 0,
         fingerprint: "prefixo".into(), samples: &samples };
     store.save_indexed_session_chunk(AgentKind::ClaudeCode, "sessão", None, None, &file, false, &HashMap::new(), &[], Some((&pricing, update))).unwrap();
@@ -294,7 +294,7 @@ fn historico_uso_purga_sem_reimportar_e_aceita_novo_uso_na_mesma_hora() {
     let mut file = super::super::SessionFile { path: "/ausente/transcript.jsonl".into(), size: 100, mtime: 0, offset: 100,
         state: Default::default(), skipped: false, parent: None, root: None };
     let sample = |at, end, n| crate::session_stats::UsageSample { end, at, model: Some("modelo".into()), provider: None,
-        plan: None, tokens: Some(TokenUsage { input: n, ..Default::default() }), reported_usd: Some(0.25) };
+        plan: None, tokens: Some(TokenUsage { input: n, ..Default::default() }), reported_usd: Some(0.25), origin: None };
     fn save(store: &Store, pricing: &SessionPricing, file: &super::super::SessionFile, expected_offset: u64, samples: &[crate::session_stats::UsageSample]) {
         let update = SessionUpdate { expected_offset, after_legacy: None, reject_legacy: false, chunk_at: 0,
             fingerprint: "prefixo".into(), samples };
@@ -347,6 +347,7 @@ fn recalcula_historico_reclassifica_assinatura_claude_e_preenche_precos_de_bench
             plan: None,
             tokens: Some(TokenUsage { input: 1_000_000, output: 100_000, cached: 0, cache_write: 0 }),
             reported_usd: None,
+            origin: None,
         },
         crate::session_stats::UsageSample {
             end: 100,
@@ -356,6 +357,7 @@ fn recalcula_historico_reclassifica_assinatura_claude_e_preenche_precos_de_bench
             plan: None,
             tokens: Some(TokenUsage { input: 1_000_000, output: 0, cached: 0, cache_write: 0 }),
             reported_usd: None,
+            origin: None,
         },
     ];
     let update = SessionUpdate {

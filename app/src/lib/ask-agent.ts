@@ -1,6 +1,7 @@
 // "Pedir ao agent" no editor: monta o prompt do Delegar a partir de um trecho de arquivo.
 // Lógica pura; os textos traduzidos chegam prontos em `labels`.
 import type { Autonomy } from "@/api";
+import type { MessagePart } from "@/bindings/core";
 import { joinPath, relativeTo, samePath } from "@/lib/paths";
 
 /** Acima disso o trecho é cortado e o prompt avisa quantas linhas ficaram de fora. */
@@ -25,6 +26,8 @@ export interface DelegatePrefill {
   kind: "prefill";
   onSubmitted?: (taskId: string) => void;
   prompt: string;
+  /** O que foi com o pedido de onde este saiu. */
+  parts?: MessagePart[];
   /** Pasta da tarefa ou do projeto; o Delegar escolhe o projeto que a contém. Vazia: mantém o projeto. */
   cwd: string;
   /** Nome de um preset (ou função livre) para o campo "Preset ou função". */

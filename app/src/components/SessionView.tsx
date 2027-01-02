@@ -21,6 +21,9 @@ import { ProposalFolder } from "@/components/ServiceProposal";
 import { FileBrowserButton } from "@/components/FileBrowserButton";
 import { ConversationScroll } from "@/components/ConversationScroll";
 import { SessionFileLinks } from "@/components/FileLinks";
+import { PartScope } from "@/components/transcript/PartCard";
+import { useCitePart } from "@/components/ContextChips";
+import { sessionDraftScope } from "@/lib/drafts";
 import { SessionComposer, SessionOwner } from "@/components/SessionComposer";
 import { Transcript } from "@/components/Transcript";
 import { TranscriptLevelMenu } from "@/components/TranscriptLevelMenu";
@@ -56,6 +59,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   const key = `${agent}:${sessionId}`;
   const reading = useReadingPoint(`session:${key}`, conversation.data !== undefined);
   const updateDraft = useSessionDraftUpdate(agent, sessionId);
+  const cite = useCitePart(sessionDraftScope(agent, sessionId), project?.id);
   const replying = found.main && !!session?.cwd && !!project && !session.task_id;
 
   if (!session) {
@@ -89,12 +93,14 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
         {conversation.data && (conversation.data.length > 0
           ? (
             <ProposalFolder value={session.cwd}>
+              <PartScope projectId={project?.id} cite={replying ? cite : undefined}>
               <MessageDraft cwd={session.cwd ?? ""} update={replying ? updateDraft : undefined}>
                 <SessionFileLinks cwd={session.cwd} project={project}>
                   <SelectionActions />
                   <Transcript key={key} windowed openAt={reading.openAt} messages={conversation.data} running={false} agentLink={agentLink} roots={[session.cwd]} />
                 </SessionFileLinks>
               </MessageDraft>
+              </PartScope>
             </ProposalFolder>
           )
           : <p className="text-muted-fg text-sm">{t("session.empty")}</p>)}

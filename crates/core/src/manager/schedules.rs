@@ -40,7 +40,7 @@ use uuid::Uuid;
 use super::workflows::{Opened, WorkflowOrigin, WorkflowRequest};
 use super::{Manager, ManagerError, Result, SubmitOptions};
 use crate::bots::{BotRunInput, RunSource};
-use crate::model::{Task, TaskFilter, TaskSpec};
+use crate::model::{MessageOrigin, Task, TaskFilter, TaskSpec};
 use crate::store::WorkflowRunFilter;
 use crate::schedules::{self, MAX_NAME, MAX_PROMPT, Recurrence, Schedule, ScheduleInput, ScheduleTarget};
 
@@ -479,6 +479,7 @@ impl Manager {
                     parent_id: None,
                     context: false,
                     continue_id: None,
+                    ..BotRunInput::default()
                 },
             ),
             ScheduleTarget::Task { project_id, preset_id, prompt } => {
@@ -533,12 +534,13 @@ impl Manager {
                     skills: None,
                     account: None,
                     chosen_by: None,
+                    parts: Vec::new(),
                 };
                 let meta = BTreeMap::from([
                     ("schedule.id".to_owned(), schedule.id.to_string()),
                     ("schedule.name".to_owned(), schedule.name.clone()),
                 ]);
-                let options = SubmitOptions { meta, client_ref, ..SubmitOptions::default() };
+                let options = SubmitOptions { meta, client_ref, origin: Some(MessageOrigin::Automation), ..SubmitOptions::default() };
                 self.submit_with(spec, options).map(|(task, _)| task)
             }
         }

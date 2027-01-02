@@ -60,7 +60,7 @@ impl Manager {
                 asked_note(&review.asked),
                 review_form::how_to_finish()
             );
-            match self.send_message(reviewer, message) {
+            match self.send_message_with(reviewer, message, MessageOptions::by_workflow()) {
                 // Ocupado: o fim do turno que está aberto é lido do mesmo jeito.
                 Ok(_) | Err(ManagerError::Busy(_)) => return Ok(Vec::new()),
                 Err(e) => tracing::info!(run = %run, step = %row.step, "a conversa da revisão não continua ({e}); abre outra"),
@@ -89,6 +89,11 @@ impl Manager {
                 Some(_) => "Para ver o que mudou, use a ferramenta `changes` do agent-vision: parte pode já estar em commits.",
                 None => "Veja o que mudou na própria pasta (`git diff`, se ela for um repositório).",
             };
+            // O que foi junto do pedido vai do mesmo jeito a quem revisa: fora do texto.
+            let parts = match &worker.spec.parts[..] {
+                [] => parts_for(&active.workflow, &run, spec.prompt.as_deref().unwrap_or_default()),
+                parts => parts.to_vec(),
+            };
             let prompt = format!(
                 "Revise o trabalho que outro agent acabou de fazer nesta pasta. Confira se ele faz o que foi pedido, rode os testes e os \
                  comandos que ajudarem, e não edite arquivos. Não faça perguntas: o que só a pessoa pode decidir entra como \
@@ -99,7 +104,7 @@ impl Manager {
                 review_form::how_to_finish()
             );
             let prompt = match isolated {
-                Some(_) => format!("{prompt}{}", folders::path_note(&active.project.path, &worker.spec.prompt)),
+                Some(_) => format!("{prompt}{}", folders::path_note(&active.project.path, &worker.spec.full_prompt())),
                 None => prompt,
             };
             // Quem revisa vai até onde quem fez podia ir: rodar os testes pede o mesmo teto.
@@ -115,6 +120,7 @@ impl Manager {
             };
             let mut task = self.step_spec(active, step, &agent, level, prompt).map_err(|e| e.to_string())?;
             task.cwd = worker.run_dir().to_owned();
+            task.parts = parts;
             let mut meta = BTreeMap::from([
                 (META_RUN.to_owned(), run_id.to_string()),
                 (META_STEP.to_owned(), row.step.clone()),
@@ -128,7 +134,7 @@ impl Manager {
             // Cada conversa de revisão deste passo tem o próprio `client_ref`: repetir o envio devolve a mesma.
             let client_ref = format!("{}:v{}{}", row_client_ref(run_id, &row), review.rounds, if review.reopened { "b" } else { "" });
             let attachments = step.agent().map(|agent| self.step_attachments(&run, agent)).unwrap_or_default();
-            let options = SubmitOptions { client_ref: Some(client_ref), meta, attachments, ..SubmitOptions::default() };
+            let options = SubmitOptions { client_ref: Some(client_ref), meta, attachments, origin: Some(MessageOrigin::Workflow), ..SubmitOptions::default() };
             let (task, created) = self.submit_with(task, options).map_err(|e| e.to_string())?;
             if created {
                 let name = row.label.as_deref().or(step.name.as_deref()).unwrap_or(&step.id);
@@ -240,7 +246,7 @@ impl Manager {
                 if let Some(format) = step.agent().and_then(|agent| answer_format(step, agent)) {
                     message.push_str(&format!("\n\n{format}"));
                 }
-                match self.send_message(worker, message) {
+                match self.send_message_with(worker, message, MessageOptions::by_workflow()) {
                     Ok(_) | Err(ManagerError::Busy(_)) => return Ok(Vec::new()),
                     Err(e) => AskReason::FixNotSent { detail: e.to_string() },
                 }
@@ -304,7 +310,7 @@ impl Manager {
                     message.push_str(&format!("\n\n{format}"));
                 }
                 // Primeiro o envio: se a conversa não continua, a pergunta segue aberta.
-                self.send_message(worker, message)?;
+                self.send_message_with(worker, message, MessageOptions::by_workflow())?;
                 let review = row.review.get_or_insert_default();
                 (review.phase, review.rounds) = (ReviewPhase::Fixing, 0);
                 review.asked.push(comment.trim().to_owned());
@@ -325,7 +331,7 @@ impl Manager {
         let Some(reviewer) = row.review.as_ref().filter(|r| r.phase == ReviewPhase::Reviewing).and_then(|r| r.task) else { return Ok(None) };
         let live = match off_runtime(|| self.inner.store.get_task(reviewer))? {
             None => self.reviewer_gone_locked(active, run, row.clone())?,
-            Some(task) if interrupted_by_restart(&task) && task.session_id.is_some() => match self.send_message(reviewer, super::super::RESUME_MESSAGE.to_owned()) {
+            Some(task) if interrupted_by_restart(&task) && task.session_id.is_some() => match self.send_message_with(reviewer, super::super::RESUME_MESSAGE.to_owned(), super::super::MessageOptions::by_system(super::super::RESUME_MESSAGE)) {
                 Ok(_) => Vec::new(),
                 Err(_) => self.review_settled_locked(active, run, row.clone(), &task)?,
             },

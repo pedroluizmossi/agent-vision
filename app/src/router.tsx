@@ -82,6 +82,7 @@ import { setItemTitles } from "@/lib/task-name";
 import { UpdateUserSettingsContext, UserSettingsContext } from "@/lib/settings-context";
 import { connectWallpaper, migrateWallpaper, noteWallpaperVersion, useGlassWallpaper } from "@/lib/glass-wallpaper";
 import { useLinksInBrowser, useNativeBrowserLink } from "@/lib/native-browser";
+import { type Origin, readOrigin } from "@/lib/origin";
 import { usePlugins } from "@/lib/plugins";
 import { AppIconSync } from "@/lib/app-icon";
 import { applyAppearance, loadUserSettings, type UserSettings } from "@/lib/user-settings";
@@ -627,13 +628,14 @@ const chatRoute = createRoute({
 const searchRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/search",
-  validateSearch: (search: Record<string, unknown>): { q?: string } => {
+  validateSearch: (search: Record<string, unknown>): { q?: string; origin?: Origin } => {
     const q = searchText(search.q);
-    return q ? { q } : {};
+    const origin = readOrigin(search.origin);
+    return { ...(q && { q }), ...(origin && { origin }) };
   },
   component: function SearchPage() {
-    const { q } = searchRoute.useSearch();
-    return <SearchView q={q ?? ""} />;
+    const { q, origin } = searchRoute.useSearch();
+    return <SearchView q={q ?? ""} origin={origin} />;
   },
 });
 

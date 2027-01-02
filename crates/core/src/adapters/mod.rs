@@ -203,7 +203,14 @@ fn token_env(o: &Orchestration) -> (String, String) {
 /// Um turno da conversa: a instrução e, a partir do segundo, a sessão a retomar.
 #[derive(Debug, Clone)]
 pub struct Turn {
+    /// O que quem mandou escreveu, até [`Turn::compose`]; daí em diante, o que a CLI recebe.
     pub prompt: String,
+    /// O que vai junto do texto. Sai daqui quando o texto é montado.
+    pub parts: Vec<crate::model::MessagePart>,
+    /// Quem pediu o turno, também nos que o daemon abre ([`crate::model::MessageOrigin`]).
+    pub origin: Option<crate::model::MessageOrigin>,
+    /// O plugin que o pediu.
+    pub plugin: Option<String>,
     pub resume: Option<String>,
     /// Continua uma cópia de `resume`, com outro id: a conversa original fica como está. Só no Claude Code; as outras copiam
     /// antes ([`ops::fork_line`]).
@@ -245,6 +252,9 @@ impl Turn {
     pub fn first(spec: &TaskSpec) -> Self {
         Self {
             prompt: spec.prompt.clone(),
+            parts: spec.parts.clone(),
+            origin: None,
+            plugin: None,
             resume: None,
             fork: false,
             message_id: None,
@@ -260,6 +270,19 @@ impl Turn {
             asks_user: false,
             images_dir: None,
             rules_dir: None,
+        }
+    }
+
+    /// Junta as partes ao texto, para a CLI. Chame depois de gravar a mensagem no log.
+    pub fn compose(&mut self) {
+        self.prompt = crate::model::compose_sent(&self.prompt, &std::mem::take(&mut self.parts));
+    }
+
+    /// A mensagem deste turno como fica no log, antes de [`Turn::compose`].
+    pub(crate) fn event(&self) -> EventKind {
+        EventKind::UserMessage {
+            text: self.prompt.clone(), parts: self.parts.clone(), origin: self.origin, plugin: self.plugin.clone(), attachments: self.attachments.clone(),
+            message_id: self.message_id.clone(), from: None, author: self.author.clone(), by_tool: false,
         }
     }
 

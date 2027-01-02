@@ -331,6 +331,14 @@ impl Manager {
         Ok(self.inner.store.session_task_ids()?)
     }
 
+    /// Dá às mensagens de uma sessão a origem que o log tem, quando ela é de uma tarefa: o arquivo da CLI não sabe quem pediu.
+    pub fn origins_of_task_session(&self, id: &str, events: &mut [crate::sessions::ConversationEvent]) -> Result<()> {
+        if let Some(task) = self.inner.store.session_task_ids()?.get(id) {
+            crate::sessions::origins_from_log(events, self.inner.store.asked_in(task)?);
+        }
+        Ok(())
+    }
+
     /// Sessão indexada pelo daemon, inclusive as filhas (subagentes, teammates, workers), que a lista de
     /// sessões não mostra.
     pub fn indexed_session(&self, agent: AgentKind, id: &str) -> Result<Option<crate::store::IndexedSession>> {

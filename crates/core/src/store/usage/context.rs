@@ -70,9 +70,11 @@ fn models(conn: &Connection, task: Uuid) -> anyhow::Result<HashMap<u32, String>>
 fn turns(conn: &Connection, filter: &HistorySql<'_>, task: Option<Uuid>, parts: bool) -> anyhow::Result<Vec<ContextTurn>> {
     let task = task.map(|id| id.to_string());
     let mut stmt = conn.prepare(&format!(
-        "WITH o AS (SELECT 'tasks' AS source, task AS subject, turn, at, project, agent, model, preset, data, parts
-                    FROM usage_context WHERE :task IS NULL OR task = :task)
-         SELECT o.data, ({FILTER}) AS hit, CASE WHEN :parts AND ({FILTER}) THEN o.parts END
+        "WITH o AS (SELECT 'tasks' AS source, c.task AS subject, c.turn, c.at, c.project, c.agent, c.model, c.preset, c.parts,
+                        json_set(c.data,'$.origin',(SELECT json_extract(u.data,'$.origin') FROM usage_observations u
+                            WHERE u.source = 'tasks' AND u.agent = c.agent AND u.subject = c.task AND u.unit = c.turn LIMIT 1)) AS data
+                    FROM usage_context c WHERE :task IS NULL OR c.task = :task)
+         SELECT o.data, ({FILTER}) AS hit, CASE WHEN :parts AND ({FILTER}) THEN o.parts END, json_extract(o.data,'$.origin')
          FROM o WHERE o.subject IN (SELECT o.subject FROM o WHERE {FILTER}) ORDER BY o.subject, o.turn"
     ))?;
     let mut args = filter.params().to_vec();
@@ -85,7 +87,8 @@ fn turns(conn: &Connection, filter: &HistorySql<'_>, task: Option<Uuid>, parts: 
         let before = previous.replace(context.clone()).filter(|p| p.task_id == context.task_id);
         if row.get::<_, Option<bool>>(1)? != Some(true) { continue }
         context.groups = row.get::<_, Option<String>>(2)?.map(|parts| serde_json::from_str(&parts)).transpose()?;
-        out.push(ContextTurn::after(before.as_ref(), context));
+        let origin = row.get::<_, Option<String>>(3)?.and_then(|name| serde_json::from_value(name.into()).ok());
+        out.push(ContextTurn { origin, ..ContextTurn::after(before.as_ref(), context) });
     }
     Ok(out)
 }
@@ -192,8 +195,11 @@ impl Store {
         let more_tasks = tasks.len() > limit;
         tasks.truncate(limit);
         for row in &mut tasks {
-            row.title = conn.query_row("SELECT coalesce(nullif(json_extract(data,'$.title'),''), substr(json_extract(data,'$.prompt'),1,120)) FROM tasks WHERE id = ?1",
-                [row.task_id.to_string()], |r| r.get(0)).optional()?.flatten();
+            let sql = format!(
+                "SELECT coalesce(nullif(json_extract(data,'$.title'),''), nullif(substr(json_extract(data,'$.prompt'),1,120),''), substr({},1,120)) FROM tasks WHERE id = ?1",
+                crate::store::search::CITED.replace("NEW.data", "data"),
+            );
+            row.title = conn.query_row(&sql, [row.task_id.to_string()], |r| r.get(0)).optional()?.flatten();
         }
         Ok(ContextHistory { tasks, more_tasks, turns: if task.is_some() { turns } else { Vec::new() } })
     }

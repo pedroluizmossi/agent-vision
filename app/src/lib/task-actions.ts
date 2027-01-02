@@ -4,7 +4,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { api, type Task } from "@/api";
 import { bulkSummary, bulkTargets, canMessage, runBulk, type BulkAction, type BulkResult } from "@/lib/bulk";
 import { refreshTaskCommands } from "@/lib/command-results";
-import { itemTitle } from "@/lib/task-name";
+import { itemTitle, taskRequest } from "@/lib/task-name";
 import { useCancelTask, useDeleteTask, useMergeWorktree, useRetryTask } from "@/lib/daemon";
 
 /**
@@ -52,5 +52,5 @@ export function useBulkMessage() {
 }
 
 /** O nome que o usuário deu vale primeiro; sem ele, o do item, a função ou o pedido. */
-export const taskTitle = (task: Pick<Task, "source" | "parent_id" | "role" | "prompt" | "title">) =>
-  task.title?.trim() || itemTitle(task) || task.role || task.prompt;
+export const taskTitle = (task: Pick<Task, "source" | "parent_id" | "role" | "prompt" | "parts" | "title">) =>
+  task.title?.trim() || itemTitle(task) || task.role || taskRequest(task);

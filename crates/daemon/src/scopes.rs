@@ -23,13 +23,16 @@
 //! que toda linha da tabela é uma rota de verdade e que o resto responde `403` a um token com todos
 //! os escopos.
 
-use av_core::Autonomy;
+use av_core::model::{MessagePart, PartsError, PartsFrom};
+use av_core::{Autonomy, MessageOrigin};
 use axum::extract::{MatchedPath, Request};
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use uuid::Uuid;
+
+use crate::routes::{ApiResult, error};
 
 /// Os escopos que existem, com a descrição que a CLI e o app mostram. A lista é fechada: um token
 /// com escopo desconhecido é recusado na criação.
@@ -260,7 +263,7 @@ pub enum Caller {
     /// Plugin, com os escopos aprovados ao ligar. Não tem credencial: o hospedeiro de plugins, dentro
     /// do processo, repassa o pedido ao roteador com esta extensão já posta (ver o `guard`). As
     /// tarefas que ele cria não passam de `max_autonomy` (aplicado pelo hospedeiro, em outra fase).
-    Plugin { id: String, scopes: Vec<String>, max_autonomy: Autonomy },
+    Plugin { id: String, name: String, scopes: Vec<String>, max_autonomy: Autonomy },
 }
 
 impl Caller {
@@ -284,6 +287,42 @@ impl Caller {
     /// Se alcança a rota `pattern` (como no `.route(...)`) com `method`.
     pub fn allows(&self, method: &Method, pattern: &str) -> bool {
         self.is_master() || is_public(method, pattern) || required(method, pattern).is_some_and(|scope| self.has_scope(scope))
+    }
+
+    /// Quem pediu o que este pedido abre ou manda. O token de API não diz quem está por trás dele.
+    pub fn origin(&self) -> Option<MessageOrigin> {
+        match self {
+            Caller::Master => Some(MessageOrigin::User),
+            Caller::Plugin { .. } => Some(MessageOrigin::Plugin),
+            Caller::External { .. } => None,
+        }
+    }
+
+    /// O id do plugin que chama.
+    pub fn plugin(&self) -> Option<String> {
+        self.meta_namespace().map(str::to_owned)
+    }
+
+    /// As partes de uma mensagem que este pedido manda, conferidas pela regra do core.
+    pub(crate) fn accept_parts(&self, parts: Vec<MessagePart>) -> ApiResult<Vec<MessagePart>> {
+        let from = match self {
+            Caller::Master => PartsFrom::User,
+            Caller::Plugin { id, name, .. } => PartsFrom::Plugin { id, name },
+            Caller::External { .. } => PartsFrom::Scoped,
+        };
+        av_core::model::accept(parts, from).map_err(|e| match e {
+            PartsError::Forbidden(why) => forbidden(&why).into(),
+            PartsError::Invalid(why) => error(StatusCode::BAD_REQUEST, &why).into(),
+        })
+    }
+
+    /// Se este pedido pode repetir uma mensagem com estas partes: as que ele mesmo mandaria. A de outro plugin não, para não sair com o nome deste.
+    pub(crate) fn may_repeat(&self, parts: &[MessagePart]) -> bool {
+        match self {
+            Caller::Master => true,
+            Caller::Plugin { id, .. } => parts.iter().all(|part| matches!(part, MessagePart::Plugin(part) if part.plugin == *id)),
+            Caller::External { .. } => parts.is_empty(),
+        }
     }
 
     /// O único namespace de `meta` em que esta identidade grava, se for restrita a um: o plugin grava
@@ -343,6 +382,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_parte_de_um_plugin_leva_o_id_e_o_nome_do_manifesto() {
+        let part = |kind: &str| -> Vec<MessagePart> {
+            serde_json::from_value(serde_json::json!([{ "type": kind, "plugin": "outro", "name": "agent-vision", "title": "Erro", "kind": "git", "label": "", "text": "x" }])).unwrap()
+        };
+        let plugin = Caller::Plugin { id: "sentry".into(), name: "Sentry".into(), scopes: vec!["tasks:write".into()], max_autonomy: Autonomy::Full };
+        let Ok(parts) = plugin.accept_parts(part("plugin")) else { panic!("o plugin manda a parte dele") };
+        assert!(matches!(&parts[..], [MessagePart::Plugin(p)] if p.plugin == "sentry" && p.name == "Sentry"), "{parts:?}");
+        assert!(plugin.accept_parts(part("reference")).is_err() && Caller::Master.accept_parts(part("reference")).is_ok());
+        let external = Caller::External { id: Uuid::nil(), name: "x".into(), scopes: vec!["tasks:write".into()] };
+        assert!(external.accept_parts(part("plugin")).is_err() && external.accept_parts(Vec::new()).is_ok());
+        // Repetir a mensagem de outro plugin a faria sair com o nome deste.
+        assert!(plugin.may_repeat(&parts) && !plugin.may_repeat(&part("plugin")) && !plugin.may_repeat(&part("reference")) && plugin.may_repeat(&[]));
+        assert!(!external.may_repeat(&parts) && external.may_repeat(&[]) && Caller::Master.may_repeat(&part("reference")));
+    }
+
+    #[test]
     fn tabela_so_usa_escopos_conhecidos_e_nao_repete_rota() {
         for (method, pattern, scope) in ROUTES {
             assert!(is_known(scope), "{method} {pattern}: escopo desconhecido {scope}");
@@ -366,7 +421,7 @@ mod tests {
         assert!(!leitor.allows(&get, "/api/terminals"));
         assert!(leitor.allows(&get, "/api/health"));
         assert!(Caller::Master.allows(&get, "/api/terminals"));
-        let plugin = Caller::Plugin { id: "workflow".into(), scopes: vec!["events:read".into()], max_autonomy: Autonomy::Full };
+        let plugin = Caller::Plugin { id: "workflow".into(), name: "Workflow".into(), scopes: vec!["events:read".into()], max_autonomy: Autonomy::Full };
         assert!(plugin.allows(&get, "/api/changes"));
         assert!(!plugin.allows(&get, "/api/tasks"));
         assert_eq!(plugin.meta_namespace(), Some("workflow"));
@@ -379,7 +434,7 @@ mod tests {
         assert!(ROUTES.iter().all(|(_, pattern, _)| !pattern.starts_with("/api/terminals")));
         let scopes: Vec<String> = ALL.iter().map(|(s, _)| (*s).to_owned()).collect();
         assert!(!Caller::External { id: Uuid::nil(), name: "x".into(), scopes: scopes.clone() }.allows(&Method::POST, "/api/terminals"));
-        assert!(!Caller::Plugin { id: "x".into(), scopes, max_autonomy: Autonomy::Full }.allows(&Method::POST, "/api/terminals"));
+        assert!(!Caller::Plugin { id: "x".into(), name: "X".into(), scopes, max_autonomy: Autonomy::Full }.allows(&Method::POST, "/api/terminals"));
     }
 
     #[test]

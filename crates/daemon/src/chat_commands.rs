@@ -103,8 +103,8 @@ async fn offered(s: &AppState, project: Option<Uuid>) -> ApiResult<Vec<Offered>>
 }
 
 /// A mensagem `text` da conversa `id`, se ela é um comando do agent-vision: roda e devolve a conversa. `None`: é da CLI.
-/// `chosen`: o acesso que o usuário escolheu para esta mensagem.
-pub(crate) async fn intercept(s: &AppState, caller: &Caller, id: Uuid, text: &str, attachments: bool, chosen: Option<Autonomy>) -> ApiResult<Option<Task>> {
+/// `chosen`: o acesso que o usuário escolheu para esta mensagem. `carries`: ela leva anexos ou partes.
+pub(crate) async fn intercept(s: &AppState, caller: &Caller, id: Uuid, text: &str, carries: bool, chosen: Option<Autonomy>) -> ApiResult<Option<Task>> {
     let Some((name, rest)) = av_core::adapters::split_command(text) else { return Ok(None) };
     let Some((prefix, _)) = split_name(name) else { return Ok(None) };
     let (name, rest) = (name.to_owned(), rest.to_owned());
@@ -120,8 +120,8 @@ pub(crate) async fn intercept(s: &AppState, caller: &Caller, id: Uuid, text: &st
     if !caller.is_master() {
         return Err(forbidden("só o usuário roda um comando do agent-vision").into());
     }
-    if attachments {
-        return Err(error(StatusCode::BAD_REQUEST, "um comando do agent-vision não leva anexos").into());
+    if carries {
+        return Err(error(StatusCode::BAD_REQUEST, "um comando do agent-vision não leva anexos nem referências").into());
     }
     let Some(Offered { plugin, ceiling, declared, command }) = found else {
         return Ok(Some(blocking(&s.manager, move |m| m.run_chat_command(id, &name, &rest, chosen)).await?));

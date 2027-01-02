@@ -25,7 +25,7 @@ fn busca_mostra_tarefa_e_trechos_destacados() {
     .unwrap();
     let results = vec![av_core::SearchResult {
         task,
-        hits: vec![av_core::SearchHit { seq: 1, kind: "message".into(), snippet: "o \u{2}login\u{3} quebrou".into(), author: None }],
+        hits: vec![av_core::SearchHit { seq: 1, kind: "message".into(), snippet: "o \u{2}login\u{3} quebrou".into(), author: None, cited: false, origin: None }],
     }];
     let text = search_text(&results, false);
     assert!(text.starts_with(&format!("abcdef12  {:<21}  {:<11}  corrigir login\n", "concluída", "Codex")));
@@ -48,8 +48,8 @@ fn busca_tira_as_sequencias_de_terminal_do_trecho_e_do_prompt() {
     // O nome de quem escreveu também é texto de fora (o de um bot, por exemplo).
     let author = Some("Cuida\u{1b}[2J do CI".to_owned());
     let results = vec![av_core::SearchResult { task, hits: vec![
-        av_core::SearchHit { seq: 1, kind: "error".into(), snippet, author: None },
-        av_core::SearchHit { seq: 2, kind: "user".into(), snippet: "rode".into(), author },
+        av_core::SearchHit { seq: 1, kind: "error".into(), snippet, author: None, cited: false, origin: None },
+        av_core::SearchHit { seq: 2, kind: "user".into(), snippet: "rode".into(), author, cited: false, origin: None },
     ] }];
     let text = search_text(&results, false);
     assert!(!text.contains(|c: char| c.is_control() && c != '\n'), "{text:?}");

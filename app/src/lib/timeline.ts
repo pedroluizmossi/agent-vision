@@ -2,7 +2,7 @@
 // `raw`), o que a conversa já mostra (`plan`), o contexto de cada turno (`context`) e o que não vai para o log.
 import { panelsAsText } from "./agent-panel-text";
 import type { CancelledBy, EventKind, SettingChange, TaskStatus } from "@/api";
-import { requestSummary } from "@/lib/command-results";
+import { messageSummary } from "@/lib/message";
 import { toolSummary } from "@/lib/format";
 import { QUESTION_TOOL, questionsOf } from "@/lib/questions";
 import { turnNoteText } from "@/lib/turn-notes";
@@ -172,7 +172,7 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
     if (settles(event)) open.clear();
     switch (event.type) {
       case "user_message":
-        return step("user", event.seq, at, next, { summary: oneLine(requestSummary(event.text)), ...(event.author && { name: event.author.name }) });
+        return step("user", event.seq, at, next, { summary: oneLine(messageSummary(event)), ...(event.author && { name: event.author.name }) });
       case "message":
         return step("message", event.seq, at, next, { summary: oneLine(panelsAsText(event.text)) });
       case "thinking":
@@ -267,7 +267,7 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
       case "rewound": {
         const target = ordered.find((other) => other.event.seq === event.to)?.event;
         return step("rewound", event.seq, at, at, {
-          summary: target?.type === "user_message" ? oneLine(requestSummary(target.text)) : "",
+          summary: target?.type === "user_message" ? oneLine(messageSummary(target)) : "",
           count: event.files?.length ?? 0,
         });
       }

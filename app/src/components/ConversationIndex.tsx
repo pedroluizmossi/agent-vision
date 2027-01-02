@@ -10,6 +10,8 @@ import { dateTimeShort } from "@/lib/format";
 import { scaleOf } from "@/lib/scale";
 import { STATUS_BG, StatusDot } from "./StatusBadge";
 import { PlainButton } from "@/components/PlainButton";
+import type { Origin } from "@/lib/origin";
+import { OriginSelect } from "./OriginSelect";
 
 /** Espaço ao lado da coluna em que a lista cabe sem espremer os nomes, e a largura máxima dela, em px. */
 const LIST_MIN = 216;
@@ -76,13 +78,17 @@ interface Props {
   /** A primeira mensagem nova: a linha entra antes dela. */
   newFrom: string | undefined;
   onOpen: (entry: IndexEntry) => void;
+  /** O filtro "Quem pediu" e as origens que a conversa tem, mais a escolhida; com uma só e sem filtro, ele não aparece. */
+  origin: Origin | undefined;
+  origins: readonly Origin[];
+  onOrigin: (origin: Origin | undefined) => void;
 }
 
 const hits = (entry: IndexEntry, found: ReadonlySet<string> | null) =>
   found ? entry.messages.filter((id) => found.has(id)).length : 0;
 
 /** Só o que o usuário escreveu tem destaque; o resto é o que aconteceu entre um pedido e outro. */
-const isMinor = (entry: IndexEntry) => entry.kind !== "request" || !!entry.note;
+const isMinor = (entry: IndexEntry) => entry.kind !== "request" || (!!entry.note && entry.note !== "answer") || (entry.origin !== "user" && entry.origin !== "unknown");
 
 function Tick({ entry, current, found }: { entry: IndexEntry; current: boolean; found: boolean }) {
   return (
@@ -102,6 +108,7 @@ function useWording() {
   return (entry: IndexEntry) => {
     const tag = entry.author ?? (entry.note ? t(`conversationNav.note.${entry.note}`)
       : entry.kind === "subtask" ? t("conversationNav.subtaskTag")
+        : entry.kind === "request" && entry.origin !== "user" && entry.origin !== "unknown" ? t(`origin.one.${entry.origin}`)
         : entry.kind === "delivery" && entry.text ? (entry.results === 0 ? t("comms.tag.notice") : t("conversationNav.result", { count: entry.results ?? 1 })) : null);
     return {
       tag,
@@ -111,7 +118,7 @@ function useWording() {
   };
 }
 
-function IndexList({ entries, current, found, newFrom, onOpen, onPoint }: Props & {
+function IndexList({ entries, current, found, newFrom, onOpen, onPoint, origin, origins, onOrigin }: Props & {
   /** A linha sob o mouse ou com o foco do teclado; `null` ao sair dela. */
   onPoint: (entry: IndexEntry | null, row?: HTMLElement) => void;
 }) {
@@ -128,6 +135,9 @@ function IndexList({ entries, current, found, newFrom, onOpen, onPoint }: Props 
     if (b.top < a.top || b.bottom > a.bottom) box.scrollTop += b.top - a.top - a.height / 2;
   }, [current]);
   return (
+    <>
+    {(origins.length > 1 || origin) && <OriginSelect value={origin} options={origins} onChange={onOrigin} className="mb-1 h-7 min-h-0 w-full min-w-0 border-transparent bg-transparent ps-1.5 pe-2 text-xs shadow-none" />}
+    {entries.length === 0 && <p role="status" className="text-muted-fg ps-1.5 text-xs">{t("conversationNav.filterEmpty")}</p>}
     <ol ref={list} className="flex flex-col" onPointerLeave={() => onPoint(null)}>
       {entries.map((entry, index) => {
         const matches = hits(entry, found);
@@ -177,6 +187,7 @@ function IndexList({ entries, current, found, newFrom, onOpen, onPoint }: Props 
         );
       })}
     </ol>
+    </>
   );
 }
 
@@ -235,7 +246,8 @@ export function ConversationIndex({ viewport, compact, messages, ...props }: Pro
   useEffect(() => () => clearTimeout(timer.current), []);
   const { peek, point, hide } = usePeek();
   const { entries, current, found } = props;
-  if (entries.length < 2 || room.kind === "none") return null;
+  // Com o filtro, a lista curta continua à vista: é nela que ele se desfaz.
+  if ((entries.length < 2 && !props.origin) || room.kind === "none") return null;
 
   const open = (delay: number) => {
     clearTimeout(timer.current);
@@ -293,6 +305,8 @@ export function ConversationIndex({ viewport, compact, messages, ...props }: Pro
           phase === "open" && "opacity-0",
         )}
       >
+        {/* Vazio pelo filtro, um traço ainda mostra onde abrir a lista para tirá-lo. */}
+        {entries.length === 0 && <span aria-hidden className="bg-muted-fg/40 h-[3px] w-3 rounded-pill" />}
         {entries.map((entry, index) => (
           <span key={entry.key} className="flex min-h-1 shrink basis-2.5 items-center">
             <Tick entry={entry} current={index === current} found={hits(entry, found) > 0} />

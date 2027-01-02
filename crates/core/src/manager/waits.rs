@@ -81,7 +81,8 @@ impl Manager {
 
     fn wait_title(&self, task: &Task) -> String {
         let named = [task.title.as_deref(), task.spec.role.as_deref()].into_iter().flatten().find(|name| !name.trim().is_empty());
-        assistant::clip(&redact(named.unwrap_or_else(|| task.spec.prompt.lines().next().unwrap_or_default())), TITLE_CHARS)
+        let prompt = task.spec.shown_prompt();
+        assistant::clip(&redact(named.unwrap_or_else(|| prompt.lines().next().unwrap_or_default())), TITLE_CHARS)
     }
 }
 

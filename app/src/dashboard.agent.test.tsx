@@ -217,7 +217,7 @@ test("desempenho dos agents mostra a taxa sem falha (canceladas fora), custo e t
     "Modelo não informado",
     "Modelo não informado",
   ]);
-  expect(api.usage).toHaveBeenCalledWith(30);
+  expect(api.usage).toHaveBeenCalledWith(30, "tasks", undefined);
 });
 
 test("os blocos novos aparecem no personalizar e podem ser escondidos", async () => {

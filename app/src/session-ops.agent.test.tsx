@@ -57,7 +57,7 @@ const BACK = "Voltar para antes desta mensagem";
 test("voltar mostra os arquivos, não os desfaz sem marcar e devolve o texto ao campo", async () => {
   setup(ALL);
   vi.spyOn(api, "rewindPreview").mockResolvedValue({ text: "dois", files: ["/projetos/meu app/a.txt"], files_error: null });
-  const rewind = vi.spyOn(api, "rewindTask").mockResolvedValue("dois");
+  const rewind = vi.spyOn(api, "rewindTask").mockResolvedValue({ text: "dois" });
   await screen.findByText("feito dois");
   // Só a segunda mensagem: a primeira abre a conversa.
   fireEvent.click(await screen.findByRole("button", { name: BACK }));
@@ -112,7 +112,7 @@ test("ramificar abre a conversa nova", async () => {
   const dialog = within(await screen.findByRole("dialog", { name: "Ramificar a conversa" }));
   fireEvent.input(dialog.getByRole("textbox", { name: "Primeira mensagem do ramo" }), { target: { value: "outro caminho" } });
   fireEvent.click(dialog.getByRole("button", { name: "Ramificar" }));
-  await waitFor(() => expect(fork).toHaveBeenCalledWith(chat.id, "outro caminho"));
+  await waitFor(() => expect(fork).toHaveBeenCalledWith(chat.id, "outro caminho", []));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Ramificar a conversa" })).toBeNull());
 });
 

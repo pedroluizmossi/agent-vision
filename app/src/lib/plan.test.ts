@@ -152,7 +152,7 @@ test("pergunta aberta mantém o plano, e a resposta dela deixa o turno seguinte 
   const status = "completed" as const;
   expect(phase([...steps, { type: "message", text: "Pergunta: qual porta?" }, end()])).toBe("active");
   expect(phase([...steps, end(), ...turn()], { task: { status, questions: [question("open")] } })).toBe("active");
-  const answer = { type: "user_message", text: 'Resposta à pergunta #1 ("Qual porta?"): 80' };
+  const answer = { type: "user_message", text: "80", parts: [{ type: "answer", number: 1, question: "Qual porta?" }] };
   const answered = { task: { status, questions: [question("answered")] } };
   expect(phase([...steps, end(), ...turn(), answer], answered)).toBe("active");
   expect(phase([...steps, end(), ...turn(), answer, end()], answered)).toBe("ended");

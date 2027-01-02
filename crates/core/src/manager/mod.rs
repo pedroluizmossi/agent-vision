@@ -17,11 +17,11 @@
 //!   de worktree por `Store::save_task_state` (mantém os três e a marca `chat` do banco), então o fim da
 //!   tarefa não apaga o que foi marcado enquanto ela rodava e uma anotação não volta o estado para trás.
 //!   Não use `Store::save_task` numa tarefa que já existe. O reenvio copia as etiquetas e o `meta`. Etiquetas automáticas: `LabelRule` (chave `label_rules` em
-//!   `settings`), aplicadas no `submit_inner` só sem pai.
+//!   `settings`), aplicadas no `submit_inner_with` só sem pai.
 //! - **Envio de cliente** (`submit_with`, `SubmitOptions`): `meta` inicial e `client_ref` (idempotente:
 //!   o mesmo devolve a tarefa existente). A checagem e a gravação ficam sob `Inner.claims` (chave tirada do
 //!   `client_ref`), e o índice único `tasks_client_ref` garante o mesmo no banco. Só a tarefa enviada tem
-//!   `client_ref`: reenvio, repetição, revisão e subtarefas não copiam (`submit_inner` passa vazio).
+//!   `client_ref`: reenvio, repetição, revisão e subtarefas não copiam (quem os envia passa vazio).
 //! - **Feed de mudanças** (`changes`, `trim_changes`): `Store::upsert_task`, o único lugar que grava uma
 //!   tarefa, acrescenta a linha em `task_changes` na mesma transação quando ela nasce ou muda de estado;
 //!   `delete_task` grava `deleted`. Fim de turno não tem linha própria (passa por `queued`/`running`).
@@ -185,7 +185,7 @@ pub use conversation_links::{PullRound, links_enabled};
 pub use project_clone::{CLONE_JOB, CLONE_SCOPE, CloneOptions, FETCH_JOB};
 pub use connections::TOOL_CALLS_DAYS;
 pub use packages::{Delivery, PackageState};
-pub use chat::{BINARY_MIME, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
+pub use chat::{BINARY_MIME, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions, SentMessage};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -754,6 +754,10 @@ pub struct SubmitOptions {
     /// O usuário pediu, com o token mestre ([`crate::model::Task::asked_by_user`]). O padrão é não: uma origem nova já nasce sem o
     /// que só o pedido dele libera.
     pub from_user: bool,
+    /// Quem pediu, quando quem chama sabe ([`Task::origin`]). Nunca vem de um cliente.
+    pub origin: Option<crate::model::MessageOrigin>,
+    /// O plugin que pediu, com `origin` de plugin.
+    pub plugin: Option<String>,
     /// As pastas extras, no lugar das que o cadastro daria: só do reenvio e do ramo de uma conversa no espaço, que levam as
     /// da tarefa original (`Manager::space_dirs`), nunca as do pedido.
     pub shared_dirs: Option<Vec<String>>,

@@ -87,6 +87,10 @@ pub struct WorkflowRun {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<crate::model::Attachment>>")]
     pub attachments: Vec<crate::model::Attachment>,
+    /// O que foi junto do pedido. Vai com cada passo de agent que cita a entrada do pedido, que guarda só o que foi escrito.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<crate::model::MessagePart>>")]
+    pub parts: Vec<crate::model::MessagePart>,
 }
 
 /// Quem pediu uma execução, para a lista e o histórico mostrarem.
@@ -140,6 +144,7 @@ impl WorkflowRun {
             base: None,
             conversation_input: None,
             attachments: Vec::new(),
+            parts: Vec::new(),
         }
     }
 

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-use crate::model::AgentKind;
+use crate::model::{AgentKind, MessageOrigin, compose};
 use crate::sessions::ConversationKind;
 
 /// Teto do contexto inteiro, em caracteres: cabe nas instruções de sistema de qualquer CLI sem pesar.
@@ -29,12 +29,7 @@ const PATCH_MARKS: [&str; 4] = ["*** Update File: ", "*** Add File: ", "*** Dele
 
 /// As instruções da tarefa que continua a conversa de `from` (`title` é o nome da sessão, quando há).
 pub fn handoff_instructions(from: AgentKind, title: Option<&str>, events: &[ConversationKind]) -> String {
-    // Um comando da CLI (`/clear`, `/model`) antes do pedido não é o pedido.
-    let said = |text: &str| !text.trim().is_empty() && !crate::sessions::is_local_command(text);
-    let first = events.iter().find_map(|event| match event {
-        ConversationKind::UserMessage { text } if said(text) => Some(text.as_str()),
-        _ => None,
-    });
+    let first = events.iter().position(|event| matches!(event, ConversationKind::UserMessage { origin, .. } if *origin != Some(MessageOrigin::System)));
     let files = touched_files(events);
 
     let mut out = format!(
@@ -46,9 +41,9 @@ pub fn handoff_instructions(from: AgentKind, title: Option<&str>, events: &[Conv
         title.map(|t| format!(" («{}»)", clip(t.trim(), 200))).unwrap_or_default(),
     );
     out.push_str("<data>\n");
-    if let Some(first) = first {
+    if let Some(ConversationKind::UserMessage { text, parts, .. }) = first.map(|at| &events[at]) {
         out.push_str("## Pedido original\n\n");
-        out.push_str(&clip(first.trim(), FIRST_MAX_CHARS));
+        out.push_str(&clip(compose(text, parts).trim(), FIRST_MAX_CHARS));
         out.push_str("\n\n");
     }
     if !files.is_empty() {
@@ -63,13 +58,15 @@ pub fn handoff_instructions(from: AgentKind, title: Option<&str>, events: &[Conv
     let budget = HANDOFF_MAX_CHARS.saturating_sub(out.chars().count() + 200);
     let mut picked = Vec::new();
     let mut used = 0;
-    for event in events.iter().rev() {
+    for (at, event) in events.iter().enumerate().rev() {
         let (who, text) = match event {
-            ConversationKind::UserMessage { text } if said(text) => ("Usuário", text),
-            ConversationKind::Message { text } => (from.label(), text),
+            ConversationKind::UserMessage { text, parts, origin } if Some(at) != first => {
+                (origin.and_then(MessageOrigin::label).unwrap_or("Usuário"), compose(text, parts))
+            }
+            ConversationKind::Message { text } => (from.label(), text.clone()),
             _ => continue,
         };
-        if text.trim().is_empty() || Some(text.as_str()) == first {
+        if text.trim().is_empty() {
             continue;
         }
         let block = format!("**{who}:** {}\n\n", clip(text.trim(), MESSAGE_MAX_CHARS));
@@ -136,7 +133,7 @@ mod tests {
     use serde_json::json;
 
     fn user(text: &str) -> ConversationKind {
-        ConversationKind::UserMessage { text: text.into() }
+        ConversationKind::UserMessage { text: text.into(), parts: Vec::new(), origin: None }
     }
     fn reply(text: &str) -> ConversationKind {
         ConversationKind::Message { text: text.into() }
@@ -195,18 +192,19 @@ mod tests {
     }
 
     #[test]
-    fn comando_da_cli_nao_vira_o_pedido_original() {
+    fn aviso_da_cli_nao_vira_o_pedido_original_e_cada_mensagem_diz_de_quem_e() {
+        let from = |text: &str, origin| ConversationKind::UserMessage { text: text.into(), parts: Vec::new(), origin: Some(origin) };
+        let note = crate::model::MessagePart::Context { title: "Saída do comando".into(), text: "3 falhas".into() };
         let events = vec![
-            user("<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>"),
-            user("<local-command-stdout></local-command-stdout>"),
-            user("corrija o login"),
+            from("O teste acabou", MessageOrigin::System),
+            ConversationKind::UserMessage { text: "corrija o login".into(), parts: vec![note], origin: None },
             reply("Corrigi."),
+            from("veja também o logout", MessageOrigin::Agent),
+            user("corrija o login"),
         ];
         let text = handoff_instructions(AgentKind::ClaudeCode, None, &events);
-        assert!(text.contains("## Pedido original\n\ncorrija o login") && !text.contains("command"), "{text}");
-        // Com argumentos, o comando é um pedido da pessoa.
-        let events = [user("<command-message>revisar</command-message>\n<command-name>/revisar</command-name>\n<command-args>o PR 12</command-args>")];
-        assert!(handoff_instructions(AgentKind::ClaudeCode, None, &events).contains("o PR 12"));
+        assert!(text.contains("## Pedido original\n\ncorrija o login\n\nSaída do comando\n3 falhas"), "{text}");
+        assert!(text.contains("**Outro agent:** veja também o logout") && text.contains("**Usuário:** corrija o login"), "{text}");
     }
 
     #[test]

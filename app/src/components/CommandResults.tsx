@@ -1,5 +1,5 @@
-// O resultado dos comandos executados pela conversa (ADR 0068): no campo, o que vai com a próxima mensagem; no pedido já mandado,
-// o que o agent recebeu. O que roda, e o que vai sozinho, aparece embaixo do comando (`CommandRun.tsx`).
+// O resultado dos comandos executados pela conversa (ADR 0068): no campo, o que vai com a próxima mensagem. No pedido já mandado,
+// quem mostra é o cartão das partes (`transcript/PartCard.tsx`). O que roda, e o que vai sozinho, aparece embaixo do comando (`CommandRun.tsx`).
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,8 +9,8 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/r
 import { toast } from "@ui-sdk/react/toast";
 import { api, type TaskCommand } from "@/api";
 import { cx } from "@/lib/cx";
-import { isDue, taskCommandsQuery, type CommandResult } from "@/lib/command-results";
-import { Disclosure } from "@/components/Disclosure";
+import type { CommandResult } from "@/bindings/core";
+import { isDue, taskCommandsQuery } from "@/lib/command-results";
 
 const STATUS: Record<TaskCommand["state"], CommandResult["status"]> = {
   running: "running", done: "finished_unknown_exit_code", closed: "terminal_closed", not_run: "not_run",
@@ -24,7 +24,7 @@ function asResult(command: TaskCommand): CommandResult {
 const statusText = ({ status, exit_code }: CommandResult, t: TFunction) => t(`commandResults.${status}`, { code: exit_code ?? "?" });
 const failed = ({ status }: CommandResult) => status === "failed" || status === "not_run";
 
-function Details({ result }: { result: CommandResult }) {
+export function CommandDetails({ result }: { result: CommandResult }) {
   const { t } = useTranslation();
   return (
     <>
@@ -36,6 +36,11 @@ function Details({ result }: { result: CommandResult }) {
       {result.truncated && <p className="text-muted-fg text-xs">{t("commandResults.truncated")}</p>}
     </>
   );
+}
+
+export function CommandStatusText({ result }: { result: CommandResult }) {
+  const { t } = useTranslation();
+  return <span className={cx("shrink-0 text-xs", failed(result) ? "text-failed" : "text-muted-fg")}>{statusText(result, t)}</span>;
 }
 
 /** Os comandos que vão com a próxima mensagem. */
@@ -65,11 +70,11 @@ export function DueCommands({ task, commands }: { task: string; commands: TaskCo
               <PopoverTrigger className="hover:text-primary flex min-w-0 items-center gap-1 px-2 py-1" aria-label={t("commandResults.preview", { name })}>
                 <Icon aria-hidden className={cx("size-3.5 shrink-0", result.status === "running" && "animate-spin motion-reduce:animate-none")} />
                 <span className="max-w-52 truncate font-mono">{name}</span>
-                <span className={cx("shrink-0", failed(result) ? "text-failed" : "text-muted-fg")}>{statusText(result, t)}</span>
+                <CommandStatusText result={result} />
               </PopoverTrigger>
               <PopoverContent className="flex w-[min(28rem,90vw)] flex-col gap-2">
                 <PopoverTitle>{t("commandResults.due")}</PopoverTitle>
-                <Details result={result} />
+                <CommandDetails result={result} />
               </PopoverContent>
             </Popover>
             <Button className="text-muted-fg hover:text-fg p-1" aria-label={t("commandResults.dismiss", { name })} title={t("commandResults.dismiss", { name })}
@@ -79,27 +84,6 @@ export function DueCommands({ task, commands }: { task: string; commands: TaskCo
           </li>
         );
       })}
-    </ul>
-  );
-}
-
-/** Na conversa: o que o agent recebeu com o pedido, fechado até o clique. */
-export function SentCommands({ results }: { results: CommandResult[] }) {
-  const { t } = useTranslation();
-  return (
-    <ul aria-label={t("commandResults.sent")} className="flex w-full max-w-[85%] flex-col items-end gap-1">
-      {results.map((result, i) => (
-        <li key={i} className="max-w-full min-w-0">
-          <Disclosure className="border-line rounded-lg border text-sm" triggerClassName="px-3 py-1.5 font-normal [&>svg]:text-muted-fg" summary={<>
-              <span className="min-w-0 truncate font-mono text-xs">{result.command.trim().split("\n")[0]}</span>
-              <span className={cx("shrink-0 text-xs", failed(result) ? "text-failed" : "text-muted-fg")}>{statusText(result, t)}</span>
-            </>}>
-            <div className="border-line flex flex-col gap-2 border-t px-3 py-2">
-              <Details result={result} />
-            </div>
-          </Disclosure>
-        </li>
-      ))}
     </ul>
   );
 }

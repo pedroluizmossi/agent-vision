@@ -158,11 +158,17 @@ pub fn event(ev: &TaskEvent) {
                 outln!("{time} {}", format!("aviso ao agent: {}", one_line(&note.text(), 200)).dimmed());
             }
         }
-        EventKind::UserMessage { text, attachments, author, .. } => {
-            let own = av_core::command_results::own_text(text);
-            let own = if own.is_empty() && !text.is_empty() { "(só o resultado de comandos executados)" } else { own };
-            let who = author.as_ref().map_or_else(|| "você:".to_owned(), |author| format!("{}:", strip(&author.label())));
-            outln!("{time} {} {}", who.magenta().bold(), one_line(own, 200));
+        EventKind::UserMessage { text, parts, origin, attachments, author, .. } => {
+            let who = match (author, origin.and_then(av_core::model::MessageOrigin::label)) {
+                (Some(author), _) => format!("{}:", strip(&author.label())),
+                (None, Some(label)) => format!("{}:", label.to_lowercase()),
+                (None, None) => "você:".to_owned(),
+            };
+            outln!("{time} {} {}", who.magenta().bold(), one_line(&av_core::model::summary(text, parts), 200));
+            let names = if text.trim().is_empty() { Vec::new() } else { av_core::model::attached(parts) };
+            if !names.is_empty() {
+                outln!("{time} {}", format!("junto: {}", one_line(&names.join(", "), 200)).dimmed());
+            }
             for a in attachments {
                 outln!("{time} {}", format!("anexo: {}", strip(&a.path)).dimmed());
             }

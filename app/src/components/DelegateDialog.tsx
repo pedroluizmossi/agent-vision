@@ -148,6 +148,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
               historyIndex={form.historyIndex}
               onHistoryIndexChange={form.setHistoryIndex}
               attachments={form.attachments}
+              chips={form.chips}
               error={form.error}
             />
             {form.checkingSource && <p role="status" className="text-muted-fg text-xs">{t("workItems.checkingSource")}</p>}

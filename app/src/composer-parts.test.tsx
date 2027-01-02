@@ -1,5 +1,5 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Attachment } from "@/api";
 import { useAttachmentDraft, useHistoryKeys } from "@/components/ComposerParts";
@@ -12,7 +12,7 @@ const image = (name: string) => new File(["x"], name, { type: "image/png" });
 
 function Field({ history }: { history: string[] }) {
   const [text, setText] = useState("");
-  const keys = useHistoryKeys(history, text, setText);
+  const keys = useHistoryKeys(useMemo(() => history.map((text) => ({ text })), [history]), text, setText);
   return (
     <>
       <textarea aria-label="Mensagem" value={text} onChange={(e) => keys.onChange(e.target.value)} onKeyDown={keys.onKeyDown} />

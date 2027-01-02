@@ -51,7 +51,8 @@ A seção **Sessões** da lateral lista as sessões dos projetos cadastrados (ve
 ## Ler a conversa
 
 Selecione uma sessão para ler a conversa e expandir as chamadas de ferramenta. As mensagens trocadas
-com outros agents aparecem como mensagens do agent, e a aba **Comunicação** mostra a árvore e o fio de
+com outros agents aparecem como mensagens do agent, as referências e os contextos que foram com um pedido ficam em
+[linhas embaixo dele](chat.md#o-que-foi-com-a-mensagem), e a aba **Comunicação** mostra a árvore e o fio de
 mensagens (ver [Comunicação entre agents](comunicacao.md)). A conversa abre no fim e, ao voltar a ela, na mensagem em que você
 parou. Um arquivo do projeto citado na resposta abre ao lado.
 
@@ -78,7 +79,7 @@ Contexto, ferramentas, subtarefas e notas aparecem depois que você [responde](#
 ## Exportar
 
 No menu **Mais**, **Copiar como Markdown** e **Baixar arquivo .md** levam a conversa da sessão, no mesmo formato das
-tarefas.
+tarefas. Cada pedido diz quem o fez, e o que foi com ele aparece só pelo nome e pelo endereço.
 
 ## Responder à sessão
 

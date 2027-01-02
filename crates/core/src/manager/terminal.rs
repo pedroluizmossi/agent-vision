@@ -22,7 +22,7 @@ use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use super::{Manager, ManagerError, Result};
-use crate::model::{BusMessage, EventKind, Task, TaskEvent, TaskStatus, WorktreeState};
+use crate::model::{BusMessage, EventKind, MessageOrigin, Task, TaskEvent, TaskStatus, WorktreeState};
 use crate::session_stats::{ParseState, parse_lines};
 use crate::sessions::ConversationKind;
 use crate::store::off_runtime;
@@ -325,7 +325,11 @@ impl Manager {
             for event in events {
                 let at = event.at().unwrap_or_else(Utc::now);
                 let kind = match event.kind().clone() {
-                    ConversationKind::UserMessage { text } => EventKind::UserMessage { text, attachments: Vec::new(), message_id: None, from: None, author: None, by_tool: false },
+                    // No terminal quem digita é o usuário, menos no que uma marca diz ser de outro.
+                    ConversationKind::UserMessage { text, parts, origin } => EventKind::UserMessage {
+                        text, parts, origin: origin.or(Some(MessageOrigin::User)), plugin: None, attachments: Vec::new(),
+                        message_id: None, from: None, author: None, by_tool: false,
+                    },
                     ConversationKind::Message { text } => EventKind::Message { text },
                     ConversationKind::Thinking { text } if text.trim().is_empty() => continue,
                     ConversationKind::Thinking { text } => EventKind::Thinking { text },
@@ -408,7 +412,7 @@ impl Manager {
             out.push(crate::store::TurnUsage {
                 at: sample.at, first_at: Some(sample.at), last_at: sample.at, active_seconds: None,
                 model, provider: sample.provider, plan: sample.plan, tokens: sample.tokens, money, attribution,
-                partial: sample.tokens.is_none(),
+                partial: sample.tokens.is_none(), origin: sample.origin.or(Some(MessageOrigin::User)),
             });
         }
         out

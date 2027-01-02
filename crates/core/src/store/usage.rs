@@ -1,6 +1,7 @@
 //! Histórico de uso (decisão 0015). Nenhuma linha tem chave estrangeira para o estado operacional.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::path::Path;
 
 use chrono::{DateTime, Duration, Utc};
@@ -9,13 +10,14 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::cost::{UsageInput, usage_cost};
-use crate::model::{AgentKind, ModelPrice, Task, TaskStatus, TokenUsage, UsageRow, UsageSource};
+use crate::model::{AgentKind, MessageOrigin, ModelPrice, OriginFilter, Task, TaskStatus, TokenUsage, UsageRow, UsageSource};
 
 use super::{Store, agent_of, has_column, has_setting, utc};
 
 mod context;
 mod csv;
 mod cumulative;
+mod origin;
 mod query;
 
 #[cfg(test)]
@@ -63,6 +65,9 @@ pub struct HistoryFilter {
     /// Traz os ids contados em cada linha do uso agregado ([`crate::model::UsageSubjects`]).
     #[serde(default)]
     pub subjects: bool,
+    /// Só o uso do que estas origens pediram.
+    #[serde(default)]
+    pub origin: OriginFilter,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -171,6 +176,26 @@ pub struct UsageObservation {
     pub money: UsageMoney,
     pub legacy: bool,
     pub partial: bool,
+    /// Quem pediu o que gastou isto. Ausente: não se sabe, ou foi mais de um (`origins`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub origin: Option<MessageOrigin>,
+    /// A divisão da hora de uma sessão entre quem pediu, quando foi mais de um. Soma o mesmo que a linha.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<OriginShare>>")]
+    pub origins: Vec<OriginShare>,
+}
+
+/// A parte de uma observação que um pedido de `origin` gastou.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct OriginShare {
+    /// Nulo: não se sabe.
+    pub origin: Option<MessageOrigin>,
+    pub tokens: Option<TokenUsage>,
+    pub money: UsageMoney,
+    pub first_at: Option<DateTime<Utc>>,
+    pub last_at: Option<DateTime<Utc>>,
 }
 
 impl UsageObservation {
@@ -178,7 +203,8 @@ impl UsageObservation {
         Self { source, agent, project, task_id: None, turn: None, retry_of: None, parent_id: None, root_id: None,
             session_id: None, session_parent: None, session_root: None, attribution: UsageAttribution::default(), result: None,
             preset_id: None, preset_label: None, provider: None, model: None, plan: None, at: None, first_at: None,
-            last_at: None, active_seconds: None, tokens: None, money: UsageMoney::default(), legacy: false, partial: false }
+            last_at: None, active_seconds: None, tokens: None, money: UsageMoney::default(), legacy: false, partial: false,
+            origin: None, origins: Vec::new() }
     }
 }
 
@@ -195,6 +221,7 @@ pub(crate) struct TurnUsage {
     pub money: UsageMoney,
     pub attribution: UsageAttribution,
     pub partial: bool,
+    pub origin: Option<MessageOrigin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
@@ -223,6 +250,8 @@ pub struct UsageHistory {
     pub deliveries: UsageDeliveries,
     /// Gasto atribuído a cada épico, feature e tarefa planejada no filtro, do maior para o menor.
     pub work: Vec<UsageWorkSpend>,
+    /// O uso do filtro por quem pediu, do maior gasto para o menor.
+    pub by_origin: Vec<UsageOriginSpend>,
     pub more_observations: bool,
     pub more_attempts: bool,
 }
@@ -236,6 +265,20 @@ pub struct UsageWorkSpend {
     pub id: Uuid,
     pub spent_usd: Option<f64>,
     pub api_equivalent_usd: Option<f64>,
+    pub observations: u64,
+    pub unpriced_observations: u64,
+}
+
+/// O uso dos pedidos de uma origem. Tokens e dinheiro somam o total do filtro; uma observação com pedidos de mais de uma conta em cada.
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct UsageOriginSpend {
+    /// Nulo: não se sabe.
+    pub origin: Option<MessageOrigin>,
+    pub spent_usd: Option<f64>,
+    pub api_equivalent_usd: Option<f64>,
+    pub tokens_in: u64,
+    pub tokens_out: u64,
     pub observations: u64,
     pub unpriced_observations: u64,
 }
@@ -461,9 +504,10 @@ fn write_observation(conn: &Connection, subject: &str, unit: i64, part: &str, lo
         ).optional()?;
         if let Some(old) = old {
             sum = serde_json::from_str::<UsageObservation>(&old)?;
+            sum.share_with(value);
             if let Some(tokens) = value.tokens { sum.tokens = Some(sum.tokens.unwrap_or_default() + tokens); }
             sum.money.add(&value.money);
-            sum.first_at = match (sum.first_at, value.first_at) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) };
+            sum.first_at = origin::earliest(sum.first_at, value.first_at);
             sum.last_at = sum.last_at.max(value.last_at);
             sum.partial |= value.partial;
             &sum
@@ -521,6 +565,7 @@ pub(super) fn record_turn(conn: &Connection, task: &Task, first_part: usize, usa
         row.money = u.money.clone();
         row.attribution = u.attribution;
         row.partial = u.partial;
+        row.origin = u.origin;
         write_observation(conn, &id, task.turns.into(), &part, Some(a.logical_id), &row, false)?;
     }
     Ok(())
@@ -806,26 +851,30 @@ impl Store {
                 && let Some(model) = row.model.as_deref().filter(|m| !m.trim().is_empty())
                 && let Some(price) = pricing.price(row.agent, model)
             {
-                row.money = UsageMoney::observed(UsageInput {
+                let priced = |tokens: &TokenUsage| UsageMoney::observed(UsageInput {
                     agent: row.agent,
                     model,
-                    tokens: &tokens,
+                    tokens,
                     reported_usd: None,
                     subscription: is_sub,
                     price: Some(price),
                 });
+                row.money = priced(&tokens);
+                for share in &mut row.origins { share.money = priced(&share.tokens.unwrap_or_default()); }
                 report.repriced += 1;
                 changed = true;
             } else if is_sub && has_spent {
-                let spent = row.money.spent_reported_usd.unwrap_or(0.0)
-                    + row.money.spent_estimated_usd.unwrap_or(0.0)
-                    + row.money.legacy_spent_usd.unwrap_or(0.0);
-                row.money.api_equivalent_usd = Some(row.money.api_equivalent_usd.unwrap_or(0.0) + spent);
-                row.money.spent_reported_usd = None;
-                row.money.spent_estimated_usd = None;
-                row.money.legacy_spent_usd = None;
-                if row.agent != AgentKind::Omp {
-                    row.money.subscription = Some(true);
+                for money in std::iter::once(&mut row.money).chain(row.origins.iter_mut().map(|share| &mut share.money)) {
+                    let spent = money.spent_reported_usd.unwrap_or(0.0)
+                        + money.spent_estimated_usd.unwrap_or(0.0)
+                        + money.legacy_spent_usd.unwrap_or(0.0);
+                    money.api_equivalent_usd = Some(money.api_equivalent_usd.unwrap_or(0.0) + spent);
+                    money.spent_reported_usd = None;
+                    money.spent_estimated_usd = None;
+                    money.legacy_spent_usd = None;
+                    if row.agent != AgentKind::Omp {
+                        money.subscription = Some(true);
+                    }
                 }
                 report.reclassified += 1;
                 changed = true;
@@ -878,7 +927,7 @@ pub(super) fn record_session_chunk(
         let money = pricing.money(agent, model, sample.tokens, sample.reported_usd, sample.plan.as_deref());
         let part = serde_json::to_string(&(&sample.model, &sample.provider, &sample.plan, money.rate,
             money.subscription, sample.reported_usd.is_some()))?;
-        let row = parts.entry((at.timestamp_micros(), part)).or_insert_with(|| {
+        let new = |tokens, money, first_at, last_at| {
             let mut row = UsageObservation::empty(UsageSource::Session, agent, cursor.project.clone());
             row.session_id = Some(id.to_owned());
             row.session_parent.clone_from(&file.parent);
@@ -887,15 +936,22 @@ pub(super) fn record_session_chunk(
             row.model.clone_from(&sample.model);
             row.provider.clone_from(&sample.provider);
             row.plan.clone_from(&sample.plan);
-            row.money.rate = money.rate;
-            row.money.subscription = money.subscription;
+            (row.tokens, row.money, row.first_at, row.last_at) = (tokens, money, first_at, last_at);
+            row.origin = sample.origin;
             row
-        });
-        if let Some(tokens) = sample.tokens { row.tokens = Some(row.tokens.unwrap_or_default() + tokens); }
-        row.money.add(&money);
-        row.first_at = Some(row.first_at.map_or(sample.at, |old| old.min(sample.at)));
-        row.last_at = Some(row.last_at.map_or(sample.at, |old| old.max(sample.at)));
-        row.partial |= sample.tokens.is_none();
+        };
+        let one = new(sample.tokens, money, Some(sample.at), Some(sample.at));
+        match parts.entry((at.timestamp_micros(), part)) {
+            Entry::Vacant(place) => { place.insert(UsageObservation { partial: sample.tokens.is_none(), ..one }); }
+            Entry::Occupied(mut place) => {
+                let row = place.get_mut();
+                row.share_with(&one);
+                if let Some(tokens) = one.tokens { row.tokens = Some(row.tokens.unwrap_or_default() + tokens); }
+                row.money.add(&one.money);
+                (row.first_at, row.last_at) = (origin::earliest(row.first_at, one.first_at), row.last_at.max(one.last_at));
+                row.partial |= sample.tokens.is_none();
+            }
+        }
     }
     for ((at, part), row) in parts {
         write_observation(conn, id, at, &part, None, &row, true)?;

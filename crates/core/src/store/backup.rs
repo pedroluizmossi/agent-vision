@@ -1,4 +1,5 @@
-//! Cópia do banco antes das migrações, quando ele vai ser aberto por outra versão do agent-vision (ADR 0077).
+//! Cópia do banco antes das migrações, quando ele vai ser aberto por outra versão do agent-vision (ADR 0077) ou quando as mensagens dele
+//! ainda vão ser convertidas ([`message_format::pending`]), seja qual for a versão.
 //!
 //! As migrações rodam ao abrir e não têm volta. A cópia fica em `<banco>.copies/<versão anterior>_<data>.db`, com as
 //! [`KEEP`] mais novas.
@@ -21,7 +22,7 @@ use anyhow::Context;
 use chrono::{NaiveDateTime, Utc};
 use rusqlite::{Connection, OptionalExtension};
 
-use super::has_table;
+use super::{has_table, message_format};
 
 /// Quantas cópias ficam.
 const KEEP: usize = 3;
@@ -49,7 +50,8 @@ fn enabled_from(var: Option<&str>) -> bool {
     !matches!(var.map(|v| v.trim().to_ascii_lowercase()).as_deref(), Some("0" | "false" | "off" | "no"))
 }
 
-/// Copia o banco se quem o abriu por último foi outra versão. Um banco novo não tem o que copiar.
+/// Copia o banco se quem o abriu por último foi outra versão, ou se as mensagens dele ainda vão ser convertidas: um build da mesma versão
+/// também converte. Um banco novo não tem o que copiar.
 pub(super) fn before_migrations(conn: &Connection, db: &Path, version: &str) -> anyhow::Result<()> {
     let is_new: bool = conn.query_row("SELECT NOT EXISTS (SELECT 1 FROM sqlite_master)", [], |r| r.get(0))?;
     if is_new {
@@ -59,7 +61,7 @@ pub(super) fn before_migrations(conn: &Connection, db: &Path, version: &str) -> 
         true => conn.query_row("SELECT data FROM settings WHERE key = ?1", [VERSION_KEY], |r| r.get::<_, String>(0)).optional()?,
         false => None,
     };
-    if previous.as_deref() == Some(version) {
+    if previous.as_deref() == Some(version) && !message_format::pending(conn)? {
         return Ok(());
     }
     let previous = previous.unwrap_or_else(|| UNKNOWN.to_owned());
@@ -243,6 +245,31 @@ mod tests {
         // Voltar para uma versão mais antiga também é trocar.
         drop(Store::open_as(&db, "1.0.0", true).unwrap());
         assert!(copies(&db).iter().any(|n| n.starts_with("1.0.1-beta.2_")));
+    }
+
+    #[test]
+    fn mensagens_a_converter_pedem_copia_na_mesma_versao() {
+        let (_dir, db) = scene();
+        let old = |db: &Path| {
+            drop(Store::open_as(db, "1.0.0", true).unwrap());
+            let data = serde_json::json!({ "id": uuid::Uuid::nil(), "agent": "codex", "prompt": "veja\n\n[Tela atual: Início (/)]", "cwd": "/p", "status": "completed", "created_at": "2026-01-01T00:00:00Z" });
+            let conn = Connection::open(db).unwrap();
+            conn.execute("INSERT INTO tasks (id, status, created_at, data) VALUES (?1, 'completed', '2026-01-01T00:00:00Z', ?2)", [uuid::Uuid::nil().to_string(), data.to_string()]).unwrap();
+            conn.execute("DELETE FROM settings WHERE key = ?1", [message_format::DONE]).unwrap();
+        };
+        let prompt = |db: &Path| Connection::open(db).unwrap().query_row("SELECT json_extract(data,'$.prompt') FROM tasks", [], |r| r.get::<_, String>(0)).unwrap();
+        old(&db);
+        drop(Store::open_as(&db, "1.0.0", true).unwrap());
+        let names = copies(&db);
+        assert_eq!(names.len(), 1, "{names:?}");
+        assert!(prompt(&folder(&db).join(&names[0])).contains("[Tela atual: ") && prompt(&db) == "veja");
+        drop(Store::open_as(&db, "1.0.0", true).unwrap());
+        assert_eq!(copies(&db).len(), 1, "convertido, não copia de novo");
+        // Com a cópia desligada, converte sem ela.
+        let (_dir, db) = scene();
+        old(&db);
+        drop(Store::open_as(&db, "1.0.0", false).unwrap());
+        assert!(copies(&db).is_empty() && prompt(&db) == "veja");
     }
 
     #[test]

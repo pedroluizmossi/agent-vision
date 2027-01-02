@@ -6,10 +6,11 @@ import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { CheckIcon, HistoryIcon, Undo2Icon } from "lucide-react";
 import { AGENT_LABEL, api, isIdle, type AgentKind, type Task } from "@/api";
+import type { RewoundMessage } from "@/bindings/core";
 import { useAgentFeature } from "@/lib/daemon";
 import { returnToDraft, type WorkspaceUpdate } from "@/lib/task-workspace";
 
-type Scope = { id: string; agent: AgentKind; restore: (text: string) => void };
+type Scope = { id: string; agent: AgentKind; restore: (message: RewoundMessage) => void };
 const Rewind = createContext<Scope | null>(null);
 
 /**
@@ -25,7 +26,7 @@ export function RewindScope({ task, update, children }: { task?: Task; update: W
   const value = useMemo<Scope | null>(() => able && id && agent ? {
     id, agent,
     // O que já estava escrito no campo fica, depois da mensagem que voltou.
-    restore: (text) => latest.current((state) => returnToDraft(state, text, "before")),
+    restore: (message) => latest.current((state) => returnToDraft(state, message, "before")),
   } : null, [able, id, agent]);
   return <Rewind.Provider value={value}>{children}</Rewind.Provider>;
 }
@@ -54,7 +55,7 @@ function RewindDialog({ scope, seq, close }: { scope: Scope; seq: number; close:
   const preview = useQuery({ queryKey: ["rewind", scope.id, seq], queryFn: () => api.rewindPreview(scope.id, seq), retry: false, gcTime: 0, staleTime: 0 });
   const rewind = useMutation({
     mutationFn: () => api.rewindTask(scope.id, seq, files),
-    onSuccess: (text) => { scope.restore(text); close(); },
+    onSuccess: (message) => { scope.restore(message); close(); },
   });
   const changed = preview.data?.files;
   return (

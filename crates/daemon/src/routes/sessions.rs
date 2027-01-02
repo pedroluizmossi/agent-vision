@@ -234,6 +234,10 @@ async fn session_conversation(
     let reader = s.sessions.clone();
     // Sessão filha (fora da lista): o arquivo vem do índice do daemon, nunca do cliente.
     let read = move |m: &Manager| match reader.conversation(projects.clone(), agent, &id) {
+        Ok(Some(mut events)) => {
+            m.origins_of_task_session(&id, &mut events)?;
+            Ok(Ok(Some(events)))
+        }
         Ok(None) => Ok(match indexed_in_projects(m, agent, &id, &projects)? {
             Some(found) => av_core::sessions::indexed_conversation(std::path::Path::new(&found.path), agent, &id).map(Some),
             None => Ok(None),
@@ -268,6 +272,8 @@ struct ContinueBody {
     /// Arquivos da mensagem, de `POST /api/attachments`. Como no envio de uma tarefa, só com o token mestre.
     #[serde(default)]
     attachments: Vec<String>,
+    #[serde(default)]
+    parts: Vec<av_core::model::MessagePart>,
 }
 
 /// Continua uma sessão local da CLI como tarefa (ou chat) do daemon, na pasta da sessão e com o nome dela. A tarefa
@@ -276,8 +282,9 @@ async fn continue_session(
     State(s): State<AppState>,
     caller: crate::scopes::Caller,
     Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
-    Json(body): Json<ContinueBody>,
+    Json(mut body): Json<ContinueBody>,
 ) -> ApiResult {
+    body.parts = caller.accept_parts(body.parts)?;
     if !body.attachments.is_empty() && !caller.is_master() {
         return Err(crate::scopes::forbidden("só o token mestre anexa arquivos").into());
     }
@@ -324,12 +331,13 @@ async fn continue_session(
         skills: None,
         account: place.account,
         chosen_by: None,
+        parts: body.parts,
     };
     if let Some(denied) = super::tasks::plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd).await {
         return Err(denied.into());
     }
     let meta = origin(&caller, agent, &id);
-    let options = av_core::SubmitOptions { meta, attachments: body.attachments, from_user: caller.is_master(), ..Default::default() };
+    let options = av_core::SubmitOptions { meta, attachments: body.attachments, from_user: caller.is_master(), origin: caller.origin(), plugin: caller.plugin(), ..Default::default() };
     let manager = s.manager.clone();
     let task = blocking(&manager, move |m| {
         let task = m.continue_session_with(spec, id, options)?;
@@ -424,12 +432,13 @@ async fn hand_off(
         // Ida para o Claude Code: a conta sai do projeto e dos padrões, como em qualquer envio.
         account: None,
         chosen_by: None,
+        parts: body.parts,
     };
     if let Some(denied) = super::tasks::plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd).await {
         return Err(denied.into());
     }
     let meta = origin(&caller, from, &id);
-    let options = av_core::SubmitOptions { meta, attachments: body.attachments, from_user: caller.is_master(), ..Default::default() };
+    let options = av_core::SubmitOptions { meta, attachments: body.attachments, from_user: caller.is_master(), origin: caller.origin(), plugin: caller.plugin(), ..Default::default() };
     let manager = s.manager.clone();
     let task = blocking(&manager, move |m| {
         let (task, _) = m.submit_with(spec, options)?;

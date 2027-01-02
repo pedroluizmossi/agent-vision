@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use crate::model::{EventKind, Task, TaskEvent};
+use crate::model::{EventKind, MessageOrigin, MessagePart, Task, TaskEvent, attached};
 
 /// Saída de ferramenta maior que isso é cortada: o arquivo é para ler, não para reproduzir.
 const MAX_OUTPUT: usize = 4000;
@@ -39,13 +39,57 @@ fn cut(text: &str) -> String {
     format!("{head}\n… (cortado)")
 }
 
+/// A pergunta respondida, o texto escrito e, numa lista, o nome do que foi junto: o conteúdo das partes é dado para o agent. É a mesma forma
+/// da sessão que o app exporta (`app/src/lib/session-markdown.ts`).
+fn write_message(out: &mut String, who: &str, text: &str, parts: &[MessagePart]) {
+    let _ = writeln!(out, "## {who}\n");
+    for part in parts {
+        if let MessagePart::Answer { question, .. } = part {
+            for line in question.lines() {
+                let _ = writeln!(out, "> {line}");
+            }
+            let _ = writeln!(out);
+        }
+    }
+    if !text.trim().is_empty() {
+        let _ = writeln!(out, "{}\n", text.trim());
+    }
+    for note in parts {
+        if let MessagePart::AgentNote { from, body, .. } = note {
+            let _ = writeln!(out, "**{from}**\n\n{}\n", body.trim());
+        }
+    }
+    // A pergunta e o recado já foram escritos.
+    let rest: Vec<MessagePart> = parts.iter().filter(|part| !matches!(part, MessagePart::Answer { .. } | MessagePart::AgentNote { .. })).cloned().collect();
+    let attached = attached(&rest);
+    if !attached.is_empty() {
+        let _ = writeln!(out, "Foi com a mensagem:\n");
+    }
+    for line in &attached {
+        let _ = writeln!(out, "- {}", line.replace('\n', " "));
+    }
+    if !attached.is_empty() {
+        let _ = writeln!(out);
+    }
+}
+
+/// Quem pediu, no título da mensagem.
+fn who(origin: Option<MessageOrigin>, plugin: Option<&str>) -> String {
+    match (origin.and_then(MessageOrigin::label), plugin) {
+        (None, _) => "Você".to_owned(),
+        (Some(label), Some(plugin)) => format!("{label} {plugin}"),
+        (Some(label), None) => label.to_owned(),
+    }
+}
+
 pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) -> String {
     let mut out = String::new();
     // O nome que o usuário deu à tarefa vence.
+    let prompt = task.spec.shown_prompt();
     let title = [&task.title, &task.spec.role]
         .into_iter()
         .find_map(|name| name.as_deref().map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned))
-        .unwrap_or_else(|| task.spec.prompt.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("").chars().take(80).collect());
+        .unwrap_or_else(|| prompt.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("").chars().take(80).collect());
     let _ = writeln!(out, "# {title}\n");
     let mut meta = vec![
         format!("- **Agent:** {}", task.spec.agent.label()),
@@ -73,7 +117,7 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
 
     // Tarefas antigas não gravaram a instrução inicial como evento.
     if !events.iter().any(|e| matches!(e.kind, EventKind::UserMessage { .. })) {
-        let _ = writeln!(out, "## Você\n\n{}\n", task.spec.prompt.trim());
+        write_message(&mut out, &who(task.origin, task.origin_plugin.as_deref()), &task.spec.prompt, &task.spec.parts);
     }
     let mut last_speaker = "";
     for event in events {
@@ -136,9 +180,9 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                 let _ = writeln!(out, "> _A conversa voltou a uma mensagem anterior: o que veio depois dela, até aqui, saiu do contexto do agent._\n");
                 last_speaker = "";
             }
-            EventKind::UserMessage { text, attachments, author, .. } => {
-                let who = author.as_ref().map_or_else(|| "Você".to_owned(), |author| author.label());
-                let _ = writeln!(out, "## {who}\n\n{}\n", text.trim());
+            EventKind::UserMessage { text, parts, origin, plugin, attachments, author, .. } => {
+                let who = author.as_ref().map_or_else(|| who(*origin, plugin.as_deref()), |author| author.label());
+                write_message(&mut out, &who, text, parts);
                 for a in attachments {
                     let _ = writeln!(out, "- anexo: `{}`\n", a.name);
                 }
@@ -275,6 +319,18 @@ mod tests {
     }
 
     #[test]
+    fn a_mensagem_sai_com_a_pergunta_o_texto_e_o_nome_do_que_foi_junto() {
+        let parts: Vec<MessagePart> = serde_json::from_value(serde_json::json!([
+            { "type": "answer", "number": 1, "question": "Qual\nbanco?" },
+            { "type": "agent_note", "from": "revisor", "body": "achei um erro" },
+            { "type": "reference", "kind": "item", "label": "#1 Login", "text": "segredo do item" },
+        ])).unwrap();
+        let mut out = String::new();
+        write_message(&mut out, "Você", "Postgres", &parts);
+        assert_eq!(out, "## Você\n\n> Qual\n> banco?\n\nPostgres\n\n**revisor**\n\nachei um erro\n\nFoi com a mensagem:\n\n- referência: #1 Login\n\n");
+    }
+
+    #[test]
     fn sem_ferramentas_fica_so_a_conversa() {
         let md = task_markdown(&task(), &events(), ExportOptions { tools: false, thinking: true });
         assert!(!md.contains("Ferramenta"));
@@ -320,7 +376,7 @@ pub fn tasks_csv(tasks: &[Task], sep: char) -> String {
             t.spec.agent.as_str().to_owned(),
             csv_text(t.spec.model.as_deref().unwrap_or_default()),
             csv_text(t.spec.role.as_deref().unwrap_or_default()),
-            csv_text(&t.spec.prompt),
+            csv_text(&t.spec.shown_prompt()),
             csv_text(&t.spec.cwd),
             t.cost_usd.map(decimal).unwrap_or_default(),
             duration,

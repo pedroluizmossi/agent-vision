@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { HistoryIcon, StarIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -16,7 +16,7 @@ import { PromptMenu } from "./PromptMenu";
 const ghostButton = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-0.5 text-xs shadow-none";
 
 /** As instruções: anexos (botão, colar ou arrastar), `@arquivo`, favoritos, prompts recentes (também por ↑/↓) e o erro do envio. */
-export function PromptField({ projectId, prompt, onPromptChange, promptRef, history, historyIndex, onHistoryIndexChange, attachments, error }: {
+export function PromptField({ projectId, prompt, onPromptChange, promptRef, history, historyIndex, onHistoryIndexChange, attachments, chips, error }: {
   projectId: string | undefined;
   prompt: string;
   onPromptChange: (prompt: string) => void;
@@ -25,6 +25,8 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
   historyIndex: number;
   onHistoryIndexChange: (index: number) => void;
   attachments: AttachmentDraft;
+  /** O que foi com o pedido que este repete ou continua. */
+  chips?: ReactNode;
   error: string | null;
 }) {
   const { t } = useTranslation();
@@ -93,6 +95,7 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
         </span>
       </span>
       <AttachmentStrip draft={attachments} />
+      {chips}
       <Textarea
         autoFocus
         rows={6}
@@ -128,7 +131,7 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
           onPromptChange(next === -1 ? "" : history[next]);
         }}
         submitShortcut="mod+enter"
-        required
+        required={!chips}
         placeholder={t("delegate.instructionsPlaceholder")}
         className="min-h-36 flex-1 resize-none font-mono text-sm leading-relaxed"
       />

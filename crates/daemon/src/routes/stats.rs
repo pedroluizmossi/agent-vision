@@ -53,6 +53,9 @@ struct UsageQuery {
     model: Option<String>,
     preset: Option<Uuid>,
     result: Option<av_core::TaskStatus>,
+    /// Quem pediu (`user,agent`; `unknown`: não se sabe). Só no uso.
+    #[serde(default)]
+    origin: av_core::model::OriginFilter,
 }
 
 async fn project_deliveries(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<UsageQuery>) -> Response {
@@ -105,7 +108,7 @@ async fn usage_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> 
     let history = HistoryFilter {
         source: match (tasks, sessions) { (true, false) => HistorySource::Tasks, (false, true) => HistorySource::Sessions, _ => HistorySource::All },
         from: q.from.or_else(|| Some(usage_since(days, q.tz_offset))),
-        to: q.to, project: q.project, agent: q.agent, model: q.model, preset: q.preset, result: q.result, subjects: q.subjects,
+        to: q.to, project: q.project, agent: q.agent, model: q.model, preset: q.preset, result: q.result, subjects: q.subjects, origin: q.origin,
         tz_offset: Some(q.tz_offset), ..Default::default()
     };
     respond(blocking(&s.manager, move |m| m.durable_usage(&history)).await)
@@ -135,6 +138,9 @@ struct ContextQuery {
     /// Com `task`, de quais turnos vem a composição: `all` (padrão) ou `last`, só do último.
     #[serde(default)]
     parts: av_core::turn_context::ContextParts,
+    /// Só os turnos que estas origens pediram, como em `/api/stats/usage`.
+    #[serde(default)]
+    origin: av_core::model::OriginFilter,
     /// Quantas tarefas (padrão 20, máximo 200).
     limit: Option<usize>,
 }
@@ -144,7 +150,7 @@ async fn context_stats(State(s): State<AppState>, Query(q): Query<ContextQuery>)
     if q.from.zip(q.to).is_some_and(|(from, to)| from >= to) {
         return error(StatusCode::BAD_REQUEST, "período de uso inválido");
     }
-    let filter = HistoryFilter { from: q.from, to: q.to, limit: q.limit, ..Default::default() };
+    let filter = HistoryFilter { from: q.from, to: q.to, limit: q.limit, origin: q.origin, ..Default::default() };
     let scope = match super::tasks::project_scope(q.project) {
         Ok(scope) => scope,
         Err(e) => return super::manager_error(e),

@@ -67,7 +67,7 @@ use crate::bots::{
 };
 use crate::providers::Capability;
 use crate::providers::pulls::{self, RepoId};
-use crate::model::{Autonomy, BusMessage, Project, PullChecks, Task, TaskFilter, TaskSpec, WorkItemRef};
+use crate::model::{Autonomy, BusMessage, MessageOrigin, MessagePart, Project, PullChecks, Task, TaskFilter, TaskSpec, WorkItemRef};
 use crate::store::bots::{self as db, SeenRow};
 use crate::store::{WorkflowRunFilter, off_runtime};
 use crate::workflows::WorkflowRun;
@@ -462,13 +462,13 @@ impl Manager {
             None => None,
         };
         let prompt = input.prompt.trim().replace("{{bot.name}}", &bot.name).replace("{{project.name}}", &project.name);
-        if prompt.is_empty() && bot.instructions.is_empty() {
+        if prompt.is_empty() && input.parts.is_empty() && bot.instructions.is_empty() {
             return Err(invalid(format!("diga o que o bot {} deve fazer: ele não tem missão", bot.name)));
         }
-        let context = match &parent {
-            Some(parent) if input.context => crate::bots::conversation_context(&self.inner.store.events(parent.id, None)?),
-            _ => None,
-        };
+        let mut parts = input.parts.clone();
+        if let Some(parent) = parent.as_ref().filter(|_| input.context) {
+            parts.extend(self.conversation_part(parent.id)?);
+        }
         let mut autonomy =
             preset.as_ref().map(|p| p.autonomy).or(project.defaults.autonomy).unwrap_or_default();
         if input.source.unattended() {
@@ -513,13 +513,8 @@ impl Manager {
             shared_dirs: Vec::new(),
             panels: false,
             agent: self.pick_agent(preset.as_ref(), &project)?,
-            prompt: {
-                let asked = if prompt.is_empty() { MISSION_ONLY.to_owned() } else { prompt.clone() };
-                match &context {
-                    Some(context) => format!("{asked}\n\n---\n\n{context}"),
-                    None => asked,
-                }
-            },
+            prompt: if prompt.is_empty() && input.parts.is_empty() { MISSION_ONLY.to_owned() } else { prompt.clone() },
+            parts,
             cwd: project.path.clone(),
             role: None,
             model: None,
@@ -589,7 +584,8 @@ impl Manager {
             }
             None => {}
         }
-        let options = SubmitOptions { meta, client_ref: input.client_ref.clone(), ..SubmitOptions::default() };
+        let asked = input.origin.or(input.source.unattended().then_some(MessageOrigin::Automation));
+        let options = SubmitOptions { meta, client_ref: input.client_ref.clone(), origin: asked, ..SubmitOptions::default() };
         let (task, created) = match &parent {
             Some(parent) => self.submit_bot_child(parent, spec, options, fallback)?,
             None => match self.submit_with(spec.clone(), options.clone()) {
@@ -657,13 +653,18 @@ impl Manager {
         Ok((task, true))
     }
 
+    /// As últimas mensagens da conversa `id`, que vão com o pedido ao bot.
+    fn conversation_part(&self, id: Uuid) -> Result<Option<MessagePart>> {
+        Ok(crate::bots::conversation_context(&self.inner.store.events(id, None)?).map(|text| MessagePart::Conversation { text }))
+    }
+
     /// Continua uma execução do bot pedida por `input.parent_id` (`BotRunInput::continue_id`): o pedido vai como nova
     /// instrução da mesma sessão, invocada pela mãe (o resultado volta a ela, ADR 0022). A execução precisa ser deste
     /// bot, filha da mãe e estar parada.
     fn bot_continue(&self, bot: &Bot, input: &BotRunInput, child: Uuid) -> Result<Task> {
         let parent = input.parent_id.ok_or_else(|| invalid("continuar pede a tarefa que pede (`parent_id`)"))?;
         let prompt = input.prompt.trim();
-        if prompt.is_empty() {
+        if crate::model::is_blank(prompt, &input.parts) {
             return Err(invalid(format!("diga o que o bot {} deve fazer agora", bot.name)));
         }
         if prompt.len() > MAX_RUN_PROMPT {
@@ -673,11 +674,9 @@ impl Manager {
         if run.parent_id != Some(parent) || run.meta.get("bot.id") != Some(&bot.id.to_string()) {
             return Err(invalid(format!("essa execução não é um pedido desta tarefa ao bot {}", bot.name)));
         }
-        let mut message = prompt.to_owned();
-        if input.context
-            && let Some(context) = crate::bots::conversation_context(&self.inner.store.events(parent, None)?)
-        {
-            message = format!("{message}\n\n---\n\n{context}");
+        let mut options = super::MessageOptions { parts: input.parts.clone(), origin: input.origin, ..Default::default() };
+        if input.context {
+            options.parts.extend(self.conversation_part(parent)?);
         }
         let task = {
             let _parent_claim = self.inner.claims.lock(parent);
@@ -685,7 +684,7 @@ impl Manager {
                 return Err(invalid("a tarefa que pede foi cancelada: o resultado não teria para onde voltar"));
             }
             let _claim = self.inner.claims.lock(child);
-            self.send_locked(child, message, super::MessageOptions::default(), super::chat::TurnOrigin::Invoked(parent))?
+            self.send_locked(child, prompt.to_owned(), options, super::chat::TurnOrigin::Invoked(parent))?
         };
         // A mãe parada volta a esperar a entrega, como no primeiro pedido.
         self.deliver(parent);
@@ -721,6 +720,7 @@ impl Manager {
             project_id: project.map(|p| p.id),
             source: RunSource::Manual,
             parent_id: Some(parent),
+            origin: Some(MessageOrigin::Agent),
             ..BotRunInput::default()
         };
         self.bot_run(bot.id, input)
@@ -961,6 +961,7 @@ impl Manager {
             parent_id: None,
             context: false,
             continue_id: None,
+            ..BotRunInput::default()
         };
         let fill = |text: &str| events::fill(events::pull_names(text, pull, &bot.name), || events::pull_data(pull));
         let result = self.bot_trigger_run(bot, trigger, input, None, &fill);
@@ -1018,6 +1019,7 @@ impl Manager {
                     parent_id: None,
                     context: false,
                     continue_id: None,
+                    ..BotRunInput::default()
                 };
                 let fill = |text: &str| events::fill(events::task_names(text, task, &project.name, &bot.name), || events::task_data(task, &project.name));
                 let outcome = self.bot_trigger_run(bot, trigger, input, Some(Origin::Task(task, &project.name)), &fill);
@@ -1082,6 +1084,7 @@ impl Manager {
                         parent_id: None,
                         context: false,
                         continue_id: None,
+                        ..BotRunInput::default()
                     };
                     // O item barrado pelo teto por hora fica visto: só o histórico do bot o registra.
                     let fill = |text: &str| events::fill(events::item_names(text, &change, &bot.name), || events::item_data(&change));

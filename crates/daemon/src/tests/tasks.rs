@@ -146,6 +146,8 @@ async fn rotas_de_busca_uso_limpeza_e_exportacao() {
     // O recorte da barra de projetos, como na lista de tarefas.
     assert_eq!(call(&app, Method::GET, &format!("/api/stats/context?project=workspace:{}", uuid::Uuid::nil()), None).await.0, StatusCode::OK);
     assert_eq!(call(&app, Method::GET, "/api/stats/context?project=none", None).await.0, StatusCode::OK);
+    assert_eq!(call(&app, Method::GET, "/api/stats/context?origin=agent,unknown", None).await.0, StatusCode::OK);
+    assert_eq!(call(&app, Method::GET, "/api/stats/context?origin=x", None).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(call(&app, Method::GET, "/api/stats/context?project=x", None).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(call(&app, Method::GET, "/api/stats/context?from=2027-02-01T00:00:00Z&to=2027-01-01T00:00:00Z", None).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7", None).await, (StatusCode::OK, json!([])));
@@ -436,8 +438,18 @@ async fn a_mensagem_repetida_continua_de_quem_a_escreveu() {
         "started_at": null, "finished_at": null, "exit_code": null, "session_id": "s1", "cost_usd": null, "summary": null, "retry_of": null,
     })).unwrap()).unwrap();
     let author = json!({ "kind": "assistant", "task": Uuid::new_v4(), "name": "Assistente", "approved": true });
-    let event = json!({ "task_id": id, "seq": 1, "ts": "2026-12-31T10:00:00Z", "type": "user_message", "text": "mescle", "author": author });
+    let parts = json!([{ "type": "reference", "kind": "git", "label": "", "text": "Git (estado local)" }]);
+    let event = json!({ "task_id": id, "seq": 1, "ts": "2026-12-31T10:00:00Z", "type": "user_message", "text": "mescle", "parts": parts, "author": author });
     store.append_event(&serde_json::from_value(event).unwrap()).unwrap();
+    let others = [
+        json!({ "text": "investigue", "origin": "plugin", "plugin": "sentry" }), json!({ "text": "com partes", "parts": parts, "origin": "user" }),
+        json!({ "text": "sem partes", "origin": "user" }),
+    ];
+    for (seq, said) in (2..).zip(others) {
+        let mut event = json!({ "task_id": id, "seq": seq, "ts": "2026-12-31T10:00:00Z", "type": "user_message" });
+        event.as_object_mut().unwrap().extend(said.as_object().unwrap().clone());
+        store.append_event(&serde_json::from_value(event).unwrap()).unwrap();
+    }
     let manager = Manager::with_binaries(store, [(AgentKind::ClaudeCode, bin)].into()).unwrap();
     let app = router(manager.clone(), &Config::for_tests());
     let idle = async || {
@@ -452,16 +464,106 @@ async fn a_mensagem_repetida_continua_de_quem_a_escreveu() {
     let last = || serde_json::to_value(manager.events(id, None).unwrap().into_iter().rfind(|e| matches!(e.kind, av_core::EventKind::UserMessage { .. })).unwrap()).unwrap();
     for (body, expected) in [
         (json!({ "text": "mescle", "resend": 1 }), author.clone()),
-        (json!({ "text": "outra coisa", "resend": 1 }), json!(null)),
+        (json!({ "text": "", "resend": 1 }), author.clone()),
+        // O texto do corpo não vale: a mensagem é a do log.
+        (json!({ "text": "outra coisa", "resend": 1 }), author.clone()),
         (json!({ "text": "mescle", "author": author }), json!(null)),
     ] {
         let (status, answer) = call(&app, Method::POST, &uri, Some(body)).await;
         assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
         idle().await;
-        assert_eq!(last()["author"], expected);
+        assert_eq!((&last()["author"], &last()["text"]), (&expected, &json!("mescle")));
+        // O que ia junto volta com ela, e quem pediu sai do pedido ou do log, nunca do corpo.
+        assert_eq!(last()["parts"], if expected.is_null() { json!(null) } else { parts.clone() });
+        assert_eq!(last()["origin"], if expected.is_null() { "user" } else { "agent" });
         // Só o que o usuário escreveu conta como pedido dele, que é o que libera cadastrar um serviço.
         assert_eq!(manager.get_task(id).unwrap().asked_by_user, expected.is_null());
     }
+    let (status, answer) = call(&app, Method::POST, &uri, Some(json!({ "text": "x", "resend": 999 }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+
+    // O usuário repete a mensagem de um plugin como ela foi, e isso não a torna um pedido dele.
+    assert_eq!(call(&app, Method::POST, &uri, Some(json!({ "text": "", "resend": 2 }))).await.0, StatusCode::ACCEPTED);
+    idle().await;
+    assert_eq!((&last()["text"], &last()["origin"], &last()["plugin"]), (&json!("investigue"), &json!("plugin"), &json!("sentry")));
+    assert!(!manager.get_task(id).unwrap().asked_by_user);
+
+    // Um token com escopo repete em nome dele, e só o que ele mesmo poderia mandar.
+    let (_, token) = scoped_token(&app, &["tasks:write"]).await;
+    let repeat = async |seq: u64| call_with(&app, Method::POST, &uri, Some(json!({ "text": "", "resend": seq })), Some(&token)).await;
+    assert_eq!(repeat(3).await.0, StatusCode::FORBIDDEN);
+    let (status, answer) = repeat(4).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+    idle().await;
+    assert_eq!(last()["text"], "sem partes");
+    assert_ne!(last()["origin"], "user", "a origem é a de quem repete");
+}
+
+/// As partes que o usuário manda chegam ao agent, e a referência longa vai cortada quando a conversa está cheia e a opção, ligada.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn partes_na_mensagem_e_a_referencia_encurtada() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("recebido");
+    let bin = av_fake_cli::sh(&dir.path().join("claude"), &format!(
+        "cat > '{}'\necho '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s1\"}}'\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}}'", log.display()));
+    let store = av_core::Store::in_memory().unwrap();
+    let id = Uuid::new_v4();
+    store.save_task(&serde_json::from_value(json!({
+        "id": id, "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "full", "status": "completed", "created_at": "2026-12-31T10:00:00Z",
+        "started_at": null, "finished_at": null, "exit_code": null, "session_id": "s1", "cost_usd": null, "summary": null, "retry_of": null, "origin": "agent",
+        "context": { "used": 90, "window": 100 },
+    })).unwrap()).unwrap();
+    let manager = Manager::with_binaries(store, [(AgentKind::ClaudeCode, bin)].into()).unwrap();
+    let app = router(manager.clone(), &Config::for_tests());
+    let uri = format!("/api/tasks/{id}/messages");
+    let reference = json!([{ "type": "reference", "kind": "git", "label": "", "text": "é".repeat(2000), "shortened": 7 }]);
+    let send = async || {
+        let (status, answer) = call(&app, Method::POST, &uri, Some(json!({ "text": "veja", "parts": reference }))).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+        for _ in 0..500 {
+            if manager.get_task(id).unwrap().status.is_idle() { break }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let said = manager.events(id, None).unwrap().into_iter().rfind(|e| matches!(e.kind, av_core::EventKind::UserMessage { .. })).unwrap();
+        let sent = std::fs::read_to_string(&log).unwrap();
+        (serde_json::to_value(said).unwrap()["parts"][0].clone(), sent)
+    };
+    // Desligada, vai inteira, e a marca do cliente não vale.
+    let (said, sent) = send().await;
+    assert!(said["shortened"].is_null() && sent.contains(&"é".repeat(2000)), "{said}");
+    for bad in [49, 96] {
+        assert_eq!(call(&app, Method::PUT, "/api/agent-helpers", Some(json!({ "shorten_references_at": bad }))).await.0, StatusCode::BAD_REQUEST);
+    }
+    let (status, helpers) = call(&app, Method::PUT, "/api/agent-helpers", Some(json!({ "shorten_references": true }))).await;
+    assert_eq!((status, &helpers["shorten_references_at"]), (StatusCode::OK, &json!(80)));
+    let (said, sent) = send().await;
+    assert_eq!((&said["shortened"], said["text"].as_str().unwrap().chars().count()), (&json!(2000), 2000), "o log guarda o texto inteiro");
+    assert!(sent.contains("encurtado: o texto inteiro tem 2000 caracteres") && !sent.contains(&"é".repeat(1501)), "{sent}");
+    // Abaixo do limite, inteira de novo.
+    call(&app, Method::PUT, "/api/agent-helpers", Some(json!({ "shorten_references_at": 95 }))).await;
+    assert!(send().await.0["shortened"].is_null());
+
+    // Quem pediu recorta a lista e a busca.
+    let count = async |uri: &str| { let (status, body) = call(&app, Method::GET, uri, None).await; (status.as_u16(), body.as_array().map(Vec::len)) };
+    assert_eq!(count("/api/tasks?chat=all&origin=agent,unknown").await, (200, Some(1)));
+    assert_eq!(count("/api/tasks?chat=all&origin=user").await, (200, Some(0)));
+    assert_eq!(count("/api/tasks?origin=marciano").await.0, 400);
+    let (_, found) = call(&app, Method::GET, "/api/search?q=veja&origin=user", None).await;
+    assert_eq!(found[0]["hits"][0]["origin"], "user", "{found}");
+    assert_eq!(count("/api/search?q=veja&origin=agent").await, (200, Some(0)));
+    assert_eq!(count("/api/stats/usage/history?origin=marciano").await.0, 400);
+    assert_eq!(call(&app, Method::GET, "/api/stats/usage?origin=user", None).await.0, StatusCode::OK);
+
+    // A parte que só o agent-vision escreve é recusada em toda rota que aceita partes.
+    let notice = json!([{ "type": "notice", "kind": "notice", "subject": "x" }]);
+    for uri in [uri.clone(), format!("/api/tasks/{id}/fork"), format!("/api/tasks/{id}/questions/1/answer"), format!("/api/bots/{id}/run"), "/api/sessions/codex/s/continue".into()] {
+        let (status, answer) = call(&app, Method::POST, &uri, Some(json!({ "text": "x", "prompt": "x", "parts": notice }))).await;
+        // O fork recusa campos que não conhece.
+        if uri.ends_with("/fork") { assert!(status.is_client_error(), "{uri}"); continue }
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}: {answer}");
+    }
+    assert_eq!(call(&app, Method::POST, &format!("/api/tasks/{id}/fork"), Some(json!({ "text": "x", "parts": notice }))).await.0, StatusCode::FORBIDDEN);
 }
 
 /// O comando executado pela conversa chega ao agent com a próxima mensagem do usuário (ADR 0068, issue #263).
@@ -525,9 +627,9 @@ async fn comando_da_conversa_vai_com_a_proxima_mensagem() {
         assert!(got.contains(part), "faltou {part}: {got}");
     }
     assert!(got.contains(&format!("\"cwd\": \"{}\"", project.display())) && !got.contains("\\n1000\\n") && got.len() < 3_000, "{got}");
-    // O usuário vê na conversa o mesmo texto.
+    // O log guarda o resultado à parte do que o usuário escreveu.
     let events = call(&app, Method::GET, &format!("/api/tasks/{}/events", task.id), None).await.1.to_string();
-    assert!(events.contains("<command-results>") && events.contains("saida-do-comando"), "{events}");
+    assert!(events.contains("\"text\":\"e agora?\",\"parts\":[{\"type\":\"commands\"") && !events.contains("<command-results>"), "{events}");
 
     // Uma vez só, e nunca o que o usuário tirou ou segurou.
     let list = call(&app, Method::GET, &commands, None).await.1;
@@ -556,7 +658,7 @@ async fn comando_da_conversa_vai_com_a_proxima_mensagem() {
     call(&app, Method::POST, "/api/terminals/run", Some(run("echo na-fila", task.id))).await;
     let (_, queued) = call(&app, Method::POST, &messages, Some(json!({ "text": "veja", "queue": true }))).await;
     let item = &queued["queue"][0];
-    assert!(item["text"].as_str().unwrap().contains("echo na-fila"), "{queued}");
+    assert_eq!((&item["text"], &item["parts"][0]["results"][0]["command"]), (&json!("veja"), &json!("echo na-fila")), "{queued}");
     let (status, _) = call(&app, Method::DELETE, &format!("/api/tasks/{}/queue/{}", task.id, item["id"].as_str().unwrap()), None).await;
     assert_eq!(status, StatusCode::OK);
     let list = call(&app, Method::GET, &commands, None).await.1;
@@ -616,7 +718,7 @@ async fn comando_da_conversa_vai_sozinho_quando_acaba() {
     std::fs::write(&hold, "").unwrap();
     manager.send_message(task.id, "ocupada".into()).unwrap();
     run("echo na-fila").await;
-    until("a fila", &|t| t.queue.first().is_some_and(|q| q.text.contains("na-fila"))).await;
+    until("a fila", &|t| t.queue.first().is_some_and(|q| q.text.is_empty() && q.composed().contains("na-fila"))).await;
     assert_eq!(manager.get_task(task.id).unwrap().turns, 3);
     std::fs::remove_file(&hold).unwrap();
     until("o turno da fila", &|t| t.turns == 4 && t.status.is_idle() && t.queue.is_empty()).await;
@@ -1017,7 +1119,7 @@ async fn envio_com_client_ref_meta_filtros_e_put_meta() {
             .body(axum::body::Body::from(body.to_string()))
             .unwrap();
         req.extensions_mut().insert(scopes::Caller::Plugin {
-            id: "workflow".into(),
+            id: "workflow".into(), name: "Plugin de teste".into(),
             scopes: vec!["tasks:write".into()],
             max_autonomy: av_core::Autonomy::ReadOnly,
         });

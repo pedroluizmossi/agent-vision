@@ -35,6 +35,8 @@ pub struct StoreFilter {
     pub meta: Vec<(String, String)>,
     /// Só a tarefa enviada com este `client_ref` (a mesma expressão do índice `tasks_client_ref`).
     pub client_ref: Option<String>,
+    /// Só as tarefas pedidas por estas origens. A busca não o usa aqui: lá a origem é a de cada achado.
+    pub origin: crate::model::OriginFilter,
 }
 
 /// [`crate::model::SourceFilter`] com o lugar já traduzido em começos de endereço.
@@ -118,8 +120,12 @@ impl StoreFilter {
             args.push(agent.as_str().to_owned().into());
         }
         if let Some(text) = self.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-            let shown = "json_extract(data, '$.prompt') || ' ' || ifnull(json_extract(data, '$.role'), '') || ' ' || ifnull(json_extract(data, '$.title'), '')";
-            sql.push_str(&format!(" AND instr({}, {}) > 0", lower(shown), lower("?")));
+            let cited = super::search::CITED.replace("NEW.data", "data");
+            let shown = format!(
+                "json_extract(data, '$.prompt') || ' ' || ifnull(json_extract(data, '$.role'), '') || ' ' || ifnull(json_extract(data, '$.title'), '')
+                 || ' ' || ifnull({cited}, '')"
+            );
+            sql.push_str(&format!(" AND instr({}, {}) > 0", lower(&shown), lower("?")));
             args.push(text.to_owned().into());
         }
         if let Some(label) = &self.label {
@@ -188,6 +194,10 @@ impl StoreFilter {
         if let Some(client_ref) = &self.client_ref {
             sql.push_str(" AND json_extract(data, '$.client_ref') = ?");
             args.push(client_ref.clone().into());
+        }
+        if let Some(names) = self.origin.names() {
+            sql.push_str(" AND ifnull(json_extract(data, '$.origin'), 'unknown') IN (SELECT value FROM json_each(?))");
+            args.push(names.into());
         }
         if let Some(since) = self.since {
             sql.push_str(&format!(

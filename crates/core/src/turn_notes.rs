@@ -17,7 +17,7 @@ const MAX_COMMAND_OUTPUT: usize = 2_000;
 /// Tarefas, comandos ou servidores citados num aviso.
 pub const MAX_ITEMS: usize = 6;
 
-const HEADING: &str = "[agent-vision] Avisos sobre o ambiente, que o usuário não escreveu. São contexto: não peça desculpas por \
+pub(crate) const HEADING: &str = "[agent-vision] Avisos sobre o ambiente, que o usuário não escreveu. São contexto: não peça desculpas por \
 eles nem os trate como pedido para commitar, publicar ou desfazer algo.";
 
 /// Um aviso, no log e no app.

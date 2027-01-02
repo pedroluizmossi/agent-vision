@@ -127,6 +127,13 @@ test("o bloco segue o projeto da lateral e some com a origem Sessões", async ()
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Contexto" })).toBeNull());
 });
 
+test("com Quem pediu, o bloco continua e pede só os turnos daquela origem", async () => {
+  localStorage.setItem("av.usage", JSON.stringify({ source: "tasks", period: 30, origin: "automation" }));
+  await openTask();
+  expect(calls().length).toBeGreaterThan(1);
+  for (const call of calls()) expect(call.origin).toBe("automation");
+});
+
 test("vazio e erro têm a própria mensagem", async () => {
   answer([]);
   await show();

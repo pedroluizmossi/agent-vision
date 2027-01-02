@@ -56,14 +56,14 @@ pub(super) use folders::META_WORKTREE;
 pub(super) use review::META_REVIEW;
 pub use library::{WorkflowFile, WorkflowInfo};
 
-use super::{INTERRUPTED_SUMMARY, Manager, ManagerError, Result, SubmitOptions};
+use super::{INTERRUPTED_SUMMARY, Manager, ManagerError, MessageOptions, Result, SubmitOptions};
 use crate::levels::ModelLevel;
-use crate::model::{Autonomy, BusMessage, Project, Task, TaskSpec, TaskStatus};
+use crate::model::{Autonomy, BusMessage, MessageOrigin, MessagePart, Project, Task, TaskSpec, TaskStatus, compose};
 use crate::store::off_runtime;
 use crate::store::WorkflowRunFilter;
 use crate::workflows::flow::{self, Condition};
 use crate::workflows::{
-    self, Context, Diagnostic, Graph, ItemError, OnError, OnReject, OutputFormat, Permission, Place, StepKind, StepValue,
+    self, Context, Diagnostic, Graph, InputKind, ItemError, OnError, OnReject, OutputFormat, Permission, Place, StepKind, StepValue,
     ValueType, Workflow, WorkflowAsk, WorkflowCause, WorkflowNotice, WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus,
 };
 use folders::{Folder, OWN_WORKTREE, folder_note, path_note};
@@ -249,11 +249,27 @@ pub struct WorkflowRequest {
     pub base: Option<Uuid>,
     /// A entrada com o fim da conversa ([`WorkflowRun::conversation_input`]).
     pub conversation: Option<String>,
+    /// As partes do pedido, já conferidas ([`crate::model::accept`]). Ficam na execução e vão com os passos que citam a entrada do pedido
+    /// ([`request_input`]).
+    pub parts: Vec<MessagePart>,
+}
+
+/// A entrada que recebe o pedido da pessoa: a única obrigatória, se for de texto.
+fn request_input(workflow: &Workflow) -> Option<&str> {
+    let mut required = workflow.inputs.iter().filter(|input| input.required);
+    let only = required.next().filter(|_| required.next().is_none())?;
+    matches!(only.kind, InputKind::String | InputKind::Text).then_some(only.id.as_str())
+}
+
+/// As partes do pedido que vão com `prompt`: todas, se ele cita a entrada do pedido.
+fn parts_for(workflow: &Workflow, run: &WorkflowRun, prompt: &str) -> Vec<MessagePart> {
+    let cites = |input: &str| workflows::Template::parse(prompt).is_ok_and(|t| t.exprs().any(|e| matches!(&e.reference, workflows::interp::Ref::Input(id) if id == input)));
+    if !run.parts.is_empty() && request_input(workflow).is_some_and(cites) { run.parts.clone() } else { Vec::new() }
 }
 
 impl WorkflowRequest {
     pub fn new(project: Uuid, name: impl Into<String>, inputs: HashMap<String, String>, origin: WorkflowOrigin) -> Self {
-        WorkflowRequest { project, name: name.into(), inputs, origin, attachments: Vec::new(), client_ref: None, source: None, base: None, conversation: None }
+        WorkflowRequest { project, name: name.into(), inputs, origin, attachments: Vec::new(), client_ref: None, source: None, base: None, conversation: None, parts: Vec::new() }
     }
 }
 
@@ -778,6 +794,7 @@ impl Manager {
             source: None,
             base: previous.run.base,
             conversation: previous.run.conversation_input.clone(),
+            parts: previous.run.parts.clone(),
         };
         // A retomada volta à worktree da conversa: a mesma vez de um comando.
         let _turn = request.base.map(|id| self.command_turn(id));
@@ -829,8 +846,22 @@ impl Manager {
         if !unavailable.is_empty() {
             return Err(invalid(format!("o workflow {} não roda aqui: {}", request.name, problems(&unavailable))));
         }
-        let inputs = workflows::check_inputs(&workflow, &request.inputs)
+        let mut given = request.inputs.clone();
+        let mut written = None;
+        if !request.parts.is_empty() {
+            let input = request_input(&workflow)
+                .ok_or_else(|| invalid(format!("o workflow {} não tem uma entrada só de texto obrigatória que receba as partes do pedido", request.name)))?;
+            let text = given.entry(input.to_owned()).or_default();
+            // Sem texto, vale o padrão da entrada, se ela tem um.
+            if !text.is_empty() || workflow.input(input).is_none_or(|input| input.default.is_none()) {
+                written = Some((input.to_owned(), text.clone()));
+                // Só para conferir: um pedido só com partes não é uma entrada que falta.
+                *text = compose(text, &request.parts);
+            }
+        }
+        let mut inputs = workflows::check_inputs(&workflow, &given)
             .map_err(|ds| invalid(format!("entradas inválidas: {}", problems(&ds))))?;
+        inputs.extend(written);
         let wanted = max_autonomy(&workflow);
         if let Some(ceiling) = ceiling
             && wanted > ceiling
@@ -883,6 +914,7 @@ impl Manager {
         run.origin_id = request.origin.asker();
         run.base = request.base;
         run.conversation_input = request.conversation.clone();
+        run.parts = request.parts.clone();
         let base = self.run_base(run.base).map_err(ManagerError::Conflict)?;
         run.id = id.unwrap_or(run.id);
         self.check_pending_attachments(&request.attachments)?;
@@ -1118,7 +1150,7 @@ impl Manager {
             return self.retry_step_locked(run, &row.step, row.attempt);
         }
         let resumed = if task.session_id.is_some() {
-            self.send_message(task.id, super::RESUME_MESSAGE.to_owned())
+            self.send_message_with(task.id, super::RESUME_MESSAGE.to_owned(), super::MessageOptions::by_system(super::RESUME_MESSAGE))
         } else {
             self.retry(task.id)
         };
@@ -1356,7 +1388,7 @@ impl Manager {
              o refaça, só responda de novo no formato pedido.\n\n{}",
             answer_format(step, agent).unwrap_or_default()
         );
-        match self.send_message(task.id, message) {
+        match self.send_message_with(task.id, message, MessageOptions::by_workflow()) {
             Ok(_) => {
                 tracing::info!(run = %row.run, step = %row.step, correction = row.corrections, "resposta fora do formato pedida de novo");
                 Ok(true)
@@ -1822,9 +1854,10 @@ impl Manager {
         if let Some(feedback) = &row.feedback {
             prompt.push_str(&redo_note(feedback, row.previous.as_deref()));
         }
+        let parts = parts_for(&active.workflow, run, &agent.prompt);
         prompt.push_str(&folder_note(active, &rows, i, &folder, row.round > 0));
         if !matches!(folder, Folder::Project) {
-            prompt.push_str(&path_note(&active.project.path, &prompt));
+            prompt.push_str(&path_note(&active.project.path, &compose(&prompt, &parts)));
         }
         if let Some(format) = answer_format(step, agent) {
             prompt.push_str("\n\n");
@@ -1840,7 +1873,7 @@ impl Manager {
             Err(e) => return self.done(active, run.id, row, Outcome::Failed(e)),
         };
         let mut spec = match self.step_spec(active, step, agent, level, prompt) {
-            Ok(spec) => spec,
+            Ok(spec) => TaskSpec { parts, ..spec },
             Err(e) => return self.done(active, run.id, row, Outcome::Failed(e.to_string())),
         };
         if !self.hold_folder(&row, &folder)? {
@@ -1851,7 +1884,7 @@ impl Manager {
             (META_STEP.to_owned(), row.step.clone()),
             (META_NAME.to_owned(), run.label().to_owned()),
         ]);
-        let mut options = SubmitOptions { client_ref: Some(row_client_ref(run.id, &row)), ..SubmitOptions::default() };
+        let mut options = SubmitOptions { client_ref: Some(row_client_ref(run.id, &row)), origin: Some(MessageOrigin::Workflow), ..SubmitOptions::default() };
         row.worktrees.clear();
         match folder {
             Folder::Project => {}
@@ -2056,6 +2089,7 @@ impl Manager {
             panels: false,
             account: None,
             chosen_by: None,
+            parts: Vec::new(),
         })
     }
 

@@ -332,7 +332,7 @@ test("renomeia a tarefa e repete a última mensagem depois de uma falha", async 
 
   const sent = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...failed, status: "queued" });
   fireEvent.click(screen.getByRole("button", { name: "Repetir a última mensagem" }));
-  await waitFor(() => expect(sent).toHaveBeenCalledWith(failed.id, "liste os arquivos", {}));
+  await waitFor(() => expect(sent).toHaveBeenCalledWith(failed.id, "liste os arquivos", { resend: 1 }));
 });
 
 test("cada resposta tem o botão de copiar", async () => {
@@ -803,12 +803,12 @@ test("repetir a última mensagem usa o modelo escolhido, que só sai das opçõe
   const retry = () => screen.getByRole("button", { name: "Repetir a última mensagem" }) as HTMLButtonElement;
   fireEvent.click(retry());
   expect(await screen.findByText("daemon ocupado")).toBeTruthy();
-  expect(sent).toHaveBeenLastCalledWith(failed.id, "liste os arquivos", { model: "opus" });
+  expect(sent).toHaveBeenLastCalledWith(failed.id, "liste os arquivos", { model: "opus", resend: 1 });
   expect(changed()).toBeTruthy();
 
   await waitFor(() => expect(retry().disabled).toBe(false));
   fireEvent.click(retry());
   await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
-  expect(sent).toHaveBeenLastCalledWith(failed.id, "liste os arquivos", { model: "opus" });
+  expect(sent).toHaveBeenLastCalledWith(failed.id, "liste os arquivos", { model: "opus", resend: 1 });
   await waitFor(() => expect(changed()).toBeNull());
 });

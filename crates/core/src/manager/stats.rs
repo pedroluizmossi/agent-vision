@@ -6,7 +6,7 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use crate::estimate::{self, EstimateBasis, TaskEstimate};
-use crate::model::{AgentKind, ProjectScope, SearchResult, Task, TaskCounts, TaskFilter, UsageRow};
+use crate::model::{AgentKind, OriginFilter, ProjectScope, SearchResult, Task, TaskCounts, TaskFilter, UsageRow};
 use crate::store::{StoreFilter, WorkflowRunFilter};
 
 use super::{Health, Manager, ManagerError, Result, usage_since};
@@ -14,16 +14,17 @@ use super::{Health, Manager, ManagerError, Result, usage_since};
 impl Manager {
     /// Busca de texto em tarefas e conversas; com `project`, só as tarefas daquela pasta.
     pub fn search(&self, text: &str, limit: usize, project: Option<Uuid>) -> Result<Vec<SearchResult>> {
-        self.search_scope(text, limit, project.map(ProjectScope::Project))
+        self.search_scope(text, limit, project.map(ProjectScope::Project), &OriginFilter::default())
     }
 
-    pub fn search_scope(&self, text: &str, limit: usize, project: Option<ProjectScope>) -> Result<Vec<SearchResult>> {
+    /// `origin` recorta os achados por quem pediu ([`crate::model::SearchHit::origin`]).
+    pub fn search_scope(&self, text: &str, limit: usize, project: Option<ProjectScope>, origin: &OriginFilter) -> Result<Vec<SearchResult>> {
         let filter = self.store_filter(&TaskFilter {
             project,
             chat: None,
             ..Default::default()
         })?;
-        Ok(self.inner.store.search_in(text, limit.clamp(1, 200), &filter)?)
+        Ok(self.inner.store.search_in(text, limit.clamp(1, 200), &filter, origin)?)
     }
 
     /// Ferramentas mais chamadas por agent nos últimos `days` dias.
@@ -105,6 +106,11 @@ impl Manager {
     /// Refaz pelo log o contexto dos turnos de antes do histórico dele, uma vez por banco. Devolve quantos gravou.
     pub fn backfill_turn_context(&self) -> Result<usize> {
         Ok(self.inner.store.backfill_turn_context()?)
+    }
+
+    /// Dá origem ao uso de antes dela, pelo log das tarefas e pelos arquivos das sessões, uma vez por banco. Lê arquivos: fora do runtime.
+    pub fn backfill_usage_origin(&self) -> Result<usize> {
+        Ok(self.inner.store.backfill_usage_origin()?)
     }
 
     pub fn usage_export(&self, filter: &crate::store::HistoryFilter, sep: char) -> Result<String> {

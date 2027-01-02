@@ -6,6 +6,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type Bot, type Project, type Task, type TaskEvent } from "@/api";
+import type { MessageReference } from "@/bindings/core";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -250,6 +251,9 @@ test("no chat novo, a menção com anexo não abre a conversa", async () => {
   expect(submit).not.toHaveBeenCalled();
 });
 
+/** O que o daemon devolve de uma referência. */
+const read = (text: string): MessageReference => ({ kind: "other", label: "", text });
+
 async function pickReference(name: string) {
   fireEvent.click(screen.getByRole("button", { name: "Adicionar à mensagem" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Inserir referência" }));
@@ -264,8 +268,8 @@ async function pickReference(name: string) {
 test("o contexto do Git tem prévia, pode ser removido e é atualizado ao enviar", async () => {
   vi.spyOn(api, "taskTree").mockResolvedValue([base]);
   const resolve = vi.spyOn(api, "resolveContext")
-    .mockResolvedValueOnce({ items: [{ text: "estado anterior" }] })
-    .mockResolvedValue({ items: [{ text: "estado atual" }] });
+    .mockResolvedValueOnce({ items: [read("estado anterior")] })
+    .mockResolvedValue({ items: [read("estado atual")] });
   const sent = vi.spyOn(api, "sendMessage").mockResolvedValue(base);
   renderTask();
   await screen.findByText("Há um arquivo.", { selector: "p" });
@@ -285,9 +289,9 @@ test("o contexto do Git tem prévia, pode ser removido e é atualizado ao enviar
   expect(result.ok, result.error?.message).toBe(true);
   await waitFor(() => expect(sent).toHaveBeenCalled());
   expect(resolve).toHaveBeenCalledTimes(2);
-  expect(resolve).toHaveBeenLastCalledWith("p1", [{ kind: "git" }], base.id);
-  expect(sent.mock.calls[0][1]).toContain("estado atual");
-  expect(sent.mock.calls[0][1]).not.toContain("estado anterior");
+  expect(resolve).toHaveBeenLastCalledWith("p1", [{ kind: "git" }], { taskId: base.id, lang: undefined });
+  expect(sent.mock.calls[0][1]).toBe("analise");
+  expect(sent.mock.calls[0][2]).toMatchObject({ parts: [{ type: "reference", ...read("estado atual") }] });
   await waitFor(() => expect(screen.queryByRole("button", { name: "Remover Alterações do Git" })).toBeNull());
 });
 
@@ -306,15 +310,15 @@ test("falha ao buscar o contexto de uma conversa preserva mensagem e referência
   ] });
   expect(result.ok, result.error?.message).toBe(true);
   await screen.findByText(/Não foi possível carregar o contexto/);
-  expect(resolve).toHaveBeenCalledWith("p1", [{ kind: "task", id: chat.id }], base.id);
+  expect(resolve).toHaveBeenCalledWith("p1", [{ kind: "task", id: chat.id }], { taskId: base.id, lang: undefined });
   expect(sent).not.toHaveBeenCalled();
   expect(field().value).toBe("continue");
   expect(screen.getByRole("button", { name: "Remover Conversa sobre revisão" })).toBeTruthy();
 });
 
-test("no chat novo, @ no cursor adiciona a tarefa sem encaminhar o contexto ao bot", async () => {
+test.each([false, true])("no chat novo, @ no cursor adiciona a tarefa, que vai à parte do texto (ao bot: %s)", async (bot) => {
   const submit = vi.spyOn(api, "submit").mockResolvedValue({ ...base, chat: true });
-  const resolve = vi.spyOn(api, "resolveContext").mockResolvedValue({ items: [{ text: "pedido anterior" }] });
+  const resolve = vi.spyOn(api, "resolveContext").mockResolvedValue({ items: [read("pedido anterior")] });
   const runBot = vi.spyOn(api, "runBot").mockResolvedValue(run);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -329,23 +333,25 @@ test("no chat novo, @ no cursor adiciona a tarefa sem encaminhar o contexto ao b
   fireEvent.input(message, { target: { value: "@" } });
   fireEvent.click(await screen.findByRole("option", { name: base.prompt }));
   await waitFor(() => expect(message.value).toBe(""));
-  fireEvent.input(message, { target: { value: "@Revisor confira" } });
+  const parts = [{ type: "reference", ...read("pedido anterior") }];
+  fireEvent.input(message, { target: { value: bot ? "@Revisor confira" : "continue" } });
+  if (bot) await within(form).findByText(/A conversa abre com um pedido ao Revisor/);
   fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
-  await within(form).findByText(/Remova as referências/);
-  expect(runBot).not.toHaveBeenCalled();
-  expect(resolve).not.toHaveBeenCalled();
-  expect(submit).not.toHaveBeenCalled();
-  fireEvent.input(message, { target: { value: "continue" } });
-  fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
-  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ prompt: expect.stringContaining("pedido anterior") })));
-  expect(resolve).toHaveBeenCalledWith(project.id, [{ kind: "task", id: base.id }], undefined);
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(resolve).toHaveBeenCalledWith(project.id, [{ kind: "task", id: base.id }], { taskId: undefined, lang: undefined });
+  if (bot) {
+    await waitFor(() => expect(runBot).toHaveBeenCalledWith("b1", expect.objectContaining({ prompt: "confira", parts })));
+  } else {
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ prompt: "continue", parts }));
+    expect(runBot).not.toHaveBeenCalled();
+  }
 });
 
 test("combina tarefa e Git na ordem de seleção sem repetir referências", async () => {
   const task = { ...base, id: "anterior", title: "Revisar logs" };
   vi.mocked(api.tasks).mockImplementation(async (_, __, filter) => filter?.chat === "all" ? [base, task] : [base]);
   vi.spyOn(api, "taskTree").mockResolvedValue([base]);
-  const resolve = vi.spyOn(api, "resolveContext").mockResolvedValue({ items: [{ text: "Resposta anterior" }, { text: "Branch atual" }] });
+  const resolve = vi.spyOn(api, "resolveContext").mockResolvedValue({ items: [read("Resposta anterior"), read("Branch atual")] });
   const sent = vi.spyOn(api, "sendMessage").mockResolvedValue(base);
   renderTask();
   await screen.findByText("Há um arquivo.", { selector: "p" });
@@ -359,8 +365,9 @@ test("combina tarefa e Git na ordem de seleção sem repetir referências", asyn
   ] });
   expect(result.ok, result.error?.message).toBe(true);
   await waitFor(() => expect(sent).toHaveBeenCalled());
-  expect(resolve).toHaveBeenCalledWith(project.id, [{ kind: "task", id: task.id }, { kind: "git" }], base.id);
-  expect(sent.mock.calls[0][1]).toMatch(/^compare.*Resposta anterior.*Branch atual/s);
+  expect(resolve).toHaveBeenCalledWith(project.id, [{ kind: "task", id: task.id }, { kind: "git" }], { taskId: base.id, lang: undefined });
+  expect(sent.mock.calls[0][1]).toBe("compare");
+  expect(sent.mock.calls[0][2]?.parts).toEqual(["Resposta anterior", "Branch atual"].map((text) => ({ type: "reference", ...read(text) })));
 });
 
 test.each([true, false])("workspace oferece só vizinhos diretos e revisa o trecho se mudou (mudou: %s)", async (changed) => {
@@ -372,8 +379,8 @@ test.each([true, false])("workspace oferece só vizinhos diretos e revisa o trec
     projects: [project.id, "api"], primary_for: [], revision: 1,
   }]);
   const resolve = vi.spyOn(api, "resolveContext")
-    .mockResolvedValueOnce({ items: [{ text: changed ? "versão original" : "contrato novo" }] })
-    .mockResolvedValue({ items: [{ text: "contrato novo" }] });
+    .mockResolvedValueOnce({ items: [read(changed ? "versão original" : "contrato novo")] })
+    .mockResolvedValue({ items: [read("contrato novo")] });
   const sent = vi.spyOn(api, "sendMessage").mockResolvedValue(base);
   renderTask();
   await screen.findByText("Há um arquivo.", { selector: "p" });
@@ -396,9 +403,9 @@ test.each([true, false])("workspace oferece só vizinhos diretos e revisa o trec
     expect(sent).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));
   }
-  expect(resolve).toHaveBeenLastCalledWith(project.id, [{ kind: "project_file", projectId: "api", path: "README.md" }], base.id);
+  expect(resolve).toHaveBeenLastCalledWith(project.id, [{ kind: "project_file", projectId: "api", path: "README.md" }], { taskId: base.id, lang: undefined });
   await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
-  expect(sent.mock.calls[0][1]).toContain("contrato novo");
+  expect(sent.mock.calls[0][2]?.parts).toEqual([{ type: "reference", ...read("contrato novo") }]);
 });
 
 test("descartar as mudanças do bot só apaga a worktree depois da confirmação", async () => {

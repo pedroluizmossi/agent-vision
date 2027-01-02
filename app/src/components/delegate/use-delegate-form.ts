@@ -8,7 +8,11 @@ import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, api, type AgentKind, type Autonomy, type Task, type TaskSpecInput, type WorkItem, type WorkItemRef } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { projectIntegrationsQuery, workItemQuery, useAgents, usePresets, useProjectGit, useSubmitTask, useTask, useTasks } from "@/lib/daemon";
+import { useContextDraft } from "@/components/ContextChips";
+import { addParts, type DraftPart, NO_PARTS } from "@/lib/draft-parts";
+import { returnable } from "@/lib/message";
 import { recentPrompts } from "@/lib/prompt-history";
+import { taskRequest } from "@/lib/task-name";
 import { findDuplicate } from "@/lib/duplicate-prompt";
 import { projectOf } from "@/lib/projects";
 import type { DelegatePrefill } from "@/lib/ask-agent";
@@ -122,11 +126,14 @@ export function useDelegateForm(defaults: UserSettings) {
   };
   /** O rascunho foi usado em outro lugar (o pedido a um bot): some como no envio. */
   const clearDraft = () => {
+    setCarried(NO_PARTS);
     setDraftPrompt("");
     setDraftItem(null);
     clearAttachments();
   };
   const promptRef = useRef<HTMLTextAreaElement>(null);
+  // O que foi com o pedido que este repete ou continua: um chip por parte.
+  const [carried, setCarried] = useState<DraftPart[]>(NO_PARTS);
   const [error, setError] = useState<string | null>(null);
   // Começa em cada abertura pela preferência `delegateIsolated`; a chave muda só este pedido.
   const [isolate, setIsolate] = useState(defaults.delegateIsolated);
@@ -137,6 +144,7 @@ export function useDelegateForm(defaults: UserSettings) {
   const selected = agents.find((a) => a.kind === fields.agent);
   const project = projects.find((p) => p.id === fields.projectId);
   const cwd = project?.path ?? "";
+  const context = useContextDraft({ projectId: project?.id, store: { items: carried, change: setCarried } });
   // A conta que ninguém escolheu aqui é a que o daemon usaria nesta pasta.
   const run = useRunAccount(fields.agent, fields.account, useRunChoice({ cwd, presetId: preset?.id, agent: fields.agent }, open));
   const history = useMemo(() => recentPrompts(allTasks), [allTasks]);
@@ -162,7 +170,7 @@ export function useDelegateForm(defaults: UserSettings) {
   const scheduleInvalid = isScheduleInvalid(fields.schedule);
   const canSubmit =
     !scheduleInvalid && !checkingSource && !linking &&
-    prompt.trim() !== "" && project != null && !submitting && !attachments.uploading && selected?.available !== false;
+    (prompt.trim() !== "" || context.hasItems) && !context.over && project != null && !submitting && !attachments.uploading && selected?.available !== false;
 
   // Setters com identidade fixa para as seções memoizadas.
   const set = useMemo(() => {
@@ -325,6 +333,8 @@ export function useDelegateForm(defaults: UserSettings) {
     const upload = async () => (await Promise.all(files.map((file) => api.uploadPendingAttachment(file)))).map((a) => a.name);
     const attach = (names: string[]) => (names.length ? { attachments: names } : {});
     try {
+      const parts = await context.resolve();
+      const cite = parts.length ? { parts } : {};
       const specs = comparing ? compareSpecs(fields, prompt, cwd, presets, waitable) : [];
       // Cada tarefa fica com os próprios arquivos (o daemon os move para a pasta dela): as da comparação
       // levam cópias, guardadas antes do primeiro envio.
@@ -333,6 +343,7 @@ export function useDelegateForm(defaults: UserSettings) {
       attachmentsUsed.current = true;
       const task = await submitTask.mutateAsync({
         ...currentSpec(),
+        ...cite,
         ...(planned && { work_id: planned.id }),
         ...attach(names),
       });
@@ -340,12 +351,13 @@ export function useDelegateForm(defaults: UserSettings) {
       setPrefill(null);
       // A principal já existe: a recusa de outro agent não pode segurar o formulário, ou reenviar criaria outra.
       const sent = await Promise.allSettled(
-        specs.map((spec, i) => submitTask.mutateAsync({ ...withTools(spec), ...attach(copies[i]) })),
+        specs.map((spec, i) => submitTask.mutateAsync({ ...withTools(spec), ...cite, ...attach(copies[i]) })),
       );
       const others = sent.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
       const refused = sent.flatMap((result, i) =>
         result.status === "rejected" ? [{ agent: AGENT_LABEL[specs[i]!.agent], reason: (result.reason as Error).message }] : []);
       clearAttachments();
+      context.clear();
       dispatch({ type: "patch", patch: SUBMITTED_PATCH });
       setTools({ connections: null, skills: null });
       setLastProject(project!.id);
@@ -355,7 +367,7 @@ export function useDelegateForm(defaults: UserSettings) {
       }
       setPlanned(null);
       setOpen(false);
-      toast.success(t("delegate.submitted"), { description: task.role ?? task.prompt.slice(0, 80) });
+      toast.success(t("delegate.submitted"), { description: task.role ?? taskRequest(task).slice(0, 80) });
       if (refused.length > 0) {
         toast.error(t("delegate.compareRefused", { agents: refused.map((r) => r.agent).join(", ") }), {
           description: refused.map((r) => `${r.agent}: ${r.reason}`).join("\n"),
@@ -419,6 +431,7 @@ export function useDelegateForm(defaults: UserSettings) {
     const text = given || draftPrompt;
     if (given) {
       setDraftPrompt(given);
+      setCarried(addParts(NO_PARTS, returnable(payload.parts)));
       clearAttachments();
       // O item era do rascunho trocado: a tarefa nova não sai vinculada a ele.
       setDraftItem(null);
@@ -439,12 +452,14 @@ export function useDelegateForm(defaults: UserSettings) {
     setOptionsOpen(true);
     dispatch({ type: "patch", patch: { ...taskPatch(task, presets, projects), reviewWith: task.review_with ?? null } });
     setDraftPrompt(task.prompt);
+    setCarried(addParts(NO_PARTS, returnable(task.parts)));
     clearAttachments();
     setDraftItem(null);
   };
 
   const applyPlanned = (target: DelegatePlannedWork) => {
     setPlanned(target);
+    setCarried(NO_PARTS);
     clearAttachments();
     setPlannedPrompt(target.prompt);
     setHistoryIndex(-1);
@@ -505,6 +520,7 @@ export function useDelegateForm(defaults: UserSettings) {
     submitting,
     checkingSource,
     attachments,
+    chips: context.chips,
     clearDraft,
     estimateQuery,
     currentSpec,

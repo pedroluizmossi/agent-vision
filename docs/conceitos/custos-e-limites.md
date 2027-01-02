@@ -114,6 +114,20 @@ diante, os turnos contam tudo, e a sessão retomada não soma de novo o que pass
 
 O **consumo** soma gasto e equivalente em API (`Task::consumed_usd`).
 
+## Uso por origem
+
+O histórico de uso guarda quem pediu cada turno: `user` (você), `agent`, `workflow`, `automation` (agendamentos e bots), `plugin` ou `system`
+(o agent-vision).
+
+- **Numa tarefa, vale quem abriu o turno**, mesmo que outra mensagem entre no meio. O turno que entrega resultados de subtarefas ou avisa do fim de
+  uma espera é do agent-vision, assim como o que a CLI abre sozinha.
+- **Numa sessão local, vale a última mensagem antes do uso.** Um subagente é do agent que o abriu. O Claude Code e o Oh My Pi gravam quem mandou a
+  mensagem; o Codex e o Antigravity, não.
+- **O que não se sabe fica à parte** e nunca é contado como seu. É o caso das sessões sem essa informação e do uso antigo cujo log ou arquivo sumiu.
+
+A origem não muda nenhum total: as partes somam o mesmo que a linha. Uma hora de sessão com pedidos de duas origens continua sendo uma linha
+quando você filtra, com a soma só das origens escolhidas.
+
 ## Contexto por turno
 
 O contexto é o tamanho da conversa em cada chamada ao modelo. Não é o uso, que soma todas as chamadas do turno. No fim de cada

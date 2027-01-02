@@ -1,14 +1,11 @@
 import type { UIMessage } from "@tanstack/ai";
 import type { Task, TaskStatus } from "@/api";
-import { agentNotes } from "./agent-messages";
 import { panelsAsText } from "./agent-panel-text";
 import { asksUser } from "./asked-question";
-import { splitAppText } from "./app-text";
-import { readReference } from "./context-data";
-import { requestSummary, splitCommandResults } from "./command-results";
-import { type DaemonNote, daemonNote } from "./daemon-notes";
+import type { NoticeKind } from "@/bindings/core";
+import { messageSummary, partName, readMessage } from "./message";
+import { type Origin, originOf } from "./origin";
 import { outcomeText } from "./outcome";
-import { splitScreen } from "./screen-line";
 import { taskName } from "./task-name";
 import { hasOpenPermission, messageText, metadataOf, turnOf } from "./transcript";
 
@@ -27,8 +24,10 @@ export interface IndexEntry {
   asking: boolean;
   /** Quando começou, em milissegundos; `NaN` sem data. */
   at: number;
-  /** O pedido foi escrito pelo daemon a partir de um clique: `text` traz só o que interessa. */
-  note?: DaemonNote;
+  /** O que o pedido é, quando não é um texto do usuário: um aviso do agent-vision, com o assunto em `text`, ou a resposta a uma pergunta. */
+  note?: NoticeKind | "answer";
+  /** Quem pediu. Uma entrega é do agent-vision, e uma subtarefa segue o pedido em que nasceu. */
+  origin: Origin;
   /** Quem escreveu o pedido, se não foi o usuário. */
   author?: string;
   /** Quantas subtarefas entregaram resultado, numa linha `delivery`. */
@@ -45,12 +44,10 @@ function firstLine(text: string): string {
   return own.find((line) => /[\p{L}\p{N}]/u.test(line)) ?? own[0] ?? lines.find(Boolean)?.replace(/^>\s*/, "") ?? "";
 }
 
-function requestText(message: UIMessage): Pick<IndexEntry, "text" | "note"> {
-  const text = requestSummary(messageText(message));
-  const own = daemonNote(text);
-  if (own) return { note: own.note, text: firstLine(own.text.slice(0, 2000)).slice(0, 200) };
-  const agent = agentNotes(text)?.[0];
-  return { text: firstLine((agent?.kind === "message" ? agent.body : agent ? agent.from : text).slice(0, 2000)).slice(0, 200) };
+function requestText(message: UIMessage): Pick<IndexEntry, "text" | "note" | "origin"> {
+  const { notice, answer, origin } = readMessage(message);
+  const note = notice?.kind ?? (answer && "answer");
+  return { text: firstLine(messageSummary(message).slice(0, 2000)).slice(0, 200), origin: originOf(origin), ...(note && { note }) };
 }
 
 const time = (value: Date | string | undefined) => (value ? new Date(value).getTime() : NaN);
@@ -72,7 +69,7 @@ export function conversationIndex(
       entry = {
         key: message.id, message: message.id, messages: [], text: "",
         kind: message.role === "user" ? "request" : meta?.deliveries ? "delivery" : "agent",
-        status: null, asking: false, at: time(message.createdAt),
+        status: null, asking: false, at: time(message.createdAt), origin: "system",
       };
       if (message.role === "user") Object.assign(entry, requestText(message), meta?.author && { author: meta.author.name });
       else if (meta?.deliveries) {
@@ -110,7 +107,7 @@ export function conversationIndex(
       const child = children.shift()!;
       out.push({
         key: `task-${child.id}`, message: entry.message, messages: [], kind: "subtask", text: taskName(child),
-        status: child.status, asking: asksUser(child), at: time(child.created_at), task: child,
+        status: child.status, asking: asksUser(child), at: time(child.created_at), task: child, origin: entry.origin,
       });
     }
   });
@@ -149,21 +146,17 @@ export function entryPreview(entry: IndexEntry, messages: ReadonlyArray<UIMessag
   const asked = own.find((message) => message.role === "user");
   const written = own.filter((message) => message.role === "assistant")
     .flatMap((message) => message.parts.flatMap((part) => (part.type === "text" && part.content.trim() ? part.content : [])));
-  const request = asked && !entry.note ? requestSummary(messageText(asked)) : "";
-  return { request: request && !agentNotes(request) ? clip(request) : entry.text, reply: clip(written.at(-1) ?? "") };
+  const request = asked && (!entry.note || entry.note === "answer") ? messageSummary(asked) : "";
+  return { request: request ? clip(request) : entry.text, reply: clip(written.at(-1) ?? "") };
 }
 
 const folded = new WeakMap<UIMessage, string>();
 
 /** O texto que a busca lê. Dos comandos e das referências que foram com o pedido entra o que a linha mostra fechada; da tela atual, nada. */
 function searchable(message: UIMessage): string {
-  const whole = messageText(message);
-  if (message.role !== "user") return panelsAsText(whole);
-  const { text: sent, results } = splitCommandResults(whole);
-  const { text, references } = splitAppText(splitScreen(sent).text);
-  const note = daemonNote(text);
-  const own = !note ? [text] : note.note === "answer" ? [note.question, note.text] : [note.text, outcomeText(text)];
-  return [...own, ...results.map((r) => r.command), ...references.map((r) => readReference(r).label)].join("\n");
+  if (message.role !== "user") return panelsAsText(messageText(message));
+  const { text, notice, answer, cards, notes } = readMessage(message);
+  return [answer?.question, notice ? notice.subject : text, notice && outcomeText(text), ...notes.map((note) => note.body), ...cards.map(partName)].filter(Boolean).join("\n");
 }
 
 /** As mensagens cujo texto (pedidos e respostas) tem `query`, na ordem da conversa. */

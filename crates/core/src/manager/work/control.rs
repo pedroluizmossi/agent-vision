@@ -3,6 +3,8 @@
 use super::{
     Manager, Result, Task, Uuid, WorkItem, conflict, db, descends, invalid, verification as v,
 };
+use crate::manager::MessageOptions;
+use crate::model::MessageOrigin;
 use crate::orchestration_profiles::{
     OrchestrationProfile, OrchestrationStage, PlanStageRun, PlanStageStatus, STAGE_ATTEMPTS, StageGate, StageState, builtin_profiles, next_stage,
 };
@@ -371,7 +373,9 @@ impl Manager {
         }
         if action == "redirect" {
             // A mesma trava cobre a versão e a entrega. Só registre o que entrou na fila ou abriu turno.
-            self.queue_locked(id, value.as_str().unwrap_or_default().to_owned(), Default::default())?;
+            // O usuário o escreveu no painel do plano.
+            let options = MessageOptions { origin: Some(MessageOrigin::User), ..Default::default() };
+            self.queue_locked(id, value.as_str().unwrap_or_default().to_owned(), options)?;
             self.inner
                 .store
                 .write_work(|c| record(c, id, v::control(c, id)?, action, &value))?;

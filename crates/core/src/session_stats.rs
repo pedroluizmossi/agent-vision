@@ -15,7 +15,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::model::{AgentKind, TokenUsage, UsageLimit};
+use crate::model::{AgentKind, MessageOrigin, TokenUsage, UsageLimit};
 
 /// O que precisa sobreviver entre uma leitura e a próxima do mesmo arquivo.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
@@ -35,6 +35,12 @@ pub struct ParseState {
     /// Comunicação entre agents: o que espera a outra metade num trecho seguinte.
     #[serde(default)]
     pub comms: crate::comms::CommsState,
+    /// Quem fez o último pedido: o uso que vem depois é dele.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<MessageOrigin>,
+    /// O arquivo é de um subagente. Sai do caminho a cada leitura.
+    #[serde(skip)]
+    pub child: bool,
 }
 
 /// Soma de uma sessão numa hora (UTC) e num modelo.
@@ -111,12 +117,13 @@ pub(crate) struct UsageSample {
     pub plan: Option<String>,
     pub tokens: Option<TokenUsage>,
     pub reported_usd: Option<f64>,
+    pub origin: Option<MessageOrigin>,
 }
 
 impl Parsed {
     fn measurement(&mut self, at: DateTime<Utc>, state: &ParseState, provider: Option<&str>, tokens: Option<TokenUsage>, reported_usd: Option<f64>) {
         self.usage.push(UsageSample { end: 0, at, model: state.model.clone(), provider: provider.map(str::to_owned),
-            plan: state.plan.clone(), tokens, reported_usd });
+            plan: state.plan.clone(), tokens, reported_usd, origin: state.origin });
     }
 
     fn bucket(&mut self, at: DateTime<Utc>, model: Option<&str>) -> &mut UsageBucket {
@@ -265,6 +272,9 @@ pub fn parse_lines(agent: AgentKind, text: &str, state: &mut ParseState) -> Pars
         let Ok(row) = serde_json::from_str::<Value>(line) else { continue };
         let at = timestamp(&row);
         crate::comms::extract(agent, &row, at, &mut state.comms, &mut out.comms);
+        if let Some(origin) = crate::sessions::asked(agent, state.child, &row) {
+            state.origin = origin;
+        }
         let (unhandled, ignored) = match agent {
             AgentKind::ClaudeCode => (claude_row(&row, at, state, &mut out), CLAUDE_IGNORED),
             AgentKind::Codex => (codex_row(&row, at, state, &mut out), CODEX_IGNORED),
@@ -771,7 +781,7 @@ impl Indexing<'_> {
         let previous = self.store.session_file(session.agent, &session.id)?;
         let unchanged = |p: &SessionFile| p.path == path && p.size == size && p.mtime == mtime && p.skipped == skipped && p.parent == parent;
         if previous.as_ref().is_some_and(|p| unchanged(p) && p.root == root) {
-            return Ok(());
+            return self.store.keep_session_title(session.agent, &session.id, session.title.as_deref());
         }
         let (cwd, title) = (session.cwd.as_deref(), session.title.as_deref());
         let mut handle = std::fs::File::open(&session.path)?;
@@ -808,6 +818,7 @@ impl Indexing<'_> {
             Some(p) if !reset => SessionFile { size, mtime, root, ..p },
             _ => SessionFile { path, size, mtime, offset: 0, state: ParseState::default(), skipped, parent: parent.clone(), root },
         };
+        file.state.child = crate::sessions::is_child_file(session.agent, &session.path);
         // Os arquivos ao lado do transcript de um filho (o `.meta.json` do Claude) mudam junto com
         // ele; relidos a cada mudança (a chave única de `child_of` em `comms_events` evita repetir).
         let mut sidecar = parent.as_deref().map(|p| crate::comms::sidecar(session.agent, &session.path, p)).unwrap_or_default();
@@ -908,9 +919,32 @@ fn read_exact_at(mut handle: &std::fs::File, buf: &mut [u8], offset: u64) -> std
     result
 }
 
+/// As medições do começo do arquivo até `offset`, o que o histórico já contou, e quem fez o último pedido dele. `None`: o arquivo não é
+/// mais o que foi contado.
+pub(crate) fn read_counted(path: &std::path::Path, agent: AgentKind, offset: u64, expected: Option<&str>) -> std::io::Result<Option<(Vec<UsageSample>, Option<MessageOrigin>)>> {
+    use std::io::Read;
+    let handle = std::fs::File::open(path)?;
+    if handle.metadata()?.len() < offset || expected.is_some_and(|expected| fingerprint(&handle, offset).is_ok_and(|now| now != expected)) {
+        return Ok(None);
+    }
+    let mut state = ParseState { child: crate::sessions::is_child_file(agent, path), ..Default::default() };
+    let (mut samples, mut pending, mut buf) = (Vec::new(), Vec::new(), vec![0; CHUNK_BYTES]);
+    let mut counted = handle.take(offset);
+    loop {
+        let read = counted.read(&mut buf)?;
+        if read == 0 {
+            return Ok(Some((samples, state.origin)));
+        }
+        pending.extend_from_slice(&buf[..read]);
+        let Some(end) = pending.iter().rposition(|b| *b == b'\n') else { continue };
+        samples.append(&mut parse_lines(agent, &String::from_utf8_lossy(&pending[..=end]), &mut state).usage);
+        pending.drain(..=end);
+    }
+}
+
 /// Janela inicial e final do prefixo confirmado. Identifica a continuação após reset do cache ou
 /// renomeação, sem guardar caminho nem conteúdo do arquivo e sem reler logs inteiros a cada append.
-fn fingerprint(handle: &std::fs::File, offset: u64) -> std::io::Result<String> {
+pub(crate) fn fingerprint(handle: &std::fs::File, offset: u64) -> std::io::Result<String> {
     use sha2::{Digest, Sha256};
 
     let mut buf = [0; 4096];

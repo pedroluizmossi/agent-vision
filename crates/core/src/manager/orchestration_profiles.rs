@@ -3,12 +3,12 @@
 use uuid::Uuid;
 
 use crate::bots::{BotRunInput, RunSource};
-use crate::model::TaskSpec;
+use crate::model::{MessageOrigin, TaskSpec};
 use crate::orchestration_profiles::{
     self, MAX_CUSTOM_PROFILES, OrchestrationProfile, OrchestrationProfileInput, StageKind,
 };
 
-use super::{Manager, ManagerError, Result};
+use super::{Manager, ManagerError, Result, SubmitOptions};
 
 const PROFILES_KEY: &str = "orchestration_profiles";
 
@@ -90,12 +90,13 @@ impl Manager {
                     items_summary,
                     evidence_summary,
                 );
-                let input: BotRunInput = serde_json::from_value(serde_json::json!({
+                let mut input: BotRunInput = serde_json::from_value(serde_json::json!({
                     "prompt": text,
                     "project_id": project_id,
                     "source": RunSource::Manual,
                 }))
                 .map_err(anyhow::Error::from)?;
+                input.origin = Some(MessageOrigin::System);
                 let task = self.bot_run(*bot_id, input)?;
                 Ok(task.id)
             }
@@ -123,7 +124,8 @@ impl Manager {
                     "isolated": false,
                 }))
                 .map_err(anyhow::Error::from)?;
-                let task = self.submit(spec)?;
+                let options = SubmitOptions { origin: Some(MessageOrigin::System), ..Default::default() };
+                let (task, _) = self.submit_with(spec, options)?;
                 Ok(task.id)
             }
             _ => Err(ManagerError::Invalid("esta etapa não dispara uma execução avulsa".into())),

@@ -10,6 +10,7 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle";
 import { ArrowDownIcon, ArrowUpIcon, BotMessageSquareIcon, DownloadIcon, FilterXIcon, TableIcon, TagIcon } from "lucide-react";
+import { OriginSelect } from "./OriginSelect";
 import { AGENT_LABEL, type Task } from "@/api";
 import { useBots, useProjects, useTasksAndChats } from "@/lib/daemon";
 import { dateTime, duration, elapsed, money, shortId } from "@/lib/format";
@@ -163,6 +164,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
               </SelectContent>
             </Select>
           )}
+          <OriginSelect value={filters.origin} onChange={(origin) => update({ origin })} />
           {/* Com o filtro na URL (`?bot=any`, da ajuda dos bots), o seletor aparece mesmo sem tarefa de bot carregada. */}
           {(botChoices.length > 0 || !!filters.bot) && (
             <Select

@@ -52,11 +52,7 @@ fn main() -> Result<()> {
                 task_id: tarefa.id,
                 seq,
                 ts: criada + Duration::seconds(seq as i64),
-                kind: EventKind::UserMessage {
-                    text: format!("Verifique a etapa {seq} do módulo {i}"),
-                    attachments: vec![],
-                    message_id: None, from: None, author: None, by_tool: false,
-                },
+                kind: EventKind::said(format!("Verifique a etapa {seq} do módulo {i}")),
             })
             .collect();
         banco.append_events(&eventos)?;

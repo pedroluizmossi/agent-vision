@@ -124,7 +124,7 @@ impl Manager {
     fn start_suggestion(&self, task: &Task, suggestion: &TaskSuggestion) -> Result<Uuid> {
         let mut spec = task.spec.clone();
         self.renew_spec(&mut spec)?;
-        spec.prompt = suggestion.prompt.clone();
+        (spec.prompt, spec.parts) = (suggestion.prompt.clone(), Vec::new());
         spec.isolated = spec.autonomy == Autonomy::Full && crate::git::check_worktree(Path::new(&spec.cwd)).is_ok();
         (spec.after, spec.start_at, spec.repeat_daily, spec.auto_retry) = (None, None, false, 0);
         (spec.review_of, spec.review_with, spec.source) = (None, None, None);

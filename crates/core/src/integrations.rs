@@ -820,7 +820,7 @@ pub mod untrusted {
     pub const STATES: usize = 50;
 
     /// Uma linha: sem caracteres de controle, espaços nas pontas tirados, cortada em `max` caracteres.
-    fn line(value: &Value, max: usize) -> Option<String> {
+    pub fn line(value: &Value, max: usize) -> Option<String> {
         let text: String = value.as_str()?.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
         let text = text.trim();
         (!text.is_empty()).then(|| text.chars().take(max).collect())

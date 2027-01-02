@@ -1,9 +1,12 @@
 import { isAgentKind, type AgentKind } from "@/api";
 import { COLUMNS, GROUPINGS, PERIODS, type Column, type Grouping, type Period } from "@/lib/board";
+import { type Origin, readOrigin } from "@/lib/origin";
 
 /** Filtros e faixas da visão Execuções, guardados no navegador (`av.board`). */
 export interface ExecutionPrefs {
   agent?: AgentKind;
+  /** Quem pediu a tarefa. */
+  origin?: Origin;
   period: Period;
   groupBy: Grouping;
   /** Estados recolhidos. */
@@ -18,6 +21,7 @@ export function readPrefs(raw: unknown): ExecutionPrefs {
   const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
   return {
     ...(isAgentKind(value.agent) ? { agent: value.agent } : {}),
+    ...(readOrigin(value.origin) && { origin: readOrigin(value.origin) }),
     period: PERIODS.find((p) => p === value.period) ?? "week",
     groupBy: GROUPINGS.find((g) => g === value.groupBy) ?? "none",
     collapsed: COLUMNS.filter((c) => list(value.collapsed).includes(c)),

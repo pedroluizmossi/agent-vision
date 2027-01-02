@@ -1968,6 +1968,7 @@ fn state_name(runtime: &Runtime) -> &'static str {
 pub fn caller_for(plugin: &ApprovedPlugin) -> Caller {
     Caller::Plugin {
         id: plugin.manifest.id.clone(),
+        name: plugin.manifest.name.clone(),
         scopes: plugin.manifest.permissions.scopes.clone(),
         max_autonomy: plugin.manifest.permissions.max_autonomy.unwrap_or(av_core::Autonomy::ReadOnly),
     }

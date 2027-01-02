@@ -292,6 +292,7 @@ impl Manager {
             project_id: Some(project.id),
             source: RunSource::Manual,
             parent_id: Some(conversation.id),
+            origin: Some(MessageOrigin::Agent),
             ..BotRunInput::default()
         };
         let task = self.bot_run(bot, input)?;

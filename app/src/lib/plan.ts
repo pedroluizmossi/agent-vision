@@ -5,6 +5,7 @@
 import type { UIMessage } from "@tanstack/ai";
 import { isSettled, type PlanItem, type PlanStatus, type Task } from "@/api";
 import { askedQuestion } from "@/lib/asked-question";
+import { readMessage } from "@/lib/message";
 import { metadataOf } from "@/lib/transcript";
 
 const STATUSES: ReadonlySet<string> = new Set(["pending", "in_progress", "completed"]);
@@ -36,8 +37,6 @@ export interface PlanContext {
   subtasks?: ReadonlyArray<Pick<Task, "status" | "created_at" | "finished_at">>;
 }
 
-const ANSWER = /^Resposta à pergunta #(\d+) /;
-
 const complete = (plan: readonly PlanItem[]) => plan.every((item) => item.status === "completed");
 
 const same = (a: readonly PlanItem[] | null, b: readonly PlanItem[] | null) =>
@@ -66,7 +65,7 @@ function pendingAfter(messages: ReadonlyArray<UIMessage>, at: number, { task, su
       if (!before(q.created_at)) return false;
       if (q.state === "open") return true;
       // A resposta é uma mensagem da conversa: antes dela, a pergunta ainda estava aberta.
-      return messages.findIndex((m) => m.role === "user" && m.parts.some((p) => p.type === "text" && ANSWER.exec(p.content)?.[1] === String(q.number))) > at;
+      return messages.findIndex((m) => m.role === "user" && readMessage(m).answer?.number === q.number) > at;
     }) ||
     subtasks.some((sub) => before(sub.created_at) && (!isSettled(sub.status) || (!settled && !!sub.finished_at && !before(sub.finished_at))))
   );

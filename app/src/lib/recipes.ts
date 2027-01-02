@@ -3,6 +3,7 @@
 // diante vale o arquivo: o que ela mudar nele muda o Orquestrar, e apagá-lo traz o modelo de volta.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type WorkflowInfo } from "@/api";
+import type { MessagePart } from "@/bindings/core";
 import i18n from "@/lib/i18n";
 import { workflowKeys } from "@/lib/daemon/workflows";
 import { WORKFLOW_RUNS_KEY } from "@/lib/workflows";
@@ -36,11 +37,11 @@ export function requestInput(info: Pick<WorkflowInfo, "inputs">): string | null 
 export function useStartRecipe() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ recipe, project, request, attachments }: { recipe: Recipe; project: string; request: string; attachments?: string[] }) => {
+    mutationFn: async ({ recipe, project, request, parts, attachments }: { recipe: Recipe; project: string; request: string; parts?: MessagePart[]; attachments?: string[] }) => {
       const info = await recipeFile(recipe);
       const input = requestInput(info);
       if (!input) throw new Error(i18n.t("orch.recipe.inputs"));
-      return api.runWorkflow(info.name, project, { [input]: request }, attachments);
+      return api.runWorkflow(info.name, project, { [input]: request }, attachments, parts);
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: workflowKeys.list });

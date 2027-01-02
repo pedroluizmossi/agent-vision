@@ -1,6 +1,7 @@
 //! Os itens que um plugin acrescenta ao `@` do campo da conversa (capacidade `context_items`, ADR 0128): uma página, um documento, um alerta.
 //!
 //! - **`context/list`** devolve o que mostrar enquanto o usuário busca, e **`context/get`**, o texto do escolhido na hora do envio.
+//! - `context/get` também pode trazer `fields` (`{label, value}`) e `url` (https), que só a tela mostra: o agent lê o `text`.
 //! - **É dado, e não instrução:** o texto vai à mensagem pelo mesmo caminho das outras referências (`project_context.rs` do daemon), sem
 //!   segredos e com teto. O que vier fora do formato sai da lista, com o motivo no log do plugin.
 
@@ -9,11 +10,13 @@ use serde_json::{Value, json};
 
 use super::{Capability, ProviderInfo, Providers, Remote};
 use crate::integrations::{IntegrationError, ProjectRef, untrusted};
+use crate::model::{MAX_FIELD_VALUE, MAX_PART_FIELDS, MAX_PART_TITLE, PartField, https};
 
 /// Itens de uma resposta.
 pub const MAX_ITEMS: usize = 20;
 const MAX_ID: usize = 300;
 const MAX_TEXT: usize = 200_000;
+const MAX_URL: usize = 2_000;
 
 /// Um item no menu do `@`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -62,20 +65,59 @@ pub async fn list(providers: &Providers, info: &ProviderInfo, project: &ProjectR
     parse(&reply, warn).ok_or_else(|| malformed(info, "a lista `items`"))
 }
 
-/// O texto do item `id`, com o título na frente.
-pub async fn get(providers: &Providers, info: &ProviderInfo, project: &ProjectRef, remote: Option<&Remote>, id: &str) -> Result<String, IntegrationError> {
+/// O item escolhido, como vai à mensagem.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginContext {
+    /// O nome do plugin.
+    pub source: String,
+    pub title: Option<String>,
+    /// O que o agent lê, com o nome do plugin e o título na frente.
+    pub text: String,
+    pub url: Option<String>,
+    /// Detalhes só para a tela.
+    pub fields: Vec<PartField>,
+}
+
+/// Os `fields` e a `url` da resposta: o que vier fora do formato some, sem derrubar o item.
+fn details(reply: &Value) -> (Option<String>, Vec<PartField>) {
+    let url = reply["url"].as_str().filter(|url| url.chars().count() <= MAX_URL && https(url)).map(str::to_owned);
+    let fields = reply["fields"].as_array().into_iter().flatten()
+        .filter_map(|field| Some(PartField { label: untrusted::line(&field["label"], MAX_PART_TITLE)?, value: untrusted::line(&field["value"], MAX_FIELD_VALUE)? }));
+    (url, fields.take(MAX_PART_FIELDS).collect())
+}
+
+/// O item `id`.
+pub async fn get(providers: &Providers, info: &ProviderInfo, project: &ProjectRef, remote: Option<&Remote>, id: &str) -> Result<PluginContext, IntegrationError> {
     let params = json!({ "project": super::project_value(project, remote), "id": id });
     let reply = providers.call(&info.id, Capability::ContextItems, "context/get", params).await?;
     let text: String = reply["text"].as_str().map(str::trim).filter(|t| !t.is_empty()).ok_or_else(|| malformed(info, "`text`"))?.chars().take(MAX_TEXT).collect();
-    Ok(match untrusted::label(&reply["title"]) {
+    let title = untrusted::label(&reply["title"]);
+    let text = match &title {
         Some(title) => format!("{} · {title}\n\n{text}", info.label),
         None => format!("{}\n\n{text}", info.label),
-    })
+    };
+    let (url, fields) = details(&reply);
+    Ok(PluginContext { source: info.label.clone(), title, text, url, fields })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn os_detalhes_fora_do_formato_somem() {
+        let fields: Vec<Value> = (0..12).map(|i| json!({ "label": format!("c{i}"), "value": "v" })).collect();
+        let (url, kept) = details(&json!({ "url": "https://wiki.exemplo/1", "fields": fields }));
+        assert_eq!((url.as_deref(), kept.len()), (Some("https://wiki.exemplo/1"), MAX_PART_FIELDS));
+        let (url, kept) = details(&json!({ "url": "javascript:alert(1)", "fields": [{ "label": "sem valor" }, "x", { "label": "Espaço", "value": "Time\nA" }] }));
+        assert_eq!((url, kept.len(), kept[0].value.contains('\n')), (None, 1, false));
+    }
+
+    #[test]
+    fn os_campos_cabem_ate_o_limite_das_partes() {
+        let (_, kept) = details(&json!({ "fields": [{ "label": "é".repeat(300), "value": "ç".repeat(600) }] }));
+        assert_eq!((kept[0].label.chars().count(), kept[0].value.chars().count()), (200, 500));
+    }
 
     #[test]
     fn so_entra_o_item_com_id_e_titulo_e_sem_repetir() {

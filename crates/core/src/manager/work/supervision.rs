@@ -140,12 +140,13 @@ impl Manager {
         if !missing && transient && !repeated && retries < self.plan_limits_of(parent).retries {
             let prompt = format!(
                 "Recuperação automática do item {id}. Confira o que já foi feito antes de continuar. Não repita efeitos externos.\n\n{}",
-                child.spec.prompt
+                child.spec.full_prompt()
             );
+            let options = MessageOptions::by_system(&prompt);
             self.send_locked(
                 child.id,
                 prompt,
-                MessageOptions::default(),
+                options,
                 TurnOrigin::Recovery(parent.id, key),
             )?;
             return Ok(true);
@@ -153,7 +154,7 @@ impl Manager {
         if !switched && let Some(next) = self.fallback(parent, child.spec.agent)? {
             let prompt = format!(
                 "Redistribuição do item {id}. A execução {} falhou e foi preservada. Verifique o trabalho existente antes de prosseguir. Não repita efeitos externos.\n\n{}",
-                child.id, child.spec.prompt
+                child.id, child.spec.full_prompt()
             );
             self.delegate_locked(
                 parent.clone(),

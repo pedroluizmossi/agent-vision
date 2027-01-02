@@ -1,4 +1,5 @@
 import type { AgentKind, TaskStatus } from "@/api";
+import { type Origin, readOrigin } from "@/lib/origin";
 import { storeGroup, type StoreGroup } from "@/lib/package-id";
 import { TABLE_AGENTS, TABLE_PERIODS, TABLE_STATUSES, type TableFilters, type TablePeriod } from "@/lib/task-table";
 
@@ -22,6 +23,7 @@ export interface TaskTableSearch {
   project?: string;
   label?: string;
   bot?: string;
+  origin?: Origin;
   period?: Exclude<TablePeriod, "all">;
   q?: string;
 }
@@ -48,6 +50,7 @@ export function tableFiltersFromSearch(search: Record<string, unknown>): TableFi
     project: idText(search.project),
     label: text(search.label),
     bot: idText(search.bot),
+    origin: readOrigin(search.origin),
     period,
     text: searchText(search.q),
   };
@@ -62,6 +65,7 @@ export function tableSearchFromFilters(f: TableFilters): TaskTableSearch {
   if (f.project) out.project = f.project;
   if (f.label) out.label = f.label;
   if (f.bot) out.bot = f.bot;
+  if (f.origin) out.origin = f.origin;
   if (f.period !== "all") out.period = f.period;
   if (f.text) out.q = f.text;
   return out;

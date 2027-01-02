@@ -64,10 +64,12 @@ async fn summary(State(s): State<AppState>) -> ApiResult<Json<Vec<av_core::bots:
 }
 
 /// Abre uma execução do bot com o pedido. `201` com a tarefa.
-async fn run(State(s): State<AppState>, Path(id): Path<Uuid>, Json(input): Json<BotRunInput>) -> ApiResult {
+async fn run(State(s): State<AppState>, caller: crate::scopes::Caller, Path(id): Path<Uuid>, Json(mut input): Json<BotRunInput>) -> ApiResult {
     if let Some(client_ref) = &input.client_ref {
         av_core::client_ref_from_api(client_ref).map_err(ManagerError::Invalid)?;
     }
+    input.parts = caller.accept_parts(input.parts)?;
+    input.origin = caller.origin();
     let task = blocking(&s.manager, move |m| m.bot_run(id, input)).await?;
     Ok((StatusCode::CREATED, Json(task)).into_response())
 }
@@ -265,9 +267,12 @@ mod tests {
         let uri = format!("/api/bots/{id}/run");
         let (status, body) = call(&app, Method::POST, &uri, Some(json!({ "source": "schedule" }))).await;
         assert_eq!((status, body["code"].as_str()), (400, Some("invalid")), "{body}");
-        let (status, task) = call(&app, Method::POST, &uri, Some(json!({ "prompt": "Revise o README" }))).await;
+        let (status, task) = call(&app, Method::POST, &uri, Some(json!({ "prompt": "Revise o README", "origin": "system",
+            "parts": [{ "type": "reference", "kind": "git", "label": "", "text": "Git (local)" }] }))).await;
         assert_eq!(status, 201, "{task}");
         assert_eq!(task["title"], "Docs: Revise o README");
+        // A origem sai de quem pede, nunca do corpo.
+        assert_eq!((&task["parts"][0]["text"], &task["origin"]), (&json!("Git (local)"), &json!("user")));
         assert_eq!(task["meta"]["bot.source"], "manual");
 
         let (status, runs) = call(&app, Method::GET, &format!("/api/bots/{id}/runs?limit=5"), None).await;

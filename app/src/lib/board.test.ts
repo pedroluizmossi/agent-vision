@@ -56,6 +56,9 @@ test("o filtro do quadro segue o critério do daemon", () => {
   const now = Date.parse("2026-11-24T12:00:00Z");
   const week = { period: "week" as const };
   expect(matchesBoard(task(), { ...week, project: "p1" }, projects, now)).toBe(true);
+  expect(matchesBoard(task({ origin: "automation" }), { ...week, origin: "automation" }, projects, now)).toBe(true);
+  expect(matchesBoard(task(), { ...week, origin: "user" }, projects, now)).toBe(false);
+  expect(matchesBoard(task(), { ...week, origin: "unknown" }, projects, now)).toBe(true);
   expect(matchesBoard(task({ finished_at: "2026-11-10T00:00:00Z" }), { ...week, project: "p1" }, projects, now)).toBe(false);
   expect(matchesBoard(task({ cwd: nested.path, finished_at: "2026-11-23T00:00:00Z" }), { ...week, project: "p1" }, projects, now)).toBe(false);
   expect(matchesBoard(task({ cwd: "/tmp", finished_at: "2026-11-23T00:00:00Z" }), { ...week, project: "none" }, projects, now)).toBe(true);
