@@ -353,7 +353,18 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
       {withBots && bot.hint}
       <ComposerLine>
         {/* Numa receita, cada passo diz o próprio modelo. */}
-        {!recipe && <LineSelect
+        {!recipe && (showOptions && agentOk ? <TurnOptionsButton line
+          agent={agent}
+          account={run.account}
+          base={{ autonomy, model: base?.model ?? null, effort: base?.effort ?? null }}
+          options={options}
+          setOptions={setOptions}
+          others={agents.map((a) => a.kind).filter((kind) => kind !== agent)}
+          onAgentChange={(next, turn) => {
+            changeAgent(next);
+            setOptions(turn);
+          }}
+        /> : <LineSelect
           label={t("chat.agent")}
           value={agentOk ? agent : null}
           items={agents.map((a) => ({ value: a.kind, label: AGENT_LABEL[a.kind] }))}
@@ -365,7 +376,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
             // Modelo e esforço são do catálogo de cada CLI.
             setOptions({});
           }}
-        />}
+        />)}
         {!recipe && <LineAccount run={run} onChange={setAccount} />}
         {coordinate ? <LineSelect
           label={t("orch.project")}
@@ -400,24 +411,12 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           items={ASSISTANT_LEVELS.map((level) => ({ value: level, label: t(`assistant.level.${level}`) }))}
           onChange={(next) => setLevel(next as AssistantLevel)}
         />}
-        {showOptions && !recipe && <TurnOptionsButton line
-          agent={agentOk ? agent : null}
-          account={run.account}
-          base={{ autonomy, model: base?.model ?? null, effort: base?.effort ?? null }}
-          options={options}
-          setOptions={setOptions}
-          others={agents.map((a) => a.kind).filter((kind) => kind !== agent)}
-          onAgentChange={(next, turn) => {
-            changeAgent(next);
-            setOptions(turn);
-          }}
-        />}
         {allowPreset && (!!presets.data?.length || presetId) && (
           <div className="ms-auto flex min-w-0 items-center border-s border-line ps-3">
             <LineSelect
               label={t("chat.preset")}
               icon={<UserRoundIcon aria-hidden className="size-3.5" />}
-              value={presetId}
+              value={presetId ?? "none"}
               placeholder={t("chat.preset")}
               title={preset?.description || t("chat.preset")}
               tone={missingPreset ? "warning" : preset ? "changed" : undefined}

@@ -105,10 +105,12 @@ test("o agent salvo leva o papel e as permissões ao chat mesmo com outra CLI", 
   fireEvent.click(await screen.findByRole("combobox", { name: "Agent salvo" }));
   fireEvent.click(await screen.findByRole("option", { name: /Bleed Designer/ }));
   await waitFor(() => expect(choice).toHaveBeenCalledWith({ cwd: "/dev/app", presetId: "design", agent: null }));
-  const cli = () => screen.getByRole("combobox", { name: "Quem responde" });
+  vi.spyOn(api, "models").mockResolvedValue([]);
+  const cli = () => screen.getByRole("button", { name: /Modelo e esforço/ });
   expect(cli().textContent).toContain("Claude Code");
   fireEvent.click(cli());
-  fireEvent.click(await screen.findByRole("option", { name: "Codex" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Codex" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Padrão do agent" }));
   await leave(router);
   await go(router, "/chat");
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Agent salvo" }).textContent).toContain("Bleed Designer"));
@@ -118,7 +120,27 @@ test("o agent salvo leva o papel e as permissões ao chat mesmo com outra CLI", 
   expect(submit.mock.calls[0][0]).toMatchObject({
     chat: true, agent: "codex", preset_id: "design", autonomy: "read_only", isolated: true, prompt: "Desenhe o chat",
   });
-  expect(submit.mock.calls[0][0].model).toBeUndefined();
+  expect(submit.mock.calls[0][0].model).toBe("");
+});
+
+test("o primeiro chat e o seguinte começam sem preset mesmo com um único agent salvo", async () => {
+  vi.mocked(api.presets).mockResolvedValue([{ ...preset, id: "design", name: "Bleed Designer" }]);
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(created);
+  const router = renderAt("/chat?project=p1");
+  const picker = () => screen.findByRole("combobox", { name: "Agent salvo" });
+  expect((await picker()).textContent).toContain("Sem preset");
+  await write("Desenhe o chat");
+  fireEvent.click(await picker());
+  fireEvent.click(await screen.findByRole("option", { name: /Bleed Designer/ }));
+  await send();
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${created.id}`));
+  expect(submit.mock.calls[0][0].preset_id).toBe("design");
+  await go(router, "/chat?project=p1");
+  expect((await picker()).textContent).toContain("Sem preset");
+  await write("Revise o projeto");
+  await send();
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+  expect(submit.mock.calls[1][0]).not.toHaveProperty("preset_id");
 });
 
 test("tirar o agent salvo restaura a autonomia anterior e envia sem preset", async () => {
@@ -128,7 +150,9 @@ test("tirar o agent salvo restaura a autonomia anterior e envia sem preset", asy
   await write("Leia o projeto");
   const select = await screen.findByRole("combobox", { name: "Agent salvo" });
   const form = within(screen.getByRole("form", { name: "Novo chat" }));
-  expect(form.getAllByRole("combobox")[0]).toBe(form.getByRole("combobox", { name: "Quem responde" }));
+  expect(form.queryByRole("combobox", { name: "Quem responde" })).toBeNull();
+  const model = form.getByRole("button", { name: /Modelo e esforço/ });
+  expect(model.compareDocumentPosition(form.getAllByRole("combobox")[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(form.getAllByRole("combobox").at(-1)).toBe(select);
   const permissions = () => screen.getByRole("combobox", { name: "Permissões da mensagem" }).textContent;
   const initial = permissions();
@@ -160,7 +184,7 @@ test("o novo chat usa o menu da conversa e mantém o modelo fora da caixa de men
   renderAt("/chat?project=p1");
   const input = await field();
   const box = input.closest<HTMLElement>(".av-message-box")!;
-  expect(box.contains(screen.getByRole("button", { name: /Modelo e esforço/ }))).toBe(false);
+  expect(box.contains(await screen.findByRole("button", { name: /Modelo e esforço/ }))).toBe(false);
   fireEvent.click(within(box).getByRole("button", { name: "Adicionar à mensagem" }));
   await screen.findByRole("menuitem", { name: "Anexar arquivo" });
   expect(screen.queryByRole("menuitem", { name: "Comandos de barra" })).toBeNull();

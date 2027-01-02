@@ -17,7 +17,7 @@ anterior, veja [Contexto na mensagem](#contexto-na-mensagem).
 ## Onde começa
 
 <!-- av:static -->
-Confira a pasta em **Onde o chat roda** e o agent em **Quem responde**. Experimente perguntar
+Confira a pasta em **Onde o chat roda** e a CLI em **Modelo e esforço**. Experimente perguntar
 “Mostre como este projeto está organizado e indique por onde começar a ler o código”.
 <!-- /av:static -->
 
@@ -40,7 +40,7 @@ Para revisar alterações em **Somente leitura**, cole o diff na mensagem. Nesse
 - O bloco **Novo chat** da [Visão geral](visao-geral.md) é o mesmo começo, sem sair da tela inicial.
 - **+ → Novo chat no painel** abre a conversa ao lado da tela atual, no [painel inferior](painel-inferior.md).
 
-O começo tem o campo, **Quem responde** (o agent), a [conta do Claude Code](contas.md#com-que-conta-uma-tarefa-roda) quando há mais de uma, **Onde o chat roda** (a pasta) e a autonomia, com a padrão do projeto ou, sem ela, a
+O começo tem o campo, **Modelo e esforço** (com a CLI), a [conta do Claude Code](contas.md#com-que-conta-uma-tarefa-roda) quando há mais de uma, **Onde o chat roda** (a pasta) e a autonomia, com a padrão do projeto ou, sem ela, a
 das Configurações.
 
 Num projeto com Git, **Onde o agent trabalha** fica ao lado da pasta e mostra a branch aberta nela:
@@ -54,9 +54,12 @@ já trabalha isolado, só a branch se escolhe.
 
 O agent, a conta e o modelo começam pelos padrões do projeto e pelos seus; o que você não mudar fica com eles. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda.
 
-Para conversar com um **agent salvo**, abra **Agent salvo** à direita, abaixo da mensagem e escolha o nome dele.
+Cada novo chat de pasta começa **Sem preset**, mesmo quando há um único agent salvo. Para usar um,
+abra **Sem preset** à direita, abaixo da mensagem, e escolha o nome dele. Se voltar a um rascunho
+ainda sem enviar, a escolha continua nele.
 A conversa usa as instruções, ferramentas, permissões e opções de execução desse agent. Você pode trocar
-a CLI em **Quem responde**, ajustar modelo e esforço ou escolher entre a pasta e uma worktree antes de enviar.
+a CLI escolhendo um modelo no submenu dela em **Modelo e esforço**. O primeiro botão abaixo do campo
+mostra a CLI, o modelo e o esforço. Em projetos Git, também dá para escolher entre a pasta e uma worktree.
 Essas escolhas valem só para o chat. Volte a **Sem preset** para usar as opções anteriores.
 O seletor aparece nos chats de pasta com agents cadastrados. O Assistente, o planejamento com agents
 e os chats de espaço têm fluxos próprios.

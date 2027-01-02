@@ -152,7 +152,7 @@ A barra conta tarefas aceitas, sem contar a feature e o épico como tarefas extr
 ## Onde começa
 
 No [chat](chat.md) novo, escolha **Assistente (sem projeto)** em **Onde o chat roda**. Sem nenhum projeto
-cadastrado, o chat já abre com ele. **Quem responde** continua sendo a CLI que você escolher ali.
+cadastrado, o chat já abre com ele. Escolha a CLI pelo modelo em **Modelo e esforço**.
 
 Com ele escolhido, a tela muda:
 

@@ -528,7 +528,10 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
   const groups = groupByProvider(known);
   // Com vários providers o mesmo modelo aparece em mais de um: o botão diz de qual é o escolhido.
   const named = model && target?.provider && groups.length > 1 ? `${modelName} (${target.provider})` : modelName;
-  const summary = effort ? `${named} · ${effortLabel(effort)}` : named;
+  const modelSummary = effort ? `${named} · ${effortLabel(effort)}` : named;
+  // No novo chat, escolher um modelo também escolhe a CLI.
+  const combined = line && agent != null && onAgentChange != null;
+  const summary = combined ? `${AGENT_LABEL[agent]} · ${modelSummary}` : modelSummary;
   // O esforço escolhido troca a variante pela família: com ela, voltar ao padrão não mudaria nada.
   const chooseEffort = (next: string) => setOptions({ ...options, ...(variant?.effort && !effortOnly ? { model } : {}), effort: next });
   const chooseModel = (next: string) => {
@@ -563,12 +566,12 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
         title={field ? undefined : t(changed ? "task.composer.optionsChangedNamed" : "task.composer.optionsNamed", { summary })}
         className={field ? "w-72 max-w-full gap-2 font-normal" : cx(
           "gap-1 border-transparent bg-transparent text-xs shadow-none",
-          line ? "h-6 max-w-64 min-w-0 px-1" : "h-8 max-w-56 px-2",
+          combined ? "h-6 max-w-80 min-w-0 px-0" : line ? "h-6 max-w-64 min-w-0 px-1" : "h-8 max-w-56 px-2",
           changed ? "text-primary" : "text-muted-fg hover:text-fg",
         )}
       >
         {field && agent && <><AgentFace agent={agent} size="xs" /><span className="shrink-0">{AGENT_LABEL[agent]}</span></>}
-        {line && agent && <AgentFace agent={agent} size="xs" fallback={<span className="shrink-0">{AGENT_LABEL[agent]}</span>} />}
+        {line && !combined && agent && <AgentFace agent={agent} size="xs" fallback={<span className="shrink-0">{AGENT_LABEL[agent]}</span>} />}
         <span className={cx("min-w-0 truncate", field && "text-muted-fg flex-1 text-start")}>{summary}</span>
         <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />
       </MenuTrigger>
