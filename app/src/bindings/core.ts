@@ -5280,9 +5280,13 @@ subjects?: UsageSubjects, };
 export type UsageRowSource = "task" | "session";
 
 /**
- * Os ids por trás de `tasks` e `failed` de um [`UsageRow`]: tarefas ou sessões.
+ * Os ids por trás de `tasks`, `failed` e `cancelled` de um [`UsageRow`]: tarefas ou sessões.
  */
-export type UsageSubjects = { counted: Array<string>, failed: Array<string>, };
+export type UsageSubjects = { counted: Array<string>, failed: Array<string>, 
+/**
+ * Vazio num daemon de antes, que não manda o campo.
+ */
+cancelled: Array<string>, };
 
 /**
  * Soma das observações atribuídas a um item planejado. Uma observação conta para a tarefa, para a

@@ -1798,10 +1798,10 @@ export const api = {
     const params = filterParams(filter).toString();
     return request<TaskCounts>(`/tasks/counts${params ? `?${params}` : ""}`);
   },
-  /** Uso dos últimos `days` dias, agrupado no fuso do navegador. */
+  /** Uso dos últimos `days` dias, agrupado no fuso do navegador, com os ids para não repetir tarefas ao somar (`usageCounter`). */
   usage: (days: number, source: UsageSource = "tasks") =>
     request<UsageRow[]>(
-      `/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}${source === "tasks" ? "" : `&source=${source}`}`,
+      `/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}&subjects=true${source === "tasks" ? "" : `&source=${source}`}`,
     ),
   /** O contexto por turno: as tarefas que mais crescem desde `from` e, com `task`, a série dela. */
   contextHistory: ({ from, project, task, limit }: { from: string; project?: string; task?: string; limit?: number }) =>

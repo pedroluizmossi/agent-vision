@@ -85,12 +85,15 @@ pub struct UsageRow {
     pub subjects: Option<UsageSubjects>,
 }
 
-/// Os ids por trás de `tasks` e `failed` de um [`UsageRow`]: tarefas ou sessões.
+/// Os ids por trás de `tasks`, `failed` e `cancelled` de um [`UsageRow`]: tarefas ou sessões.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct UsageSubjects {
     pub counted: Vec<String>,
     pub failed: Vec<String>,
+    /// Vazio num daemon de antes, que não manda o campo.
+    #[serde(default)]
+    pub cancelled: Vec<String>,
 }
 
 /// Atividade por dia da semana e hora local (`GET /api/stats/hours`): tarefas criadas naquela hora

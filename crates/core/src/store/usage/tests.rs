@@ -225,9 +225,12 @@ fn historico_uso_conta_canceladas_fora_das_falhas() {
     // Uma cancelada com uso medido e outra sem (as duas metades da consulta), mais uma falha.
     let mut measured = task(at, TaskStatus::Cancelled);
     store.save_task_with_turn(&mut measured, 0, &[turn(at, Some(1.0))]).unwrap();
-    store.save_task(&task(at, TaskStatus::Cancelled)).unwrap();
+    let unmeasured = task(at, TaskStatus::Cancelled);
+    store.save_task(&unmeasured).unwrap();
     store.save_task(&task(at, TaskStatus::Failed)).unwrap();
-    let rows = store.durable_usage(&HistoryFilter { source: HistorySource::Tasks, ..Default::default() }).unwrap();
+    let rows = store.durable_usage(&HistoryFilter { source: HistorySource::Tasks, subjects: true, ..Default::default() }).unwrap();
+    let ids: std::collections::BTreeSet<_> = rows.iter().flat_map(|r| r.subjects.clone().unwrap().cancelled).collect();
+    assert_eq!(ids, [measured.id, unmeasured.id].map(|id| id.to_string()).into_iter().collect(), "os ids das canceladas");
     assert_eq!(rows.iter().map(|r| r.tasks).sum::<u64>(), 3);
     assert_eq!(rows.iter().map(|r| r.cancelled).sum::<u64>(), 2);
     assert_eq!(rows.iter().map(|r| r.failed).sum::<u64>(), 1, "cancelada não conta como falha");

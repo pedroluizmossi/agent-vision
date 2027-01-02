@@ -30,6 +30,8 @@ Para os últimos 7, 30 ou 90 dias, a tela mostra custo, número de tarefas, taxa
 tarefas), tokens e tempo de execução, cada um com a variação contra o período anterior de mesmo
 tamanho.
 
+- Cada tarefa conta uma vez em cada total ou grupo, mesmo com dois modelos ou turnos em dias diferentes. Por isso a soma dos
+  grupos ou dos dias pode passar do total.
 - O custo calculado pelo preço do modelo aparece com `~`, e a parte estimada embaixo.
 - Consulte os **Limites do plano** também na
   [visão geral](visao-geral.md#limites-do-plano).
@@ -92,7 +94,8 @@ falta nos turnos antigos e quando a CLI não respondeu a tempo.
 **Baixar CSV** gera `agent-vision-uso-AAAA-MM-DD.csv` (`agent-vision-usage-…` com o app em inglês) do período escolhido:
 
 - **Por dia**: dia × grupo atual, com tarefas, falhas, custo em dólares e horas.
-- **Detalhado**: as linhas do daemon, com o projeto ao lado da pasta. No fim, `api_equivalent_usd` (o equivalente em API) e
+- **Detalhado**: as linhas do daemon, com o projeto ao lado da pasta. A tarefa que usou dois modelos ou rodou em dois dias
+  aparece em mais de uma linha: não some a coluna de tarefas. No fim, `api_equivalent_usd` (o equivalente em API) e
   `estimated_usd` (a parte do custo calculada pelo preço do modelo).
 
 O separador segue o idioma (`;` e vírgula decimal em português, `,` e ponto em inglês) e pode ser

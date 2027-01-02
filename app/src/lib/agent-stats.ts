@@ -1,6 +1,6 @@
 import type { AgentKind, UsageRow } from "@/api";
 import { rowCost, type CostDisplay } from "@/lib/cost";
-import { withoutModelUse } from "@/lib/usage";
+import { usageCounter, withoutModelUse } from "@/lib/usage";
 
 /** Desempenho de um agent (ou de um modelo dele) no período do uso. */
 export interface AgentStat {
@@ -37,7 +37,11 @@ interface Totals {
   cancelled: number;
   cost: number;
   duration: number;
+  /** Conta uma vez a tarefa que aparece em mais de uma linha. */
+  counter: ReturnType<typeof usageCounter>;
 }
+
+const emptyTotals = (): Totals => ({ tasks: 0, failed: 0, cancelled: 0, cost: 0, duration: 0, counter: usageCounter() });
 
 function finish(key: string, agent: AgentKind, model: string | null, sum: Totals): AgentStat {
   const { tasks, failed, cancelled, cost, duration } = sum;
@@ -65,21 +69,22 @@ export function agentStats(rows: UsageRow[], limit = TOP_MODELS, mode: CostDispl
   const agents = new Map<AgentKind, Totals>();
   const models = new Map<string, { agent: AgentKind; model: string | null; totals: Totals }>();
   const add = (into: Totals, row: UsageRow) => {
-    into.tasks += row.tasks;
-    into.failed += row.failed;
-    into.cancelled += row.cancelled;
+    const counts = into.counter(row);
+    into.tasks += counts.tasks;
+    into.failed += counts.failed;
+    into.cancelled += counts.cancelled;
     into.cost += rowCost(row, mode);
     into.duration += row.duration_s;
   };
   for (const row of rows) {
     if (row.tasks <= 0 || !row.agent) continue;
     let agent = agents.get(row.agent);
-    if (!agent) agents.set(row.agent, (agent = { tasks: 0, failed: 0, cancelled: 0, cost: 0, duration: 0 }));
+    if (!agent) agents.set(row.agent, (agent = emptyTotals()));
     add(agent, row);
     if (withoutModelUse(row)) continue;
     const key = `${row.agent}:${row.model ?? ""}`;
     let model = models.get(key);
-    if (!model) models.set(key, (model = { agent: row.agent, model: row.model, totals: { tasks: 0, failed: 0, cancelled: 0, cost: 0, duration: 0 } }));
+    if (!model) models.set(key, (model = { agent: row.agent, model: row.model, totals: emptyTotals() }));
     add(model.totals, row);
   }
   return {
