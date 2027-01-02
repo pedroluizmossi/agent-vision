@@ -117,3 +117,24 @@ test("em Sessões, a tabela ordenada por falhas volta à ordem da fatia", async 
   expect(after.getAllByRole("row")[1]!.textContent).toMatch(/^Codex/);
   expect(after.getAllByRole("columnheader").filter((th) => th.getAttribute("aria-sort") === "descending")).toHaveLength(1);
 });
+
+test("a tarefa que usou dois modelos no dia aparece uma vez nos totais e no dia do gráfico", async () => {
+  localStorage.setItem("av.usage", JSON.stringify({ metric: "tasks", group: "model" }));
+  const of = (model: string): UsageRow =>
+    ({ ...row("claude_code", 1), model, failed: 1, subjects: { counted: ["a"], failed: ["a"], cancelled: [] } });
+  vi.spyOn(api, "usage").mockImplementation(async (days) => (days === 365 ? [of("opus"), of("haiku")] : []));
+  open();
+  const totals = within(await screen.findByLabelText("Totais do período"));
+  expect(totals.getByText("Tarefas").nextElementSibling?.textContent).toBe("1");
+  const days = within(screen.getByRole("list", { name: "Dias" })).getAllByRole("listitem");
+  expect(days.at(-1)!.getAttribute("aria-label")).toMatch(/: 1\b/);
+});
+
+test("o app pede os ids das linhas de uso, que evitam contar a mesma tarefa duas vezes", async () => {
+  const fetched = vi.fn(async (_url: string) => new Response("[]", { headers: { "Content-Type": "application/json" } }));
+  vi.stubGlobal("fetch", fetched);
+  await api.usage(7);
+  await api.usage(7, "sessions");
+  for (const [url] of fetched.mock.calls) expect(new URLSearchParams(String(url).split("?")[1]).get("subjects")).toBe("true");
+  expect(fetched).toHaveBeenCalledTimes(2);
+});

@@ -226,7 +226,8 @@ impl Store {
                     coalesce(sum({TOKENS}) FILTER (WHERE NOT ({MONEY})),0), json_extract(o.data,'$.provider') AS provider
                     , json_extract(o.data,'$.project') AS project_snapshot,
                     CASE WHEN :subjects THEN json_object('counted', json_group_array(DISTINCT coalesce(o.session_root,o.session_parent,o.subject)),
-                        'failed', json_group_array(DISTINCT o.subject) FILTER (WHERE a.result = 'failed')) END
+                        'failed', json_group_array(DISTINCT o.subject) FILTER (WHERE a.result = 'failed'),
+                        'cancelled', json_group_array(DISTINCT o.subject) FILTER (WHERE a.result = 'cancelled')) END
              FROM usage_observations o LEFT JOIN usage_attempts a ON o.source = 'tasks' AND a.task_id = o.subject
              WHERE {FILTER} AND o.at IS NOT NULL
              GROUP BY day, o.source, o.agent, o.model, project_snapshot, cwd, provider
@@ -237,7 +238,8 @@ impl Store {
                     count(*), count(*) FILTER (WHERE a.result = 'failed'), count(*) FILTER (WHERE a.result = 'cancelled'), 0.0, 0.0, 0, 0, 0.0, 0.0, 0, NULL,
                     json_extract(a.data,'$.project') AS project_snapshot,
                     CASE WHEN :subjects THEN json_object('counted', json_group_array(a.task_id),
-                        'failed', json_group_array(a.task_id) FILTER (WHERE a.result = 'failed')) END
+                        'failed', json_group_array(a.task_id) FILTER (WHERE a.result = 'failed'),
+                        'cancelled', json_group_array(a.task_id) FILTER (WHERE a.result = 'cancelled')) END
              FROM usage_attempts a LEFT JOIN tasks t ON t.id = a.task_id
              WHERE {ATTEMPT_FILTER} AND a.at IS NOT NULL AND (:from IS NULL OR a.at >= :from) AND (:to IS NULL OR a.at < :to)
                AND NOT EXISTS (SELECT 1 FROM usage_observations b WHERE b.source = 'tasks' AND b.subject = a.task_id)

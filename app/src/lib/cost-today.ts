@@ -3,6 +3,7 @@ import { rowCost, useCostDisplay, type CostDisplay } from "@/lib/cost";
 import { projectOf } from "@/lib/projects";
 import { useScope } from "@/lib/workspaces";
 import { useProjects, useUsage } from "@/lib/daemon";
+import { usageCounter } from "@/lib/usage";
 
 /** Dia local `AAAA-MM-DD` de `now`, como o daemon devolve as linhas de uso. */
 function localDayKey(now: number): string {
@@ -13,9 +14,8 @@ function localDayKey(now: number): string {
 /**
  * Custo de hoje das linhas de `GET /stats/usage` (tarefas ou sessões locais das CLIs), pelo momento do
  * consumo, como a tela Uso: uma tarefa criada ontem e retomada hoje entra com o que gastou hoje.
- * `total` é `null` quando nada de hoje tem custo. `count` soma `row.tasks` das linhas com custo, como os
- * totais da tela Uso: cada linha conta as tarefas (ou sessões) distintas de um agent, modelo e projeto,
- * então uma tarefa que usou dois modelos no dia conta duas vezes.
+ * `total` é `null` quando nada de hoje tem custo. `count` são as tarefas (ou sessões) distintas das
+ * linhas com custo, como nos totais da tela Uso: a que usou dois modelos no dia conta uma vez.
  */
 export function usageCostToday(
   rows: readonly UsageRow[], now: number, mode: CostDisplay = "equivalent",
@@ -23,12 +23,13 @@ export function usageCostToday(
   const day = localDayKey(now);
   let total: number | null = null;
   let count = 0;
+  const counter = usageCounter();
   for (const row of rows) {
     if (row.day !== day) continue;
     const value = rowCost(row, mode);
     if (value <= 0) continue;
     total = (total ?? 0) + value;
-    count += row.tasks;
+    count += counter(row).tasks;
   }
   return { total, count };
 }

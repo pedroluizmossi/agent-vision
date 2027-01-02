@@ -560,6 +560,35 @@ test("as menções aparecem na janela Atividade e abrem o item nos Work items", 
   expect(await (await panel()).findByRole("article", { name: "User Story 346 Cupom de desconto" })).toBeTruthy();
 });
 
+test("menções de mesmo número em organizações diferentes são linhas separadas, cada uma com o próprio ponto", async () => {
+  localStorage.setItem(
+    "av.layout.windows",
+    JSON.stringify({ v: 1, windows: {}, visible: { left: "projects", right: "activity", bottom: null }, floating: [] }),
+  );
+  const url = (org: string) => `https://dev.azure.com/${org}/Loja/_workitems/edit/7`;
+  const mention = (org: string, title: string) => ({
+    provider: "azure_devops", id: "7", title, url: url(org), kind: "User Story", state: "New", updated_at: null, projects: ["p1"],
+  });
+  const change = (org: string, title: string, seen: boolean) => ({
+    provider: "azure_devops", id: "7", title, url: url(org), kind: "mentioned" as const, from: null, to: null,
+    at: "2026-12-01T10:00:00Z", projects: ["p1"], seen,
+  });
+  vi.spyOn(api, "workWatch").mockResolvedValue({
+    interval_secs: 300,
+    boards: [],
+    changes: [change("orgA", "Já vista", true), change("orgB", "Ainda nova", false)],
+    mentions: [mention("orgA", "Já vista"), mention("orgB", "Ainda nova")],
+  });
+  vi.spyOn(api, "jobs").mockResolvedValue([]);
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  renderApp();
+  const activity = within(await screen.findByRole("region", { name: "Atividade" }));
+  const mentions = within(await activity.findByRole("region", { name: /Menções/ }));
+  expect(errors.mock.calls.filter(([message]) => String(message).includes("same key"))).toEqual([]);
+  expect(mentions.getByRole("button", { name: /Ainda nova/ }).querySelector("[data-fresh]")).toBeTruthy();
+  expect(mentions.getByRole("button", { name: /Já vista/ }).querySelector("[data-fresh]")).toBeNull();
+});
+
 test("o menu do work item oferece trazer e delegar sem importar ao abrir", async () => {
   const bring = vi.spyOn(api, "importPlannedWork");
   renderApp();

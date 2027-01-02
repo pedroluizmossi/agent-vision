@@ -67,7 +67,7 @@ export interface UsageGroupRow extends UsageTotals {
 export interface UsageDay {
   day: string;
   total: number;
-  /** Valor da métrica por série (índice 0 = série 1). */
+  /** Valor da métrica por série (índice 0 = série 1). Uma tarefa de duas séries conta nas duas, e a soma passa de `total`. */
   parts: number[];
 }
 
@@ -148,7 +148,7 @@ export function shownTotalApprox(t: UsageTotals, mode: CostDisplay): boolean {
   return t.estimated > 0 || (mode === "equivalent" && t.apiEquivalent > 0);
 }
 
-/** Valor de uma linha na métrica escolhida; o custo segue o custo mostrado. */
+/** Valor de uma linha na métrica escolhida; o custo segue o custo mostrado. Para somar tarefas de várias linhas, use `usageCounter`. */
 export function metricValue(row: UsageRow, metric: UsageMetric, mode: CostDisplay = "equivalent"): number {
   switch (metric) {
     case "cost": return rowCost(row, mode);
@@ -159,7 +159,7 @@ export function metricValue(row: UsageRow, metric: UsageMetric, mode: CostDispla
   }
 }
 
-/** Valor de um total na métrica escolhida (o mesmo que somar `metricValue` das linhas). */
+/** Valor de um total na métrica escolhida. */
 export function totalValue(t: UsageTotals, metric: UsageMetric, mode: CostDisplay = "equivalent"): number {
   switch (metric) {
     case "cost": return shownTotal(t, mode);
@@ -168,6 +168,44 @@ export function totalValue(t: UsageTotals, metric: UsageMetric, mode: CostDispla
     case "hours": return t.duration / 3600;
     case "api": return t.apiEquivalent;
   }
+}
+
+export type UsageCounts = Pick<UsageRow, "tasks" | "failed" | "cancelled">;
+
+/**
+ * Conta as tarefas de um total sem repetir: a mesma aparece numa linha por dia, modelo, pasta e provedor. Crie um
+ * contador por total; cada chamada devolve só o que a linha traz de novo. Sem os ids (daemon antigo), vale a linha toda.
+ */
+export function usageCounter(): (row: UsageRow) => UsageCounts {
+  const seen = { counted: new Set<string>(), failed: new Set<string>(), cancelled: new Set<string>() };
+  const fresh = (row: UsageRow, kind: keyof typeof seen, fallback: number) => {
+    const ids = row.subjects?.[kind];
+    if (!ids) return fallback;
+    const before = seen[kind].size;
+    for (const id of ids) seen[kind].add(id);
+    return seen[kind].size - before;
+  };
+  return (row) => ({
+    tasks: fresh(row, "counted", row.tasks),
+    failed: fresh(row, "failed", row.failed),
+    cancelled: fresh(row, "cancelled", row.cancelled),
+  });
+}
+
+/** Soma a métrica por chave (um dia, uma série do dia), com cada tarefa uma vez em cada chave. */
+function metricSums<K>(metric: UsageMetric, mode: CostDisplay) {
+  const sums = new Map<K, number>();
+  const counters = new Map<K, ReturnType<typeof usageCounter>>();
+  const add = (key: K, row: UsageRow) => {
+    let value: number;
+    if (metric === "tasks") {
+      let counter = counters.get(key);
+      if (!counter) counters.set(key, (counter = usageCounter()));
+      value = counter(row).tasks;
+    } else value = metricValue(row, metric, mode);
+    sums.set(key, (sums.get(key) ?? 0) + value);
+  };
+  return { add, get: (key: K) => sums.get(key) ?? 0 };
 }
 
 /** Linhas do período que termina hoje (`back = 0`) ou do período imediatamente anterior (`back = 1`). */
@@ -187,9 +225,9 @@ export function change(current: number, previous: number): number | null {
 export function dailyTotals(
   rows: UsageRow[], metric: UsageMetric, period: number, today: Date, mode: CostDisplay = "equivalent",
 ): { day: string; total: number }[] {
-  const sum = new Map<string, number>();
-  for (const row of rows) sum.set(row.day, (sum.get(row.day) ?? 0) + metricValue(row, metric, mode));
-  return periodDays(period, today).map((day) => ({ day, total: sum.get(day) ?? 0 }));
+  const sums = metricSums<string>(metric, mode);
+  for (const row of rows) sums.add(row.day, row);
+  return periodDays(period, today).map((day) => ({ day, total: sums.get(day) }));
 }
 
 /** Dias que ganham rótulo no eixo do gráfico: todos em 7 dias, as segundas em 30 e o dia 1 em 90. */
@@ -213,21 +251,25 @@ export function summarizeUsage(
 ): UsageSummary {
   const value = (t: UsageTotals) => totalValue(t, metric, mode);
   const totals = emptyTotals();
+  const countTotal = usageCounter();
   const byGroup = new Map<string, UsageGroupRow>();
+  const counters = new Map<string, ReturnType<typeof usageCounter>>();
   const brands = new Map<string, Set<Brand>>();
   // Achar o projeto de uma pasta percorre todos eles: uma vez por linha basta.
   const keyOf = new Map<UsageRow, string>();
   for (const row of rows) {
     if (group === "model" && withoutModelUse(row)) {
-      addRow(totals, row);
+      addRow(totals, row, countTotal(row));
       continue;
     }
     const [key, label] = groupKey(row, group, projects);
     keyOf.set(row, key);
     const entry = byGroup.get(key) ?? { key, label, ...emptyTotals(), series: 0, color: "" };
-    addRow(entry, row);
+    const counter = counters.get(key) ?? usageCounter();
+    counters.set(key, counter);
+    addRow(entry, row, counter(row));
     byGroup.set(key, entry);
-    addRow(totals, row);
+    addRow(totals, row, countTotal(row));
     if (group !== "project") brands.set(key, (brands.get(key) ?? new Set()).add(rowBrand(row, group)));
   }
   const groups = [...byGroup.values()].sort((a, b) => value(b) - value(a) || b.tasks - a.tasks || a.label.localeCompare(b.label));
@@ -238,18 +280,16 @@ export function summarizeUsage(
   }
   const seriesOf = new Map(groups.map((g) => [g.key, g.series]));
 
-  const days = periodDays(period, today).map<UsageDay>((day) => ({ day, total: 0, parts: Array(MAX_SERIES + 1).fill(0) }));
-  const index = new Map(days.map((d, i) => [d.day, i]));
+  const dayTotals = metricSums<string>(metric, mode);
+  const dayParts = metricSums<string>(metric, mode);
   for (const row of rows) {
-    const i = index.get(row.day);
-    if (i === undefined) continue;
-    const amount = metricValue(row, metric, mode);
-    days[i].total += amount;
+    dayTotals.add(row.day, row);
     const key = keyOf.get(row);
-    if (key === undefined) continue;
-    const series = seriesOf.get(key)!;
-    days[i].parts[series - 1] += amount;
+    if (key !== undefined) dayParts.add(`${row.day}:${seriesOf.get(key)!}`, row);
   }
+  const days = periodDays(period, today).map<UsageDay>((day) => ({
+    day, total: dayTotals.get(day), parts: Array.from({ length: MAX_SERIES + 1 }, (_, i) => dayParts.get(`${day}:${i + 1}`)),
+  }));
 
   const legend = groups.slice(0, MAX_SERIES).map((g) => ({ series: g.series, key: g.key, label: g.label, color: g.color }));
   if (groups.length > MAX_SERIES) legend.push({ series: MAX_SERIES + 1, key: OTHER, label: "", color: NEUTRAL_COLOR });
@@ -260,9 +300,9 @@ export function emptyTotals(): UsageTotals {
   return { tasks: 0, failed: 0, cost: 0, duration: 0, tokensIn: 0, tokensOut: 0, apiEquivalent: 0, estimated: 0, unpricedTokens: 0 };
 }
 
-function addRow(t: UsageTotals, row: UsageRow) {
-  t.tasks += row.tasks;
-  t.failed += row.failed;
+function addRow(t: UsageTotals, row: UsageRow, counts: UsageCounts) {
+  t.tasks += counts.tasks;
+  t.failed += counts.failed;
   t.cost += row.cost_usd;
   t.duration += row.duration_s;
   t.tokensIn += row.tokens_in ?? 0;
@@ -284,6 +324,7 @@ export function unpricedModels(rows: UsageRow[]): string[] {
 /** Totais de um conjunto de linhas. */
 export function sumUsage(rows: UsageRow[]): UsageTotals {
   const totals = emptyTotals();
-  for (const row of rows) addRow(totals, row);
+  const counter = usageCounter();
+  for (const row of rows) addRow(totals, row, counter(row));
   return totals;
 }

@@ -27,6 +27,9 @@ const task: Task = { ...taskDefaults,
   summary: "falhou",
   retry_of: null,
   turns: 1,
+  criteria: ["passa no CI"],
+  auto_retry: 2,
+  timeout_secs: 7200,
 };
 
 afterEach(() => {
@@ -84,5 +87,8 @@ test("editar e reenviar abre o Delegar com a tarefa de origem", async () => {
     model: "gpt-6.2-sol",
     effort: "high",
     autonomy: "read_only",
+    criteria: ["passa no CI"],
+    auto_retry: 2,
+    timeout_secs: 7200,
   });
 });

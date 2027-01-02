@@ -56,3 +56,15 @@ test("só com canceladas não há taxa para medir", () => {
   const [claude] = agentStats([row({ tasks: 2, cancelled: 2 })]).agents;
   expect(claude).toMatchObject({ tasks: 2, cancelled: 2, noFailureRate: null });
 });
+
+test("a mesma tarefa em dois modelos ou dois dias conta uma vez, e as médias são por tarefa", () => {
+  const of = (model: string, day: string, failed: string[], cancelled: string[]) => row({
+    model, day, tasks: 2, failed: failed.length, cancelled: cancelled.length, cost_usd: 1, duration_s: 60,
+    subjects: { counted: ["a", "b"], failed, cancelled },
+  });
+  const rows = [of("opus", "2026-11-23", ["a"], ["b"]), of("haiku", "2026-11-23", ["a"], ["b"]), of("haiku", "2026-11-24", ["a"], ["b"])];
+  const { agents, models } = agentStats(rows);
+  // Uma falhou e a outra foi cancelada: das que contam, nenhuma terminou sem falhar.
+  expect(agents).toMatchObject([{ tasks: 2, failed: 1, cancelled: 1, noFailureRate: 0, costUsd: 3, avgCostUsd: 1.5, avgDurationS: 90 }]);
+  expect(models.map((m) => [m.model, m.tasks, m.failed, m.cancelled, m.avgCostUsd])).toEqual([["haiku", 2, 1, 1, 1], ["opus", 2, 1, 1, 0.5]]);
+});

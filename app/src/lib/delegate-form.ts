@@ -219,6 +219,10 @@ export function taskPatch(task: Task, presets: Preset[], projects: Project[]): P
     baseBranch: task.base_branch ?? null,
     source: task.source ?? null,
     related: task.related ?? [],
+    criteria: (task.criteria ?? []).join("\n"),
+    autoRetry: task.auto_retry ?? 0,
+    // Em minutos, para cima: um limite de segundos não pode virar 0, que é sem limite.
+    timeout: Math.ceil((task.timeout_secs ?? 0) / 60),
     ...(origin ? { projectId: origin.id } : {}),
   };
 }

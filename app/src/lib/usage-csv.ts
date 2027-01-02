@@ -2,7 +2,7 @@ import type { Project, UsageRow } from "@/api";
 import { rowCost, type CostDisplay } from "@/lib/cost";
 import i18n from "@/lib/i18n";
 import { saveBlob } from "@/lib/image-actions";
-import { groupKey, periodDays, withoutModelUse, type UsageGroup } from "@/lib/usage";
+import { groupKey, periodDays, usageCounter, withoutModelUse, type UsageGroup } from "@/lib/usage";
 
 /** Vírgula com ponto decimal (padrão em inglês) ou ponto e vírgula com vírgula decimal (Excel em pt-BR). */
 export const CSV_SEPARATORS = ["comma", "semicolon"] as const;
@@ -60,14 +60,15 @@ export interface DailyCsvOptions {
 export function dailyCsv(rows: UsageRow[], options: DailyCsvOptions): string {
   const { projects, group, headers, label } = options;
   const days = new Set(periodDays(options.period, options.today));
-  const totals = new Map<string, { day: string; group: string; tasks: number; failed: number; cost: number; duration: number }>();
+  const totals = new Map<string, { day: string; group: string; tasks: number; failed: number; cost: number; duration: number; counter: ReturnType<typeof usageCounter> }>();
   for (const row of rows) {
     if (!days.has(row.day) || (group === "model" && withoutModelUse(row))) continue;
     const [key, text] = groupKey(row, group, projects);
     const id = `${row.day}\u0000${key}`;
-    const entry = totals.get(id) ?? { day: row.day, group: label(key, text), tasks: 0, failed: 0, cost: 0, duration: 0 };
-    entry.tasks += row.tasks;
-    entry.failed += row.failed;
+    const entry = totals.get(id) ?? { day: row.day, group: label(key, text), tasks: 0, failed: 0, cost: 0, duration: 0, counter: usageCounter() };
+    const counts = entry.counter(row);
+    entry.tasks += counts.tasks;
+    entry.failed += counts.failed;
     entry.cost += rowCost(row, options.costMode ?? "equivalent");
     entry.duration += row.duration_s;
     totals.set(id, entry);
