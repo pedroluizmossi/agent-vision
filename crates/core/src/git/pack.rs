@@ -336,6 +336,8 @@ pub fn check(cwd: &Path, partial: Option<&Partial>, expected: Expected<'_>) -> R
     };
     // O repositório vive só ali dentro: na recusa, ele fecha antes de a pasta sair.
     check_in(cwd, pack.as_ref().map(|(folder, _)| folder), tip, &arrived, expected.base, &limits)?;
+    // Mandar de novo o que já está no projeto não ocupa mais disco.
+    let pack = if pack.is_some() && reach::here(&open(cwd)?, tip, &limits)? { None } else { pack };
     Ok(Checked { common, tip, pack })
 }
 

@@ -563,7 +563,7 @@ fn arvore_que_o_git_nao_escreve_e_recusada() {
     for name in [".git", ".GIT", ".git.", ".git ", ".git . .", ".git::$INDEX_ALLOCATION", "GIT~1", "..", ".", "a/b"] {
         assert!(refuse(&[("100644", name.as_bytes(), x)]).contains("nome de arquivo"), "{name}");
     }
-    for mode in ["100666", "104755", "020000", "0"] {
+    for mode in ["104755", "101644", "020000", "0"] {
         assert!(refuse(&[(mode, b"x", x)]).contains("tipo que o git não aceita"), "{mode}");
     }
     // Um link e uma pasta de mesmo nome, também com outro arquivo no meio.
@@ -573,8 +573,63 @@ fn arvore_que_o_git_nao_escreve_e_recusada() {
     // O objeto existe, e não é o que a árvore diz.
     assert!(refuse(&[("40000", b"a", x)]).contains("corrompido"));
     assert!(refuse(&[("100644", b"a", folder)]).contains("não é um arquivo"));
-    let fine = forged(&two.a, &[("100644", b".gitignore", x), ("100644", b"a", x), ("100644", b"a.b", x), ("40000", b"a0", folder)], &[first]);
+    // Modos antigos, que o git só avisa.
+    let fine = forged(&two.a, &[("100644", b".gitignore", x), ("100664", b"a", x), ("100644", b"a.b", x), ("40000", b"a0", folder), ("100600", b"b", x), ("100775", b"c", x)], &[first]);
     two.carry(&fine.to_string(), &[&two.first], Some(&two.first)).unwrap();
+}
+
+/// Uma árvore ruim que entrasse solta, junto de um commit bom, já estaria aqui quando o commit dela chegasse.
+/// Com todas as datas iguais, ou fora de ordem, a lista do que falta é a mesma.
+#[test]
+fn a_data_dos_commits_nao_muda_o_que_falta() {
+    let two = Two::new();
+    let raw = |tree: Oid, parents: &[Oid], at: i64| {
+        let parents: String = parents.iter().map(|id| format!("parent {id}\n")).collect();
+        let raw = format!("tree {tree}\n{parents}author T <t@example.com> {at} +0000\ncommitter T <t@example.com> {at} +0000\n\nx\n");
+        two.a.odb().unwrap().write(ObjectType::Commit, raw.as_bytes()).unwrap()
+    };
+    let tree = |n: u8| forged_tree(&two.a, &[("100644", b"x", two.a.blob(&[n]).unwrap())]);
+    for times in [[5; 6], [5, 9, 5, 5, 5, 5], [1, 2, 3, 4, 5, 6]] {
+        let root = raw(tree(0), &[], times[0]);
+        let (left, right) = (raw(tree(1), &[root], times[1]), raw(tree(2), &[root], times[2]));
+        let join = raw(tree(3), &[left, right], times[3]);
+        let (next, aside) = (raw(tree(4), &[join], times[4]), raw(tree(5), &[left], times[5]));
+        let fresh = |tip: Oid, theirs: &[Oid]| -> std::collections::BTreeSet<Oid> {
+            let found = reach::gather(&two.a, tip, theirs, &Limits::of(ALL)).unwrap();
+            found.into_iter().filter(|id| two.a.find_commit(*id).is_ok()).collect()
+        };
+        assert_eq!(fresh(next, &[join]), [next].into());
+        assert_eq!(fresh(next, &[left]), [next, join, right].into());
+        assert_eq!(fresh(next, &[aside]), [next, join, right].into());
+        assert!(fresh(root, &[next]).is_empty() && fresh(left, &[next, aside]).is_empty() && fresh(next, &[next]).is_empty());
+        assert_eq!(fresh(next, &[]).len(), 5);
+    }
+}
+
+#[test]
+fn objeto_solto_no_pacote_nao_entra() {
+    let two = Two::new();
+    let first = Oid::from_str(&two.first).unwrap();
+    let any = two.pack(&two.tip, &[&two.first]);
+    let x = two.a.blob(b"x").unwrap();
+    let bad = forged_tree(&two.a, &[("100644", b"..", x)]);
+    let good = forged_tree(&two.a, &[("100644", b"x", x)]);
+    let (fine, after) = (forged_commit(&two.a, good, &[first]), forged_commit(&two.a, bad, &[first]));
+    let send = |tip: Oid, objects: &[(u8, Oid)]| {
+        let odb = two.a.odb().unwrap();
+        let entries: Vec<_> = objects.iter().map(|(code, id)| odb.read(*id).map(|o| entry(*code, o.len() as u64, b"", o.data())).unwrap()).collect();
+        let data = packed(objects.len() as u32, &entries);
+        receive(&two.b(), &two.temporary(), &data, &Pack { tip: tip.to_string(), ..announced(&any, &data) }, None)
+    };
+    assert!(why(send(fine, &[(1, fine), (2, good), (3, x), (2, bad)])).contains("não é do commit anunciado"));
+    assert!(!Repository::open(two.b()).unwrap().odb().unwrap().exists(bad));
+    send(fine, &[(1, fine), (2, good), (3, x)]).unwrap();
+    // De novo, em outra ordem: seria outro arquivo, com o mesmo conteúdo.
+    let packs = || fs::read_dir(Repository::open(two.b()).unwrap().commondir().join("objects/pack")).unwrap().count();
+    let before = packs();
+    send(fine, &[(3, x), (2, good), (1, fine)]).unwrap();
+    assert_eq!(packs(), before);
+    assert!(why(send(after, &[(1, after)])).contains("falta"));
 }
 
 #[test]
@@ -682,15 +737,16 @@ fn todo_tipo_de_conteudo_chega_igual_e_so_o_que_falta_vai() {
     assert!(read("maior.bin") == (big, 0o100755) && read("bytes.bin") == (all, 0o100644));
     assert_eq!((read("vazio"), read("link")), ((Vec::new(), 0o100644), (b"LEIA.md".to_vec(), 0o120000)));
 
-    // Com a tag no pacote também: ela é um objeto como os outros.
+    // O que o commit anunciado não alcança não entra, nem uma tag dele.
     let tag = two.a.find_reference("refs/tags/v1").unwrap().target().unwrap();
     let mut partial = Partial::new_in(&two.temporary()).unwrap();
     let raw = two.a.odb().unwrap().read(tag).unwrap().data().to_vec();
     let data = packed(1, &[entry(4, raw.len() as u64, b"", &raw)]);
     partial.append(&data).unwrap();
     let told = announced(&pack, &data);
-    check(&two.b(), Some(&partial), Expected { tip: &tip, size: told.size, sha256: &told.sha256, base: Some(&two.tip), limit: ALL }).unwrap().store().unwrap();
-    assert_eq!(Repository::open(two.b()).unwrap().find_tag(tag).unwrap().target_id(), merge);
+    let extra = check(&two.b(), Some(&partial), Expected { tip: &tip, size: told.size, sha256: &told.sha256, base: Some(&two.tip), limit: ALL }).map(drop);
+    assert!(why(extra).contains("não é do commit anunciado"));
+    assert!(Repository::open(two.b()).unwrap().find_tag(tag).is_err());
 
     // Quem já tem tudo recebe um pacote sem nada, e o confirma.
     let none = two.pack(&two.tip, &[&tip]);

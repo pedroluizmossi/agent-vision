@@ -3,14 +3,17 @@
 //! # Regras
 //!
 //! - **Cada objeto é lido uma vez, sem recursão.** A forma do histórico e das pastas é de quem mandou: aninhar, repetir ou abrir em leque não pode
-//!   custar mais do que os objetos que existem. Por isso o histórico que chegou não passa pelo `revwalk`, que é só do que já está aqui.
+//!   custar mais do que os objetos que existem. Por isso a conferência não usa o `revwalk`, que guarda os commits à espera numa lista em ordem de
+//!   data: o que já foi aceito está aqui, e um histórico em leque deixaria lenta toda troca seguinte ([`Local`]).
 //! - **A pasta de trabalho também tem teto.** Poucas árvores que se repetem umas às outras viram bilhões de arquivos numa worktree: o tamanho de cada
 //!   árvore aberta sai da soma das de dentro, sem abri-la.
+//! - **Tudo o que chegou é alcançado pelo commit anunciado.** O que sobra no pacote entraria no projeto sem ser conferido, e uma entrega seguinte
+//!   poderia usá-lo.
 //! - **O formato só se cobra do que chegou.** Uma árvore estranha que já era do projeto não impede a troca.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
-use git2::{ObjectType, Odb, Oid, Repository, Revwalk, Sort};
+use git2::{ObjectType, Odb, Oid, Repository};
 
 use super::wire::{Arrived, Limits};
 use super::{CORRUPT, invalid, missing};
@@ -27,17 +30,13 @@ const PATH: usize = 4096;
 
 /// O commit, as árvores e os arquivos novos de `tip` para quem tem `theirs`.
 pub(super) fn gather(repo: &Repository, tip: Oid, theirs: &[Oid], limits: &Limits) -> Result<Vec<Oid>, GitError> {
-    let mut walk = repo.revwalk()?;
-    walk.push(tip)?;
+    let mut commits = Fresh::new(repo);
     for id in theirs {
-        walk.hide(*id)?;
+        commits.mark(*id, true)?;
     }
-    let mut found = Vec::new();
-    for id in walk {
-        found.push(id?);
-        limits.count(0, found.len())?;
-    }
-    let commits = found.clone();
+    commits.mark(tip, false)?;
+    let commits = commits.list(limits)?;
+    let mut found = commits.clone();
     let fresh: HashSet<Oid> = commits.iter().copied().collect();
     // O que os commits de lá têm não vai de novo, nem em outra pasta.
     let (mut seen, mut ignored) = (HashSet::new(), Vec::new());
@@ -51,6 +50,67 @@ pub(super) fn gather(repo: &Repository, tip: Oid, theirs: &[Oid], limits: &Limit
         unseen(repo, repo.find_commit(*id)?.tree_id(), &mut seen, &mut found, Some(limits))?;
     }
     Ok(found)
+}
+
+/// Os commits de um lado que o outro não tem, do mais novo para o mais velho. Uma data fora de ordem pode mandar um commit que já está lá, e nunca
+/// deixa um de fora.
+struct Fresh<'a> {
+    repo: &'a Repository,
+    waiting: BinaryHeap<(i64, Oid)>,
+    /// Os já vistos, e se o outro lado os tem.
+    seen: HashMap<Oid, bool>,
+    found: Vec<Oid>,
+    read: HashSet<Oid>,
+    /// Os que esperam e o outro lado não tem.
+    open: usize,
+}
+
+impl<'a> Fresh<'a> {
+    fn new(repo: &'a Repository) -> Self {
+        Self { repo, waiting: BinaryHeap::new(), seen: HashMap::new(), found: Vec::new(), read: HashSet::new(), open: 0 }
+    }
+
+    fn mark(&mut self, id: Oid, theirs: bool) -> Result<(), GitError> {
+        let mut pending = vec![id];
+        while let Some(id) = pending.pop() {
+            match self.seen.get(&id) {
+                None => {
+                    self.waiting.push((self.repo.find_commit(id)?.time().seconds(), id));
+                    self.open += usize::from(!theirs);
+                }
+                Some(false) if theirs => {
+                    // Já lido: os de trás dele também são de lá.
+                    if self.read.contains(&id) { pending.extend(self.repo.find_commit(id)?.parent_ids()) } else { self.open -= 1 }
+                }
+                Some(_) => continue,
+            }
+            self.seen.insert(id, theirs);
+        }
+        Ok(())
+    }
+
+    fn list(mut self, limits: &Limits) -> Result<Vec<Oid>, GitError> {
+        let mut oldest = i64::MAX;
+        // Os do mesmo segundo não têm ordem: um de lá ainda pode alcançar o que já entrou.
+        while self.open > 0 || self.waiting.peek().is_some_and(|(time, _)| *time >= oldest) {
+            limits.on_time()?;
+            let Some((time, id)) = self.waiting.pop() else { break };
+            let theirs = self.seen[&id];
+            self.read.insert(id);
+            if !theirs {
+                self.open -= 1;
+                oldest = oldest.min(time);
+                self.found.push(id);
+                limits.count(0, self.found.len())?;
+            }
+            for parent in self.repo.find_commit(id)?.parent_ids() {
+                self.mark(parent, theirs)?;
+            }
+        }
+        let Self { mut found, seen, .. } = self;
+        found.retain(|id| !seen[id]);
+        Ok(found)
+    }
 }
 
 /// Junta a `found` o que há em `root` e ainda não foi visto.
@@ -75,28 +135,45 @@ fn unseen(repo: &Repository, root: Oid, seen: &mut HashSet<Oid>, found: &mut Vec
     Ok(())
 }
 
-/// O histórico do projeto, lido só até onde for preciso.
+/// O histórico do projeto, do mais novo para o mais velho, lido só até onde for preciso.
 struct Local<'a> {
-    walk: Revwalk<'a>,
+    repo: &'a Repository,
+    /// Os que esperam, pela data.
+    waiting: BinaryHeap<(i64, Oid)>,
+    /// Os que esperam e os já lidos.
+    queued: HashSet<Oid>,
     reached: HashSet<Oid>,
 }
 
-impl Local<'_> {
+impl<'a> Local<'a> {
+    fn new(repo: &'a Repository) -> Self {
+        Self { repo, waiting: BinaryHeap::new(), queued: HashSet::new(), reached: HashSet::new() }
+    }
+
+    fn push(&mut self, id: Oid) -> Result<(), GitError> {
+        if self.queued.insert(id) {
+            self.waiting.push((self.repo.find_commit(id)?.time().seconds(), id));
+        }
+        Ok(())
+    }
+
+    fn next(&mut self) -> Result<Option<Oid>, GitError> {
+        let Some((_, id)) = self.waiting.pop() else { return Ok(None) };
+        for parent in self.repo.find_commit(id)?.parent_ids() {
+            self.push(parent)?;
+        }
+        Ok(Some(id))
+    }
+
     /// Uma referência do projeto alcança `id`.
     fn reaches(&mut self, id: Oid, limits: &Limits) -> Result<bool, GitError> {
         while !self.reached.contains(&id) {
             limits.on_time()?;
-            let Some(next) = self.walk.next() else { return Ok(false) };
-            self.reached.insert(next?);
+            let Some(next) = self.next()? else { return Ok(false) };
+            self.reached.insert(next);
         }
         Ok(true)
     }
-}
-
-fn history(repo: &Repository) -> Result<Revwalk<'_>, GitError> {
-    let mut walk = repo.revwalk()?;
-    walk.set_sorting(Sort::TIME)?;
-    Ok(walk)
 }
 
 /// Não está aqui, ou está e não é o que dizem que é.
@@ -104,15 +181,26 @@ fn unusable(odb: &Odb<'_>, id: Oid) -> GitError {
     if odb.exists(id) { invalid(format!("{CORRUPT}: o objeto {id} não serve")) } else { missing(id) }
 }
 
+/// Uma referência do projeto já alcança `tip`: não há o que guardar.
+pub(super) fn here(repo: &Repository, tip: Oid, limits: &Limits) -> Result<bool, GitError> {
+    Ok(repo.find_commit(tip).is_ok() && project(repo)?.reaches(tip, limits)?)
+}
+
+/// O histórico a partir de todas as referências do projeto.
+fn project(repo: &Repository) -> Result<Local<'_>, GitError> {
+    let mut local = Local::new(repo);
+    for reference in repo.references()?.flatten() {
+        if let Ok(commit) = reference.peel_to_commit() {
+            local.push(commit.id())?;
+        }
+    }
+    Ok(local)
+}
+
 /// Tudo o que `tip` alcança está no repositório, cabe numa worktree e parte de `base`. Para no que uma referência do projeto já alcança.
 pub(super) fn check(repo: &Repository, tip: Oid, arrived: &Arrived, base: Option<Oid>, limits: &Limits) -> Result<(), GitError> {
     let odb = repo.odb()?;
-    let mut local = Local { walk: history(repo)?, reached: HashSet::new() };
-    for reference in repo.references()?.flatten() {
-        if let Ok(commit) = reference.peel_to_commit() {
-            local.walk.push(commit.id())?;
-        }
-    }
+    let mut local = project(repo)?;
     let mut trees = Trees { repo, odb: &odb, arrived, limits, trees: HashMap::new(), blobs: HashMap::new(), distinct: 0, open: 0 };
     let (mut pending, mut seen, mut edge, mut largest) = (vec![tip], HashSet::from([tip]), Vec::new(), 0);
     while let Some(id) = pending.pop() {
@@ -136,23 +224,21 @@ pub(super) fn check(repo: &Repository, tip: Oid, arrived: &Arrived, base: Option
         }
         largest = largest.max(trees.measure(commit.tree_id())?.bytes);
     }
+    let stray = |id: &&Oid| !seen.contains(id) && !trees.trees.contains_key(id) && !trees.blobs.contains_key(id);
+    if let Some(id) = arrived.objects.iter().find(stray) {
+        return Err(invalid(format!("{CORRUPT}: o objeto {id} não é do commit anunciado")));
+    }
     // Um projeto grande é grande pelo que tem de diferente. O que passa muito disso é o mesmo arquivo repetido.
     if largest > trees.distinct.saturating_mul(2).saturating_add(limits.repeated) {
         return Err(invalid("o pacote repete os mesmos arquivos até ocupar espaço demais numa pasta de trabalho"));
     }
     let Some(base) = base.filter(|base| !seen.contains(base)) else { return Ok(()) };
     // Daqui para trás o histórico é do projeto: uma passada só, a partir de todos os pontos em que o que chegou se liga a ele.
-    let mut walk = history(repo)?;
+    let mut before = Local::new(repo);
     for id in edge {
-        walk.push(id)?;
+        before.push(id)?;
     }
-    for id in walk {
-        limits.on_time()?;
-        if id? == base {
-            return Ok(());
-        }
-    }
-    Err(invalid("o trabalho que chegou não parte do commit enviado"))
+    if before.reaches(base, limits)? { Ok(()) } else { Err(invalid("o trabalho que chegou não parte do commit enviado")) }
 }
 
 /// Uma árvore aberta numa pasta.
@@ -279,8 +365,9 @@ fn well_formed(tree: &git2::Tree<'_>) -> Result<(), GitError> {
         if matches!(name, b"" | b"." | b"..") || name.contains(&b'/') || is_git_folder(name) {
             return Err(invalid("o pacote tem um nome de arquivo que o git não aceita"));
         }
-        // O 0664 é de versões antigas do git.
-        if !matches!(entry.filemode_raw(), TREE | SUBMODULE | 0o100644 | 0o100755 | 0o100664 | 0o120000) {
+        // Versões antigas do git e outros programas gravaram 0664, 0600 e 0775: a libgit2 os lê como 0644 ou 0755.
+        let raw = entry.filemode_raw();
+        if !matches!(raw, TREE | SUBMODULE | 0o120000) && raw & !0o777 != 0o100000 {
             return Err(invalid("o pacote tem um arquivo de tipo que o git não aceita"));
         }
         let mut key = name.to_vec();

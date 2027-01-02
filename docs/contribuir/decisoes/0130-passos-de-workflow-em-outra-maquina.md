@@ -26,7 +26,8 @@ de um computador ao outro sem publicar um pull request no meio, e um passo não 
    conferidos por tamanho e SHA-256. **O pacote não tem deltas**: cada objeto vai inteiro, comprimido com zlib, uma vez só. Quem recebe lê o arquivo
    todo em código próprio antes de a libgit2 ver o primeiro byte, e grava objetos e uma referência em `refs/agent-vision/`: nenhuma branch muda, e nada é executado. Só
    o central pede; a máquina não escolhe o que mandar.
-6. **Recusas.** Dois projetos sem nenhum commit em comum, pacote corrompido, incompleto ou acima do limite (`AV_REMOTE_CODE_MB`, dos dois lados), e um
+6. **Recusas.** Dois projetos sem nenhum commit em comum, pacote corrompido, incompleto, com um objeto que o commit anunciado não alcança ou acima do
+   limite (`AV_REMOTE_CODE_MB`, dos dois lados), e um
    trabalho que não parte do commit enviado. Do mesmo limite saem os tetos do que há dentro: um arquivo não passa dele, e tudo descomprimido não passa de
    quatro vezes ele. São fixos, também com o limite em `0`: 16 MB por commit, árvore ou tag, 500 mil objetos e 50 mil commits por pacote, 1 milhão
    de arquivos numa worktree e 4 minutos de conferência. A recusa falha o passo com o motivo. Ligação caída não é recusa: o passo espera, e o prazo da
@@ -54,6 +55,7 @@ de um computador ao outro sem publicar um pull request no meio, e um passo não 
 ## Consequências
 
 - O central é o ponto por onde o código passa. Com ele desligado, as tarefas que já saíram terminam, mas nenhum passo novo começa.
+- O limite é por pacote: entregas seguidas de commits novos somam no disco até as referências vencerem e o `git gc` passar.
 - Sem deltas, várias versões de um arquivo grande ocupam o tamanho de cada uma. Um projeto muito atrasado na outra máquina pode passar do limite: a
   saída é atualizá-lo lá, ou aumentar o limite nos dois lados.
 - As dependências instaladas e os arquivos ignorados pelo git não viajam: a máquina prepara a worktree com a configuração dela.
