@@ -51,6 +51,7 @@ use uuid::Uuid;
 
 mod calls;
 mod folders;
+mod later;
 mod library;
 mod remote;
 mod review;
@@ -153,6 +154,8 @@ pub(super) struct State {
     news: std::sync::RwLock<Option<RemoteNews>>,
     /// O relógio da varredura dos passos em outra máquina está armado, e de quanto em quanto tempo ele bate.
     sweeping: std::sync::atomic::AtomicBool,
+    /// As execuções com um passo que chegou ao prazo, e a máquina que ainda precisa dizer se ele roda.
+    overdue: Mutex<HashMap<Uuid, Uuid>>,
     sweep_every: Mutex<Duration>,
 }
 
@@ -167,6 +170,7 @@ impl Default for State {
             library: Mutex::default(),
             news: std::sync::RwLock::new(None),
             sweeping: Default::default(),
+            overdue: Mutex::default(),
             sweep_every: Mutex::new(Duration::from_secs(10)),
         }
     }
@@ -956,6 +960,9 @@ impl Manager {
         run.title = workflow.title.clone();
         let workflow = workflow.with_machines(&run.inputs);
         let graph = Graph::build(&workflow);
+        // O que ainda vem da conversa de um passo aproveitado passa a ser da linha nova: nada muda nas antigas no meio.
+        let taken = previous.map(|p| self.inner.claims.lock(p.run.id));
+        let previous = previous.map(|p| self.workflow_run(p.run.id)).transpose()?;
         // O trabalho que a junção da outra execução já recebeu está na worktree dela.
         let previous = previous.map(|p| WorkflowRunDetail { steps: p.steps.iter().map(|r| self.with_live_work(r)).collect(), ..p.clone() });
         let reused = previous.as_ref().map(|p| reusable(&workflow, &graph, p, |row| self.work_remains(row))).unwrap_or_default();
@@ -967,13 +974,17 @@ impl Manager {
             store.save_workflow_run(&run)?;
             for step in &workflow.steps {
                 let row = match reused.get(&step.id) {
-                    Some(old) => WorkflowStepRun { run: run.id, resumed_from: Some(old.run), ..old.clone() },
+                    Some(old) => {
+                        store.hand_over_later(old)?;
+                        WorkflowStepRun { run: run.id, resumed_from: Some(old.run), ..old.clone() }
+                    }
                     None => WorkflowStepRun::pending(run.id, &step.id),
                 };
                 store.save_workflow_step(&row)?;
             }
             Ok(())
         })?;
+        drop(taken);
         let deadline = run.deadline(workflow.limits.max_duration_secs);
         self.inner.workflows.active.lock().unwrap().insert(run.id, Arc::new(Active::new(workflow, graph, project, base)));
         if let Some(deadline) = deadline {
@@ -1104,6 +1115,10 @@ impl Manager {
             };
             self.cancel_step_tasks(&live);
         }
+        // A conversa de um passo acabado que andou, e a queda não deixou ver.
+        for run in off_runtime(|| self.inner.store.runs_behind()).unwrap_or_default() {
+            self.check_remote_run(run);
+        }
         // Os passos de execuções acabadas que a outra máquina ainda não confirmou.
         if self.sweep_remote_steps() > 0 {
             self.arm_remote_sweep();
@@ -1156,6 +1171,7 @@ impl Manager {
                 continue;
             }
             if row.status == WorkflowStepStatus::Running && row.remote.is_some() {
+                self.arm_step_timeout(&active, &row);
                 let live = self.remote_step_locked(&active, id, row, false)?;
                 if self.workflow_run(id)?.run.status.is_finished() {
                     return Ok(live);
@@ -1319,14 +1335,15 @@ impl Manager {
     /// `row` diz de quem é a pergunta, para a tela levar a ela.
     fn hold_deadline(&self, run: Uuid, row: &WorkflowStepRun) -> Result<()> {
         let now = Utc::now();
+        // Juntas: quem lê no meio, ou uma queda, não vê a execução parada sem saber por quem, nem a pergunta com o prazo correndo.
         off_runtime(|| {
-            self.inner.store.update_workflow_run(run, |r| {
+            self.inner.store.update_workflow_run_with(run, Some(row), |r| {
                 if !r.status.is_finished() {
                     r.waiting_since.get_or_insert(now);
                 }
             })
         })?;
-        self.save_step(row)?;
+        self.run_changed(run, None);
         Ok(())
     }
 
@@ -1567,6 +1584,10 @@ impl Manager {
         // vai escrever nele.
         let away = |i: usize| active.places[i] == Place::Own && w.steps[i].agent().is_some_and(workflows::AgentStep::writes_away);
         let (first, rest): (Vec<usize>, Vec<usize>) = (0..w.steps.len()).partition(|i| away(*i));
+        // O que foi feito depois, na conversa de um passo acabado, entra antes de outro partir dele.
+        for row in self.rows(run_id)?.into_values().filter(|row| row.remote.is_some()) {
+            self.check_later_locked(row)?;
+        }
         let mut to_cancel = Vec::new();
         'scan: loop {
             if self.workflow_run(run_id)?.run.status.is_finished() {
@@ -1768,6 +1789,8 @@ impl Manager {
         let steps = &active.workflow.steps;
         let same = |d: &usize| rows.get(&steps[*d].id).is_some_and(|r| r.resumed_from.is_some());
         let (Some(previous), true) = (run.resumed_from, row.round == 0 && active.graph.deps(i).iter().all(same)) else { return Ok(HashMap::new()) };
+        // A execução nova vem sempre antes da que ela retoma.
+        let _taken = self.inner.claims.lock(previous);
         let old = self.rows(previous)?;
         let Some(round) = old.get(&steps[i].id).map(|r| r.round) else { return Ok(HashMap::new()) };
         let order = flow::item_order(each, list).unwrap_or_default();
@@ -1778,7 +1801,13 @@ impl Manager {
             .collect();
         loop {
             let orphan = kept.keys().copied().find(|k| order.get(*k).is_some_and(|needs| needs.iter().any(|n| !kept.contains_key(n))));
-            let Some(k) = orphan else { return Ok(kept) };
+            let Some(k) = orphan else {
+                for row in kept.values() {
+                    let old = WorkflowStepRun { run: previous, ..row.clone() };
+                    off_runtime(|| self.inner.store.hand_over_later(&old))?;
+                }
+                return Ok(kept);
+            };
             kept.remove(&k);
         }
     }
@@ -2442,6 +2471,10 @@ impl Manager {
             return Err(invalid("a confirmação não revisa nenhum passo: não há o que refazer"));
         };
         let rows = self.rows(run)?;
+        // A tarefa nova parte do que está aqui, e a conversa antiga sai da linha.
+        if let Some(why) = rows.get(&w.steps[r].id).map(|row| self.later_reason(row)).transpose()?.flatten() {
+            return Err(ManagerError::Conflict(format!("{why}: espere chegar para mandar refazer")));
+        }
         for (j, step) in w.steps.iter().enumerate() {
             if j != r && !active.graph.depends_on(j, r) {
                 continue;

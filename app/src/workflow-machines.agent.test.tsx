@@ -229,6 +229,13 @@ test("o passo pronto que espera a worktree de outro diz por quê, e só enquanto
   expect(page.queryByText(/velho/)).toBeNull();
 });
 
+test("o passo acabado diz que ainda traz o que foi feito depois na máquina", async () => {
+  const late = remote({ phase: "done", later: { turns: 2, tip: null }, waiting: "a ligação caiu" });
+  fakeDaemon(runRoutes(() => detail([step("api", { status: "succeeded", remote: late })], { status: "succeeded", finished_at: ts }), []));
+  const { page } = await openRun();
+  expect(await page.findByText("Trazendo o que foi feito em servidor depois do fim do passo. À espera: a ligação caiu")).toBeTruthy();
+});
+
 test("o aviso do passo fica à vista, com ele rodando e depois", async () => {
   const notice = "o projeto tem mudanças sem commit, que não foram para a outra máquina";
   fakeDaemon(runRoutes(() => detail([step("api", { remote: remote({ notice }) }), step("tela", { status: "succeeded", remote: remote({ phase: "done", notice }) })]), []));

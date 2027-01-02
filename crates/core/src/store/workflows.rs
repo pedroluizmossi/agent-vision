@@ -77,6 +77,10 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
              WHERE json_extract(data, '$.status') IN ('pending', 'running');
          CREATE INDEX IF NOT EXISTS workflow_step_runs_stopping ON workflow_step_runs(run)
              WHERE json_extract(data, '$.remote.stopping') = 1;
+         CREATE INDEX IF NOT EXISTS workflow_step_runs_later ON workflow_step_runs(run)
+             WHERE json_extract(data, '$.remote.later') IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS workflow_step_runs_remote ON workflow_step_runs(json_extract(data, '$.remote.task'))
+             WHERE json_extract(data, '$.remote.task') IS NOT NULL;
          CREATE TABLE IF NOT EXISTS workflow_remote_tasks (
              id   TEXT PRIMARY KEY,
              run  TEXT NOT NULL,
@@ -162,6 +166,16 @@ impl Store {
         id: Uuid,
         f: impl FnOnce(&mut WorkflowRun) -> T,
     ) -> anyhow::Result<Option<(WorkflowRun, T)>> {
+        self.update_workflow_run_with(id, None, f)
+    }
+
+    /// [`Store::update_workflow_run`] que também grava a linha de um passo, na mesma transação.
+    pub(crate) fn update_workflow_run_with<T>(
+        &self,
+        id: Uuid,
+        step: Option<&WorkflowStepRun>,
+        f: impl FnOnce(&mut WorkflowRun) -> T,
+    ) -> anyhow::Result<Option<(WorkflowRun, T)>> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let Some(mut run) = one(&tx, id)? else {
@@ -170,6 +184,9 @@ impl Store {
         let value = f(&mut run);
         run.id = id;
         write(&tx, &run)?;
+        if let Some(step) = step {
+            write_step(&tx, step)?;
+        }
         tx.commit()?;
         Ok(Some((run, value)))
     }
@@ -233,18 +250,62 @@ impl Store {
         found.map(|(run, step)| Ok((run.parse()?, step))).transpose()
     }
 
-    /// As execuções com um passo em outra máquina ainda aberto, ou com um cancelamento que ela não confirmou.
+    /// As execuções com um passo em outra máquina ainda aberto, com um cancelamento que ela não confirmou ou com trabalho de depois do fim a trazer.
     pub(crate) fn runs_with_remote(&self) -> anyhow::Result<Vec<Uuid>> {
         let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT run FROM workflow_step_runs WHERE json_extract(data, '$.status') IN ('pending', 'running') AND json_extract(data, '$.remote.machine') IS NOT NULL
-             UNION SELECT run FROM workflow_step_runs WHERE json_extract(data, '$.remote.stopping') = 1",
+             UNION SELECT run FROM workflow_step_runs WHERE json_extract(data, '$.remote.stopping') = 1
+             UNION SELECT run FROM workflow_step_runs WHERE json_extract(data, '$.remote.later') IS NOT NULL",
         )?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         rows.map(|row| Ok(row?.parse()?)).collect()
     }
 
-    /// Os passos abertos com uma troca de código a fazer com a máquina, na ordem em que nasceram.
+    /// A linha `row` foi copiada para a execução que a retoma: quem traz o que ainda falta da conversa dela é a cópia.
+    pub(crate) fn hand_over_later(&self, row: &WorkflowStepRun) -> anyhow::Result<()> {
+        if row.remote.as_ref().is_some_and(|remote| remote.later.is_some()) {
+            self.conn().execute(
+                "UPDATE workflow_step_runs SET data = json_remove(data, '$.remote.later') WHERE run = ?1 AND step = ?2",
+                params![row.run.to_string(), row.step],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// As linhas que seguem a tarefa remota `id`, da mais nova para a mais velha: a retomada copia a linha do passo que reaproveita.
+    pub(crate) fn rows_of_remote(&self, id: Uuid) -> anyhow::Result<Vec<WorkflowStepRun>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare("SELECT data FROM workflow_step_runs WHERE json_extract(data, '$.remote.task') = ?1 ORDER BY rowid DESC")?;
+        let rows = stmt.query_map([id.to_string()], |r| r.get::<_, String>(0))?;
+        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+    }
+
+    /// As linhas de outra máquina que acabaram bem com o trabalho na worktree da tarefa `owner`, da mais nova para a mais velha.
+    pub(crate) fn remote_work_in(&self, owner: Uuid) -> anyhow::Result<Vec<WorkflowStepRun>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT data FROM workflow_step_runs s WHERE json_extract(data, '$.remote.task') IS NOT NULL AND json_extract(data, '$.status') = 'succeeded'
+                AND EXISTS (SELECT 1 FROM json_each(s.data, '$.worktrees') WHERE value = ?1) ORDER BY rowid DESC",
+        )?;
+        let rows = stmt.query_map([owner.to_string()], |r| r.get::<_, String>(0))?;
+        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+    }
+
+    /// As execuções com um passo que acabou e cuja tarefa em outra máquina andou depois disso.
+    pub(crate) fn runs_behind(&self) -> anyhow::Result<Vec<Uuid>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT s.run FROM workflow_step_runs s JOIN remote_tasks t ON t.id = json_extract(s.data, '$.remote.task')
+              WHERE json_extract(s.data, '$.remote.task') IS NOT NULL AND json_extract(s.data, '$.status') = 'succeeded'
+                AND json_extract(t.task, '$.turns') > json_extract(s.data, '$.remote.turns')",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.map(|row| Ok(row?.parse()?)).collect()
+    }
+
+    /// Os passos com uma troca de código a fazer com a máquina, na ordem em que nasceram: os abertos, e os que acabaram e ainda trazem o que veio
+    /// depois.
     pub(crate) fn code_rows(&self, machine: Uuid) -> anyhow::Result<Vec<WorkflowStepRun>> {
         let conn = self.read();
         let mut stmt = conn.prepare(
@@ -253,8 +314,13 @@ impl Store {
                 AND json_extract(s.data, '$.remote.machine') = ?1 AND json_extract(s.data, '$.remote.phase') IN ('sending', 'receiving')
                 AND r.status IN ('running', 'waiting_human') ORDER BY s.rowid",
         )?;
-        let rows = stmt.query_map([machine.to_string()], |r| r.get::<_, String>(0))?;
-        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+        let open = stmt.query_map([machine.to_string()], |r| r.get::<_, String>(0))?;
+        let mut later = conn.prepare(
+            "SELECT data FROM workflow_step_runs WHERE json_extract(data, '$.remote.later') IS NOT NULL
+                AND json_extract(data, '$.remote.later.tip') IS NULL AND json_extract(data, '$.remote.machine') = ?1 ORDER BY rowid",
+        )?;
+        let later = later.query_map([machine.to_string()], |r| r.get::<_, String>(0))?;
+        open.chain(later).map(|row| Ok(serde_json::from_str(&row?)?)).collect()
     }
 
     /// O andamento dos passos de cada execução de `runs`, numa consulta só (a ordem é a da primeira gravação).

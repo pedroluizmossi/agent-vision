@@ -300,6 +300,61 @@ async fn as_duas_entregas_em_conflito_param_a_juncao_e_ficam_guardadas() {
     t.stop().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn o_conflito_acertado_na_conversa_de_la_entra_na_execucao_retomada() {
+    let t = Three::new().await;
+    let run = t
+        .start(
+            "  - {id: api, agent: claude, machine: x, permission: full, needs: [], prompt: \"GRAVE:a.txt=x \"}
+  - {id: tela, agent: claude, machine: y, permission: full, needs: [], prompt: \"GRAVE:a.txt=y \"}
+  - {id: junta, agent: claude, permission: full, worktree: true, needs: [api, tela], prompt: junte}
+",
+        )
+        .await;
+    let failed = t.until(run, "o conflito", |r| !r["run"]["finished_at"].is_null()).await;
+    assert_eq!(failed["run"]["status"], "failed", "{failed:#}");
+    let id: Uuid = serde_json::from_value(step(&failed, "api")["remote"]["task"].clone()).unwrap();
+    let (status, acted) = act(t.central(), id, json!({ "type": "message", "text": "GRAVE:a.txt=y " })).await;
+    assert_eq!(status, 200, "{acted}");
+    // Retomar logo depois de pedir, sem esperar o agent de lá.
+    let (status, again) = t.central().call("POST", &format!("/api/workflow-runs/{run}/resume"), json!({})).await;
+    assert!(status < 300, "{again}");
+    let again: Uuid = serde_json::from_value(again["id"].clone()).unwrap();
+    let end = t.succeeded(again).await;
+    let tip = t.x.until("o acerto", |task| task["turns"] == 2 && task["status"] == "review").await;
+    let tip = git(Path::new(tip["worktree"]["path"].as_str().unwrap()), &["rev-parse", "HEAD"]);
+    assert!(step(&end, "junta")["output"].as_str().unwrap().contains(&tip), "a junção recebe o commit do acerto: {end:#}");
+    assert_eq!((turns(&t.x.ctl).len(), turns(&t.y.ctl).len()), (2, 1), "os passos não rodam de novo");
+    assert_eq!(t.run(run).await["run"], failed["run"], "a execução antiga não reabre");
+    t.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn o_que_se_pede_la_depois_do_fim_chega_a_worktree_daqui() {
+    let t = Three::new().await;
+    let run = t.start("  - {id: api, agent: claude, machine: x, permission: full, needs: [], prompt: \"GRAVE:b.txt=1 \"}\n").await;
+    let end = t.until(run, "o fim", |r| !r["run"]["finished_at"].is_null()).await;
+    let id: Uuid = serde_json::from_value(step(&end, "api")["remote"]["task"].clone()).unwrap();
+    let work = t.work(run, "api").await;
+    act(t.central(), id, json!({ "type": "message", "text": "GRAVE:c.txt=2 " })).await;
+    t.until(run, "o trabalho de depois", |_| work.join("c.txt").exists()).await;
+    let now = t.until(run, "a linha sossegar", |r| step(r, "api")["remote"].get("later").is_none()).await;
+    assert_eq!((&now["run"], &step(&now, "api")["output"]), (&end["run"], &step(&end, "api")["output"]));
+    t.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn o_prazo_do_passo_para_o_agent_de_la_sem_esperar_a_consulta_de_rotina() {
+    // Nestes daemons, a consulta de rotina só sai a cada dez minutos.
+    let t = Three::new().await;
+    let run = t.start("  - {id: api, agent: claude, machine: x, permission: full, timeout: 1s, prompt: ESPERA}\n").await;
+    t.x.until("o agent trabalhando", |task| task["status"] == "running").await;
+    t.x.until("o fim do prazo", |task| task["status"] == "cancelled").await;
+    let end = t.until(run, "o fim", |r| !r["run"]["finished_at"].is_null()).await;
+    assert_eq!(end["run"]["status"], "failed", "{end:#}");
+    t.stop().await;
+}
+
 const HEAVY: &str = "  - {id: api, agent: claude, machine: x, permission: full, prompt: \"ESPERA GRANDE \"}\n";
 
 #[tokio::test(flavor = "multi_thread")]

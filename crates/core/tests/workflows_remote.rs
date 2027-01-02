@@ -1,7 +1,8 @@
 //! Workflows com passos em outras máquinas (ADR 0130), com a máquina de mentira de `fake_machine/` e a CLI falsa nos passos daqui.
 //!
 //! A CLI falsa daqui responde os `.txt` da pasta em que roda. Com `GRAVE:<arquivo>=<texto>` no pedido, grava o arquivo. Quem revisa segue o
-//! arquivo `vereditos`, uma linha por turno (`reprova`; sem linha, aprova), e espera enquanto houver `vereditos.espera`.
+//! arquivo `vereditos`, uma linha por turno (`reprova`; sem linha, aprova), espera enquanto houver
+//! `vereditos.espera` e, com `vereditos.suja`, deixa arquivos soltos na pasta uma vez.
 
 mod fake_machine;
 
@@ -31,6 +32,7 @@ echo '{{"type":"system","subtype":"init","session_id":"sessao-falsa","model":"fa
 last() {{ printf '{{"type":"result","subtype":"success","is_error":false,"result":"%s\\n%s"}}\n' "$1" "$2"; exit 0; }}
 case "$input" in *"Revise o trabalho"*|*"O trabalho que você revisou"*)
   while [ -f '{verdicts}.espera' ]; do sleep 0.02; done
+  if [ -f '{verdicts}.suja' ]; then rm '{verdicts}.suja'; echo revisor > base.txt; mkdir -p sobra; echo lixo > sobra/novo.txt; fi
   verdict=$(head -n 1 '{verdicts}' 2>/dev/null); if [ -n "$verdict" ]; then tail -n +2 '{verdicts}' > '{verdicts}.novo'; mv '{verdicts}.novo' '{verdicts}'; fi
   case "$verdict" in reprova) last 'falta tratar a lista vazia' AV_CHANGES;; *) last 'tudo certo' AV_APPROVED;; esac;; esac
 case "$input" in *GRAVE:*) rest=${{input#*GRAVE:}}; rest=${{rest%% *}}; printf '%s\n' "${{rest#*=}}" > "${{rest%%=*}}";; esac
@@ -159,7 +161,11 @@ impl Scene {
     }
 
     async fn finished(&self, run: Uuid) -> WorkflowRunDetail {
-        self.until("a execução acabar", || self.detail(run).run.status.is_finished()).await;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        while !self.detail(run).run.status.is_finished() {
+            assert!(tokio::time::Instant::now() < deadline, "a execução não acabou: {:#?}", self.detail(run).steps);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         self.detail(run)
     }
 
@@ -194,6 +200,7 @@ async fn contrato_dois_em_paralelo_em_maquinas_diferentes_e_a_juncao_com_os_dois
     s.ended(run, "contrato").await;
     s.until("os dois esperarem o código ir", || ["tela", "api"].iter().all(|id| s.row(run, id).remote.is_some())).await;
     assert_eq!((s.phase(run, "tela"), s.phase(run, "api")), (StepRemotePhase::Sending, StepRemotePhase::Sending));
+    assert!(s.row(run, "tela").waits_for().is_none());
     assert!(s.mgr.remote_tasks().unwrap().is_empty(), "nada é pedido antes de o código chegar");
     front.pump(&s.mgr);
     back.pump(&s.mgr);
@@ -789,7 +796,9 @@ async fn o_que_a_pessoa_pede_durante_a_revisao_entra_antes_de_o_passo_acabar() {
             tip = Some(m.finish(&s.mgr, id, &[("b.txt", "b")], "segunda"));
         }
         std::fs::remove_file(hold).unwrap();
-        s.until("o passo voltar a esperar a máquina", || s.row(run, "a").remote.unwrap().phase != StepRemotePhase::Done).await;
+        // Com o turno já acabado, a linha passa por `running` e pede a busca em seguida.
+        let next = if ended { StepRemotePhase::Receiving } else { StepRemotePhase::Running };
+        s.until("o passo voltar a esperar a máquina", || s.phase(run, "a") == next).await;
         let row = s.row(run, "a");
         assert_eq!((row.status, row.review.unwrap().rounds), (WorkflowStepStatus::Running, 0), "{verdicts:?} {ended}");
         let tip = tip.unwrap_or_else(|| m.finish(&s.mgr, id, &[("b.txt", "b")], "segunda"));
@@ -860,6 +869,228 @@ async fn a_aprovacao_da_pessoa_nao_conclui_com_o_agent_trabalhando_de_novo() {
     s.mgr.answer_workflow(run, "a", ConfirmAnswer::Approve(None)).unwrap();
     assert_eq!(s.detail(run).run.status, WorkflowRunStatus::Succeeded);
     assert_eq!((s.row(run, "a").output.as_deref(), s.head(run, "a")), (Some("segunda"), tip));
+}
+
+const PAIR: &str = "steps:
+  - {id: a, agent: claude, machine: x, permission: full, prompt: um, needs: []}
+  - {id: b, agent: claude, machine: y, permission: full, prompt: dois, needs: []}
+  - {id: junta, agent: claude, permission: full, worktree: true, prompt: confira, needs: [a, b]}
+";
+
+/// Os dois passos de `PAIR` entregues, com `b` mudando `file`. `a` muda `base.txt`.
+fn pair(s: &Scene, file: &str) -> (FakeMachine, FakeMachine, Uuid) {
+    let (mut x, mut y) = (s.machine("x"), s.machine("y"));
+    let run = s.start(PAIR);
+    x.pump(&s.mgr);
+    y.pump(&s.mgr);
+    x.finish(&s.mgr, s.there(run, "a"), &[("base.txt", "de x")], "ok");
+    y.finish(&s.mgr, s.there(run, "b"), &[(file, "de y")], "ok");
+    x.pump(&s.mgr);
+    y.pump(&s.mgr);
+    (x, y, run)
+}
+
+fn later(s: &Scene, run: Uuid, step: &str) -> bool {
+    s.row(run, step).remote.unwrap().later.is_some()
+}
+
+fn notice(s: &Scene, run: Uuid, step: &str) -> String {
+    s.row(run, step).remote.unwrap().notice.unwrap_or_default()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn o_acerto_na_conversa_de_la_entra_na_execucao_retomada() {
+    // A pessoa retoma com o agent ainda trabalhando, com o acerto a caminho, ou já aqui.
+    for moment in ["trabalhando", "a caminho", "aqui"] {
+        let s = Scene::new();
+        let (_x, mut y, run) = pair(&s, "base.txt");
+        assert!(s.error(run).contains("base.txt"), "{}", s.error(run));
+        let (b, ended) = (s.there(run, "b"), s.detail(run).run);
+        say(&s, b, "acerte o conflito");
+        y.pump(&s.mgr);
+        let fix = |y: &mut FakeMachine| y.finish(&s.mgr, b, &[("base.txt", "de x"), ("b.txt", "1")], "acertei");
+        let mut tip = None;
+        if moment != "trabalhando" {
+            tip = Some(fix(&mut y));
+            assert!(later(&s, run, "b"), "a busca fica gravada");
+            let refused = s.mgr.merge_worktree(s.owner(run, "b").id).await.unwrap_err().to_string();
+            assert!(refused.contains("`b`") && refused.contains("`y`"), "não mescla a versão antiga: {refused}");
+        }
+        if moment == "aqui" {
+            y.pump(&s.mgr);
+            assert_eq!(Some(s.head(run, "b")), tip);
+        }
+        let row = s.row(run, "b");
+        assert_eq!((row.status, row.output.as_deref()), (WorkflowStepStatus::Succeeded, Some("ok")), "o passo continua como acabou");
+        assert_eq!(s.detail(run).run, ended, "a execução não reabre");
+        let again = s.mgr.resume_workflow_run(run, WorkflowOrigin::User).unwrap().id;
+        if moment != "aqui" {
+            let why = s.row(again, "junta").waiting.unwrap_or_default();
+            assert!(why.contains("`b`") && why.contains("`y`"), "{moment}: diz o que espera: {why:?}");
+        }
+        let tip = tip.unwrap_or_else(|| fix(&mut y));
+        y.pump(&s.mgr);
+        let done = s.finished(again).await;
+        assert_eq!(done.run.status, WorkflowRunStatus::Succeeded, "{moment}: {done:#?}");
+        assert!(s.row(again, "junta").output.unwrap().split(' ').any(|file| file == "b.txt"));
+        assert_eq!(s.row(again, "b").remote.unwrap().tip, Some(tip));
+        assert!(!later(&s, run, "b") && !later(&s, again, "b"));
+        assert_eq!(s.mgr.sweep_remote_steps(), 0);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn o_que_se_pede_depois_do_fim_chega_a_worktree_mesmo_com_quedas_no_meio() {
+    let s = Scene::new();
+    let (mut m, run, id) = one(&s, ONE);
+    m.finish(&s.mgr, id, &[("a.txt", "a")], "ok");
+    m.pump(&s.mgr);
+    let ended = s.detail(run).run;
+    assert_eq!(ended.status, WorkflowRunStatus::Succeeded);
+    say(&s, id, "e o b");
+    m.pump(&s.mgr);
+    let refused = s.mgr.merge_worktree(s.owner(run, "a").id).await.unwrap_err().to_string();
+    assert!(refused.contains("voltou a trabalhar"), "{refused}");
+    let tip = m.finish(&s.mgr, id, &[("b.txt", "b")], "fiz o b");
+    let s = s.restart(&[&m]).await;
+    assert!(later(&s, run, "a"));
+    let job = m_next(&s, &m);
+    m.carry(&job);
+    // Os commits vieram, e o daemon caiu antes de entregá-los.
+    let s = s.restart(&[&m]).await;
+    m.pump(&s.mgr);
+    assert_eq!((s.head(run, "a"), later(&s, run, "a")), (tip, false));
+    assert_eq!((s.detail(run).run, s.row(run, "a").output.as_deref()), (ended, Some("ok")));
+    assert!(m.code(&s.mgr).is_none() && notice(&s, run, "a").is_empty());
+    let merged = s.mgr.merge_worktree(s.owner(run, "a").id).await.unwrap();
+    assert_eq!(merged.status, TaskStatus::Completed);
+    assert!(s.folder().join("b.txt").exists());
+    // Daqui em diante não há mais onde receber.
+    say(&s, id, "e o c");
+    m.pump(&s.mgr);
+    m.finish(&s.mgr, id, &[("c.txt", "c")], "fiz o c");
+    assert!(m.code(&s.mgr).is_none() && !later(&s, run, "a"));
+    assert!(notice(&s, run, "a").contains("já foi encerrada"), "{}", notice(&s, run, "a"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn o_que_foi_mexido_aqui_nunca_e_trocado_pelo_que_veio_depois() {
+    // Antes de o turno acabar, e com os commits já a caminho.
+    for before in [true, false] {
+        let s = Scene::new();
+        let (mut m, run, id) = one(&s, ONE);
+        m.finish(&s.mgr, id, &[("a.txt", "a")], "ok");
+        m.pump(&s.mgr);
+        let (head, dir) = (s.head(run, "a"), PathBuf::from(s.owner(run, "a").worktree.unwrap().path));
+        say(&s, id, "e o b");
+        m.pump(&s.mgr);
+        if before {
+            std::fs::write(dir.join("a.txt"), "da pessoa").unwrap();
+        }
+        m.finish(&s.mgr, id, &[("b.txt", "b")], "fiz o b");
+        if !before {
+            assert!(later(&s, run, "a"));
+            std::fs::write(dir.join("a.txt"), "da pessoa").unwrap();
+        }
+        assert_eq!(m.code(&s.mgr).is_some(), !before, "com a pasta mexida, nem busca");
+        assert_eq!((s.head(run, "a"), std::fs::read_to_string(dir.join("a.txt")).unwrap()), (head, "da pessoa".into()));
+        let notice = notice(&s, run, "a");
+        assert!(notice.contains("não voltou") && notice.contains("feitos aqui"), "{notice}");
+        assert!(!later(&s, run, "a") && !dir.join("b.txt").exists());
+        for _ in 0..3 {
+            s.mgr.sweep_remote_steps();
+        }
+        assert!(m.code(&s.mgr).is_none(), "não insiste");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_entrega_de_depois_espera_quem_trabalha_na_mesma_worktree() {
+    let s = Scene::new();
+    let (mut x, mut y) = (s.machine("x"), s.machine("y"));
+    let run = s.start(
+        "steps:
+  - {id: a, agent: claude, machine: x, permission: full, prompt: faça}
+  - {id: b, agent: claude, machine: y, prompt: leia}
+  - {id: c, agent: claude, permission: full, prompt: siga}
+",
+    );
+    x.pump(&s.mgr);
+    let a = s.there(run, "a");
+    let first = x.finish(&s.mgr, a, &[("a.txt", "a")], "ok");
+    x.pump(&s.mgr);
+    y.pump(&s.mgr);
+    assert_eq!(s.phase(run, "b"), StepRemotePhase::Running);
+    say(&s, a, "mais um");
+    x.pump(&s.mgr);
+    let second = x.finish(&s.mgr, a, &[("mais.txt", "1")], "fiz");
+    x.pump(&s.mgr);
+    assert_eq!((s.head(run, "a"), later(&s, run, "a")), (first, true), "b ainda lê o que estava lá");
+    y.finish(&s.mgr, s.there(run, "b"), &[], "li");
+    let done = s.finished(run).await;
+    assert_eq!(done.run.status, WorkflowRunStatus::Succeeded, "{done:#?}");
+    assert_eq!(s.head(run, "a"), second);
+    assert!(s.row(run, "c").output.unwrap().contains("mais.txt"), "c parte do que veio depois");
+}
+
+/// A correção pedida pela revisão pronta para voltar, com a pasta daqui no estado em que a revisão a deixou.
+async fn fixing(s: &Scene) -> (FakeMachine, Uuid, Uuid, PathBuf) {
+    std::fs::write(s.dir.path().join("vereditos"), "reprova\n").unwrap();
+    let (mut m, run, id) = one(s, "steps:\n  - {id: a, agent: claude, machine: perto, permission: full, prompt: faça, review: {agent: claude}}\n");
+    m.finish(&s.mgr, id, &[("a.txt", "a")], "primeira");
+    m.pump(&s.mgr);
+    s.until("a revisão pedir mudanças", || s.row(run, "a").review.is_some_and(|r| r.phase == ReviewPhase::Fixing)).await;
+    m.pump(&s.mgr);
+    let dir = PathBuf::from(s.owner(run, "a").worktree.unwrap().path);
+    (m, run, id, dir)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn o_que_a_revisao_deixou_solto_sai_da_frente_e_fica_guardado() {
+    let s = Scene::new();
+    std::fs::write(s.dir.path().join("vereditos.suja"), "").unwrap();
+    let (mut m, run, id, dir) = fixing(&s).await;
+    assert_eq!(std::fs::read_to_string(dir.join("base.txt")).unwrap(), "revisor\n");
+    let tip = m.finish(&s.mgr, id, &[("base.txt", "corrigido")], "corrigi");
+    m.pump(&s.mgr);
+    assert_eq!(s.finished(run).await.run.status, WorkflowRunStatus::Succeeded);
+    assert_eq!((s.head(run, "a"), std::fs::read_to_string(dir.join("base.txt")).unwrap()), (tip, "corrigido".into()));
+    assert!(!dir.join("sobra").exists());
+    let notice = notice(&s, run, "a");
+    assert!(notice.contains("base.txt") && notice.contains("sobra/novo.txt"), "{notice}");
+    let repo = git2::Repository::open(s.folder()).unwrap();
+    let refs: Vec<git2::Reference> = repo.references_glob("refs/agent-vision/revisao/*").unwrap().flatten().collect();
+    let kept = refs[0].peel_to_commit().unwrap();
+    assert!(refs.len() == 1 && notice.contains(&kept.id().to_string()[..12]), "{notice}");
+    for (file, text) in [("base.txt", "revisor\n"), ("sobra/novo.txt", "lixo\n")] {
+        let blob = kept.tree().unwrap().get_path(Path::new(file)).unwrap().to_object(&repo).unwrap().peel_to_blob().unwrap();
+        assert_eq!(blob.content(), text.as_bytes(), "nada se perde");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn o_que_a_pessoa_mudou_na_pasta_fica_e_a_pergunta_diz_onde() {
+    // Com a pasta limpa pela revisão, e por cima do que a revisão deixou.
+    for dirty in [false, true] {
+        let s = Scene::new();
+        if dirty {
+            std::fs::write(s.dir.path().join("vereditos.suja"), "").unwrap();
+        }
+        let (mut m, run, id, dir) = fixing(&s).await;
+        std::fs::write(dir.join("base.txt"), "da pessoa").unwrap();
+        m.finish(&s.mgr, id, &[("base.txt", "corrigido")], "corrigi");
+        m.pump(&s.mgr);
+        let ask = s.row(run, "a").ask.expect("a pessoa decide").message;
+        assert!(ask.contains("base.txt") && ask.contains(dir.to_str().unwrap()), "{ask}");
+        assert_eq!(std::fs::read_to_string(dir.join("base.txt")).unwrap(), "da pessoa");
+        // Resolvido na pasta, refazer funciona.
+        std::fs::write(dir.join("base.txt"), "base\n").unwrap();
+        s.mgr.answer_workflow(run, "a", ConfirmAnswer::Redo("de novo".into())).unwrap();
+        m.pump(&s.mgr);
+        let tip = m.finish(&s.mgr, id, &[("c.txt", "c")], "pronto");
+        m.pump(&s.mgr);
+        assert_eq!(s.head(run, "a"), tip, "sujeira da revisão: {dirty}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

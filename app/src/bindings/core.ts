@@ -4156,6 +4156,19 @@ at: number, };
 export type StatuslineState = "none" | "other" | "installed";
 
 /**
+ * O trabalho de um turno depois do fim do passo.
+ */
+export type StepLater = { 
+/**
+ * Os turnos que a tarefa de lá tinha.
+ */
+turns: number, 
+/**
+ * O commit que já chegou ao repositório daqui, à espera da worktree.
+ */
+tip: string | null, };
+
+/**
  * A parte de outra máquina num passo ou num item do laço.
  */
 export type StepRemote = { machine: string, 
@@ -4186,7 +4199,11 @@ waiting: string | null,
 /**
  * O que a pessoa precisa saber do começo do passo: as mudanças sem commit do projeto não foram junto.
  */
-notice?: string, };
+notice?: string, 
+/**
+ * Num passo que já acabou bem: o que a pessoa pediu depois, na conversa de lá, ainda vem para a worktree daqui.
+ */
+later?: StepLater, };
 
 /**
  * Em que pé está um passo que roda em outra máquina (ADR 0130).

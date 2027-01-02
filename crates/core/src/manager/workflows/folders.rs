@@ -348,6 +348,12 @@ impl Manager {
         if away && let Some(r) = others.iter().find(|r| writes(r) && r.worktrees.iter().any(|owner| carry.contains(owner))) {
             return Ok(Some(format!("o passo `{}` está escrevendo na worktree de que este parte", name(r))));
         }
+        let done = rows.values().filter(|r| r.status == WorkflowStepStatus::Succeeded && r.remote.is_some());
+        for r in done.filter(|r| r.worktrees.iter().any(|owner| uses.contains(owner))) {
+            if let Some(why) = self.later_reason(r)? {
+                return Ok(Some(why));
+            }
+        }
         for owner in &uses {
             let task = off_runtime(|| self.inner.store.get_task(*owner)).ok().flatten();
             if task.as_ref().is_some_and(|task| !task.status.is_idle()) || self.engaged(*owner) {

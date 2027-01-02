@@ -449,6 +449,29 @@ pub struct StepRemote {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(skip)]
     pub stopping: bool,
+    /// Num passo que já acabou bem: o que a pessoa pediu depois, na conversa de lá, ainda vem para a worktree daqui.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub later: Option<StepLater>,
+    /// A worktree daqui estava exatamente no commit entregue quando a revisão abriu.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(skip)]
+    pub review_clean: bool,
+    /// Como a pasta ficou no fim da revisão, se ela a encontrou limpa e deixou algo solto. Enquanto continuar assim, o solto é dela, e não da pessoa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub review_left: Option<String>,
+}
+
+/// O trabalho de um turno depois do fim do passo.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct StepLater {
+    /// Os turnos que a tarefa de lá tinha.
+    pub turns: u32,
+    /// O commit que já chegou ao repositório daqui, à espera da worktree.
+    #[serde(default)]
+    pub tip: Option<String>,
 }
 
 /// Em que pé está a revisão de um passo (`review:`).
@@ -630,6 +653,12 @@ impl WorkflowStepRun {
             remote: None,
             waiting: None,
         }
+    }
+
+    /// O que um passo que ainda não acabou espera: a worktree que outro usa, a máquina em que roda ou os commits dela.
+    pub fn waits_for(&self) -> Option<&str> {
+        let remote = self.remote.as_ref().and_then(|remote| remote.waiting.as_deref());
+        self.waiting.as_deref().or(remote).filter(|_| !self.status.is_finished())
     }
 
     /// Volta o passo a `pending` para rodar de novo na rodada seguinte, sem a tarefa antiga. O passo revisado

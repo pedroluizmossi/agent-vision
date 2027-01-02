@@ -142,6 +142,8 @@ onde ele deve partir. Um passo que escreve nunca usa a pasta do projeto, de nenh
   também escreve, e senão o segundo espera e diz por quem.
 - **Um passo só de leitura** sem trabalho isolado antes dele parte do último commit do projeto e não abre worktree aqui. Se a pasta tem mudanças sem commit, o passo avisa
   que elas não foram.
+- **O que você pede lá depois de o passo acabar** também entra nela, se ela continua como estava
+  ([o que acontece em cada caso](../referencia/workflows.md#passo-em-outra-máquina)).
 - **Sem nada recebido**, a worktree de um passo que falhou ou foi cancelado é apagada.
 - **A retomada** só reaproveita o passo se o commit que voltou ainda está na worktree dele.
 

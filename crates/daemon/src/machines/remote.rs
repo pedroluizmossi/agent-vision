@@ -319,6 +319,10 @@ impl Machines {
         for id in ids {
             if let Ok(Some(task)) = self.manager.remote_task(*id) {
                 self.wake_queue(task.machine_id);
+                // O motor também chama no prazo de um passo, para saber agora se ele ainda roda.
+                if let Some(session) = self.central.session(task.machine_id) {
+                    session.hints.push(LinkPush::Tasks);
+                }
             }
         }
     }
